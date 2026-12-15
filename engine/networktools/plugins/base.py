@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 class Field:
     name: str
     label: str
-    type: str = "text"  # text | int | select | bool | password
+    type: str = "text"  # text | multiline | int | select | bool | password
     default: Any = None
     options: list[dict[str, str]] = field(default_factory=list)
     help: str = ""

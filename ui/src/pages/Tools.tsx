@@ -407,6 +407,9 @@ export function FieldInput({ f, value, set }: { f: ToolField; value: any; set: (
           <input className="input" type={show ? "text" : "password"} value={value} autoComplete="off" onChange={(e) => set(e.target.value)} />
           <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={15} /></button>
         </span>
+      ) : f.type === "multiline" ? (
+        <textarea className="input mono" rows={3} value={value} required={f.required} placeholder={f.placeholder}
+          spellCheck={false} onChange={(e) => set(e.target.value)} style={{ resize: "vertical", fontSize: 12.5 }} />
       ) : (
         <input className="input" type={f.type === "int" ? "number" : "text"} value={value} required={f.required}
           placeholder={f.placeholder} onChange={(e) => set(e.target.value)} />

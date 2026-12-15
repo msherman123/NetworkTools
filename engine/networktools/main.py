@@ -639,9 +639,18 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         """Ask a long-running tool (capture, monitor) to finish normally and keep its results."""
         return {"stopping": state.jobs.stop(job_id)}
 
+    def _job_capture(job_id: str) -> Path:
+        """The capture a run saved, or for Capture file viewer runs, the file it opened."""
+        path = capture.capture_path(job_id)
+        if not path.exists():
+            job = state.db.get_job(job_id)
+            if job and job.get("tool") == "capture_file" and job["params"].get("path"):
+                return Path(job["params"]["path"])
+        return path
+
     @app.get("/api/captures/{job_id}/file")
     def capture_file(job_id: str):
-        path = capture.capture_path(job_id)
+        path = _job_capture(job_id)
         if not path.exists():
             raise HTTPException(404, "That capture file no longer exists")
         return FileResponse(path, media_type="application/vnd.tcpdump.pcap", filename=path.name)
@@ -649,6 +658,8 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     @app.delete("/api/captures/{job_id}/file")
     def capture_delete(job_id: str) -> dict[str, bool]:
         path = capture.capture_path(job_id)
+        if not path.exists() and _job_capture(job_id) != path:
+            raise HTTPException(400, "That file was opened from your disk, so NetworkTools leaves it alone")
         if not path.exists():
             raise HTTPException(404, "That capture file no longer exists")
         try:
@@ -659,7 +670,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
 
     @app.post("/api/captures/{job_id}/open")
     async def capture_open(job_id: str, body: dict[str, str]) -> dict[str, str]:
-        path = capture.capture_path(job_id)
+        path = _job_capture(job_id)
         if not path.exists():
             raise HTTPException(404, "That capture file no longer exists")
         how = body.get("with", "folder")

@@ -8,7 +8,7 @@ from typing import Any
 
 SECTIONS: list[dict[str, Any]] = [
     {"id": "discover", "name": "Discover", "icon": "discover",
-     "description": "Find the devices and services on a network and the ports they have open.", "shared": []},
+     "description": "Find the devices and services on a network, the ports they have open, and anyone spoofing names or the gateway.", "shared": []},
     {"id": "troubleshoot", "name": "Troubleshoot", "icon": "route",
      "description": "Check that a host answers, map the path to it, and test web requests and the network you are on.",
      "shared": []},

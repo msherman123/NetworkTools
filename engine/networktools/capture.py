@@ -277,6 +277,7 @@ class Packet:
     arp: dict[str, str] | None = None
     dhcp: dict[str, Any] | None = None
     neighbor: dict[str, Any] | None = None  # LLDP or CDP announcement from a switch
+    cred: dict[str, Any] | None = None  # a login or secret sent without encryption (see cleartext_login)
 
 
 def _mac(b: bytes) -> str:
@@ -394,6 +395,7 @@ def _l4(proto: int, d: bytes, p: Packet, first_fragment: bool) -> None:
                 p.info = payload.split(b"\r\n", 1)[0][:200].decode("latin-1")
             if 53 in (p.sport, p.dport) and len(payload) > 2:
                 p.dns = parse_dns(payload[2:])
+            p.cred = cleartext_login(payload, p.sport or 0, p.dport or 0)
     elif proto == 17:
         p.proto = "UDP"
         if not first_fragment:
@@ -407,6 +409,8 @@ def _l4(proto: int, d: bytes, p: Packet, first_fragment: bool) -> None:
         elif 67 in ports or 68 in ports:
             p.dhcp = parse_dhcp(payload)
             p.app = "DHCP"
+        elif p.dport in (161, 162):
+            p.cred = snmp_community(payload)
     elif proto == 1:
         p.proto = p.app = "ICMP"
         names = {0: "Echo reply", 3: "Destination unreachable", 8: "Echo request", 11: "Time exceeded", 5: "Redirect"}
@@ -420,6 +424,102 @@ def _l4(proto: int, d: bytes, p: Packet, first_fragment: bool) -> None:
         p.proto = p.app = "IGMP"
     else:
         p.proto = f"IP proto {proto}"
+
+
+# ---- logins sent in clear text ------------------------------------------------------------------------------
+
+DEFAULT_SECRETS = {"public", "private", "admin", "password", "community", "cisco", "1234", "12345", "123456"}
+
+
+def mask(secret: str) -> str:
+    """Shown in place of a captured secret: its first character and its length, never the whole value."""
+    if not secret:
+        return ""
+    return secret[0] + "•" * min(len(secret) - 1, 11) + (f" ({len(secret)} chars)" if len(secret) > 1 else "")
+
+
+def _b64(text: bytes) -> str:
+    import base64
+    import binascii
+
+    try:
+        return base64.b64decode(text.strip() + b"=" * (-len(text.strip()) % 4)).decode("utf-8", "replace")
+    except (binascii.Error, ValueError):
+        return ""
+
+
+_FORM_PASS = re.compile(rb"(?:^|&)(?:pass|passwd|password|pwd|pw|passphrase)=([^&\s]*)", re.I)
+_FORM_USER = re.compile(rb"(?:^|&)(?:user|username|login|email|uname|userid|user_name)=([^&\s]*)", re.I)
+
+
+def cleartext_login(payload: bytes, sport: int, dport: int) -> dict[str, Any] | None:
+    """A user name or password this TCP payload carries without encryption, or None.
+    Returns {"protocol", "kind" ("user", "password", "login" or "session"), "user", "secret"}."""
+    head = payload[:4000]
+    if not head:
+        return None
+    from urllib.parse import unquote_plus
+
+    auth = re.search(rb"\r\nAuthorization:\s*Basic\s+([A-Za-z0-9+/=]+)", head, re.I)
+    if auth:
+        user, _, secret = _b64(auth.group(1)).partition(":")
+        return {"protocol": "HTTP Basic", "kind": "login", "user": user, "secret": secret}
+    if head[:5] == b"POST " and b"\r\n\r\n" in head:
+        body = head.split(b"\r\n\r\n", 1)[1]
+        pw = _FORM_PASS.search(body)
+        if pw:
+            u = _FORM_USER.search(body)
+            return {"protocol": "HTTP form", "kind": "login", "user": unquote_plus(u.group(1).decode("latin-1")) if u else "",
+                    "secret": unquote_plus(pw.group(1).decode("latin-1"))}
+    line = head.split(b"\r\n", 1)[0].split(b"\n", 1)[0]
+    if len(line) > 300:
+        return None
+    text = line.decode("latin-1")
+    proto = {21: "FTP", 110: "POP3", 143: "IMAP", 25: "SMTP", 587: "SMTP", 23: "Telnet"}.get(dport)
+    if dport in (21, 110):
+        m = re.match(r"(USER|PASS)\s+(.*)$", text, re.I)
+        if m:
+            kind = "user" if m.group(1).upper() == "USER" else "password"
+            return {"protocol": proto, "kind": kind, "user": m.group(2) if kind == "user" else "",
+                    "secret": m.group(2) if kind == "password" else ""}
+    if dport == 143:
+        m = re.match(r"\S+\s+LOGIN\s+(\"[^\"]*\"|\S+)\s+(\"[^\"]*\"|\S+)", text, re.I)
+        if m:
+            return {"protocol": "IMAP", "kind": "login", "user": m.group(1).strip('"'), "secret": m.group(2).strip('"')}
+    if dport in (25, 587, 110, 143):
+        m = re.match(r"(?:\S+\s+)?AUTH(?:ENTICATE)?\s+PLAIN\s+([A-Za-z0-9+/=]+)", text, re.I)
+        if m:
+            parts = _b64(m.group(1).encode()).split("\x00")
+            if len(parts) >= 3:
+                return {"protocol": proto, "kind": "login", "user": parts[1], "secret": parts[2]}
+        if re.match(r"(?:\S+\s+)?AUTH(?:ENTICATE)?\s+LOGIN", text, re.I):
+            return {"protocol": proto, "kind": "session", "user": "", "secret": ""}
+    if dport == 23:
+        return {"protocol": "Telnet", "kind": "session", "user": "", "secret": ""}
+    return None
+
+
+def snmp_community(payload: bytes) -> dict[str, Any] | None:
+    """The community string of an SNMP v1 or v2c request (always sent in clear text), or None."""
+    try:
+        if not payload or payload[0] != 0x30:
+            return None
+        pos = 1
+        n = payload[pos]
+        pos += 1 + (n & 0x7F if n & 0x80 else 0)
+        if payload[pos:pos + 2] != b"\x02\x01" or payload[pos + 2] not in (0, 1):
+            return None
+        version = "v1" if payload[pos + 2] == 0 else "v2c"
+        pos += 3
+        if payload[pos] != 0x04:
+            return None
+        clen = payload[pos + 1]
+        if clen & 0x80:
+            return None
+        community = payload[pos + 2:pos + 2 + clen].decode("latin-1")
+        return {"protocol": f"SNMP {version}", "kind": "password", "user": "", "secret": community}
+    except IndexError:
+        return None
 
 
 def tls_sni(b: bytes) -> str:
@@ -711,7 +811,29 @@ class Analyzer:
     dhcp: list[dict[str, Any]] = field(default_factory=list)
     arp: list[dict[str, Any]] = field(default_factory=list)
     timeline: dict[int, list[int]] = field(default_factory=dict)  # second -> [packets, bytes]
+    cleartext: list[dict[str, Any]] = field(default_factory=list)
     _dns_seen: set[tuple] = field(default_factory=set)
+    _cred_seen: set[tuple] = field(default_factory=set)
+    _pending_user: dict[tuple, str] = field(default_factory=dict)
+
+    def _add_cred(self, p: Packet) -> None:
+        c = p.cred or {}
+        key, _ = conv_key(p)
+        if c["kind"] == "user":
+            self._pending_user[key] = c["user"]
+            return
+        user = c["user"] or self._pending_user.get(key, "")
+        secret = c["secret"]
+        seen = (c["protocol"], p.src, p.dst, p.dport, user, secret, c["kind"])
+        if seen in self._cred_seen or len(self.cleartext) >= 500:
+            return
+        self._cred_seen.add(seen)
+        what = {"session": "Unencrypted login session", "password": "Password or secret", "login": "User name and password"}[c["kind"]]
+        if c["protocol"].startswith("SNMP"):
+            what = "Community string"
+        self.cleartext.append({"ts": p.ts, "protocol": c["protocol"], "what": what, "client": p.src, "server": p.dst,
+                               "port": p.dport, "user": user, "secret": mask(secret),
+                               "default": secret.lower() in DEFAULT_SECRETS if secret else False})
 
     def _bump(self, key: str, n: int) -> None:
         v = self.protocols.setdefault(key, [0, 0])
@@ -767,6 +889,8 @@ class Analyzer:
                 self.dns.append({"ts": p.ts, "name": q["name"], "type": q["type"], "server": p.src, "client": p.dst,
                                  "answers": [a["value"] for a in p.dns["answers"] if a["type"] in ("A", "AAAA", "CNAME", "PTR")],
                                  "rcode": p.dns["rcode"], "app": p.app})
+        if p.cred:
+            self._add_cred(p)
         if p.dhcp and len(self.dhcp) < 2000:
             self.dhcp.append({"ts": p.ts, "src": p.src, **p.dhcp})
         if p.arp and len(self.arp) < 5000:
@@ -821,6 +945,7 @@ class Analyzer:
             "processes": processes,
             "dns": self.dns[:limit],
             "dhcp": self.dhcp[:200],
+            "cleartext": self.cleartext,
             "timeline": [[sec - int(start), v[0], v[1]] for sec, v in sorted(self.timeline.items())][-3600:],
         }
 

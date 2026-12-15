@@ -35,6 +35,14 @@ It runs these checks:
 - **Network position**: TTL OS guess and distance, path MTU, path from this PC, shared MAC or name, MAC randomization.
 - **Watch for changes**: rebuilds the dossier on a schedule while the app is open (listed under Monitor > Re-checks) and raises an alert under Monitor > Alerts when something changed.
 
+## Newer tools
+
+- **New network check** (Troubleshoot): run when you join a network. Public address and ISP, captive portal, DNS that invents answers or is intercepted, proxy and WPAD, IPv6 and rogue IPv6 routers, path MTU, clock drift (NTP) and which outbound ports are open (tested against portquiz.net).
+- **Web request** (Troubleshoot): curl-like request with a timing breakdown, every redirect, response headers and the start of the body.
+- **Spoofing detector** (Discover): bait queries for LLMNR, NBT-NS and mDNS that only a poisoning tool answers, gateway MAC changes or sharing (ARP spoofing), duplicate addresses.
+- **Capture file viewer** (Capture): opens any pcap or pcapng in the capture analyzer. Captures now flag **logins sent in clear text** (HTTP Basic and forms, FTP, POP3, IMAP, SMTP AUTH, Telnet, SNMP communities); secrets are masked.
+- **Network settings** (This PC): adapters, addresses, gateways, routes, DNS servers and cache, ARP table, hosts file, proxy and saved Wi-Fi profiles, with Flush DNS, Renew DHCP, Restart adapter and Clear ARP cache.
+
 ## Safety model
 
 The engine listens on 127.0.0.1 only and requires a per-session token. Every tool (scans, sweeps, Host dossier, Connect) works against any host or network you enter; there is no ownership check. **My networks** holds optional labels and saved subnets for convenience only. Passwords are used once and never saved; job history masks them. SSH host keys are checked and kept in `known_hosts` in the data folder; keys you create live in its `keys` folder.
