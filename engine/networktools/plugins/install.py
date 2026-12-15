@@ -8,7 +8,9 @@ from . import register
 from .base import Field, Tool, ToolError
 
 LABELS = {"nmap": "Nmap (deeper port and service scans; includes Npcap)", "npcap": "Npcap (packet capture driver)",
-          "wireshark": "Wireshark (packet analysis)"}
+          "wireshark": "Wireshark (packet analysis)",
+          "testdisk": "TestDisk and PhotoRec (recover deleted files and lost partitions)",
+          "winfr": "Windows File Recovery (Microsoft's deleted-file recovery)"}
 
 
 class InstallComponent(Tool):

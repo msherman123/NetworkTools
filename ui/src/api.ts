@@ -58,7 +58,7 @@ export interface Device {
 }
 
 export interface ToolField { name: string; label: string; type: string; default: any; options: { value: string; label: string }[];
-  help: string; required: boolean; placeholder: string; show_if?: Record<string, any[]> | null }
+  help: string; required: boolean; placeholder: string; show_if?: Record<string, any[]> | null; options_from?: string }
 export interface Tool { id: string; name: string; category: string; description: string; icon: string; fields: ToolField[];
   admin_note: string; ready: boolean; status: string; stoppable?: boolean; view?: string; raw_open?: boolean;
   section: string; tab: string; order: number; subgroup: string; basic: string[] | null; nav: boolean; addon?: string | null }

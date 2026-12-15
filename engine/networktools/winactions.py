@@ -318,12 +318,19 @@ def mounts() -> list[dict[str, str]]:
 
 
 # ---- setup helpers ---------------------------------------------------------------
-WINGET_IDS = {"nmap": "Insecure.Nmap", "npcap": "Insecure.Npcap", "wireshark": "WiresharkFoundation.Wireshark"}
+WINGET_IDS = {"nmap": "Insecure.Nmap", "npcap": "Insecure.Npcap", "wireshark": "WiresharkFoundation.Wireshark",
+              "testdisk": "CGSecurity.TestDisk", "winfr": "9N26S50LN705"}
 
 
 def winget_install_argv(item: str) -> list[str]:
     if item not in WINGET_IDS:
         raise ActionError("Unknown component")
+    if item == "winfr":  # Windows File Recovery comes from the Microsoft Store
+        return ["winget", "install", "--id", WINGET_IDS[item], "--source", "msstore", "--accept-package-agreements",
+                "--accept-source-agreements"]
+    if item == "testdisk":  # a zip that winget unpacks; no setup window
+        return ["winget", "install", "--id", WINGET_IDS[item], "--exact", "--source", "winget", "--accept-package-agreements",
+                "--accept-source-agreements"]
     # --interactive: these installers show their own setup window (Nmap's free installer has no silent mode)
     return ["winget", "install", "--id", WINGET_IDS[item], "--exact", "--interactive", "--accept-package-agreements",
             "--accept-source-agreements"]
@@ -361,3 +368,27 @@ def relaunch_elevated() -> bool:
     params = f'-c "{code}"'
     rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, os.getcwd(), 1)  # type: ignore[attr-defined]
     return int(rc) > 32
+
+
+# ---- choosing folders and opening recovery programs ------------------------------------------
+def pick_folder(title: str = "", initial: str = "") -> str:
+    """Show Windows' folder picker on this PC and return the chosen folder ('' when cancelled)."""
+    _need_windows("Choosing a folder")
+    q = lambda s: (s or "").replace("'", "''")[:300]  # noqa: E731  PowerShell single-quoted string
+    script = ("Add-Type -AssemblyName System.Windows.Forms; "
+              "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
+              f"$f.Description = '{q(title) or 'Choose a folder'}'; $f.ShowNewFolderButton = $true; "
+              + (f"if (Test-Path -LiteralPath '{q(initial)}') {{ $f.SelectedPath = '{q(initial)}' }}; " if initial else "")
+              + "$owner = New-Object System.Windows.Forms.Form -Property @{TopMost=$true; ShowInTaskbar=$false}; "
+              "if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($f.SelectedPath) }")
+    code, out = _run(["powershell", "-NoProfile", "-STA", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], timeout=900)
+    lines = [ln for ln in out.strip().splitlines() if ln.strip()]
+    path = lines[-1].strip() if lines else ""
+    return path if re.match(r"^([A-Za-z]:\\|\\\\)", path) else ""
+
+
+def open_console_program(argv: list[str], cwd: str) -> None:
+    """Start an interactive console program (TestDisk, PhotoRec) in its own window."""
+    _need_windows("Opening this program")
+    kwargs: dict[str, Any] = {"creationflags": subprocess.CREATE_NEW_CONSOLE}  # type: ignore[attr-defined]
+    subprocess.Popen(argv, cwd=cwd, **kwargs)

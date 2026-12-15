@@ -19,13 +19,14 @@ if TYPE_CHECKING:
 class Field:
     name: str
     label: str
-    type: str = "text"  # text | multiline | int | select | bool | password
+    type: str = "text"  # text | multiline | int | select | bool | password | folder (with a Browse button)
     default: Any = None
     options: list[dict[str, str]] = field(default_factory=list)
     help: str = ""
     required: bool = False
     placeholder: str = ""
     show_if: dict[str, list[Any]] | None = None  # only show when another field has one of these values
+    options_from: str = ""  # select fields: an API path that returns the current [{value, label}] choices (for example drives)
 
     def to_dict(self) -> dict[str, Any]:
         return {k: v for k, v in self.__dict__.items()}
