@@ -32,6 +32,14 @@ export function statusChip(status: string, running?: boolean) {
   return <Chip>{status[0].toUpperCase() + status.slice(1)}</Chip>;
 }
 
+/** A status word a tool put in a column marked kind "status" (OK, Check, Problem, Info, Open, Blocked). */
+const STATUS_TONES: Record<string, "ok" | "warn" | "bad" | undefined> = { ok: "ok", open: "ok", check: "warn", warning: "warn", problem: "bad", blocked: "bad" };
+function statusCell(v: any) {
+  if (v === null || v === undefined || v === "") return <span className="muted">—</span>;
+  const word = String(v);
+  return <Chip sm tone={STATUS_TONES[word.split(" ")[0].toLowerCase()]}>{word}</Chip>;
+}
+
 /** Live view of one job: progress, console and result tables. */
 export function JobView({ jobId }: { jobId: string }) {
   const [job, setJob] = useState<Job | null>(null);
@@ -103,7 +111,8 @@ export function JobView({ jobId }: { jobId: string }) {
       ) : (
         <DataGrid key={String(t.data.title)} id={`${job.tool}-${String(t.data.title).replace(/ on .*| in .*/, "")}`} title={String(t.data.title)}
           live={t.data.live && running} search={t.data.rows.length > 12}
-          cols={t.data.columns.map((c: any) => ({ key: c.key, label: c.label, mono: /ip|mac|bssid|address|port|value/.test(c.key) }))}
+          cols={t.data.columns.map((c: any) => ({ key: c.key, label: c.label, mono: c.kind !== "status" && /ip|mac|bssid|address|port|value/.test(c.key),
+            render: c.kind === "status" ? (r: any) => statusCell(r[c.key]) : undefined }))}
           rows={t.data.rows} />
       ))}
       {lines.length > 0 && (

@@ -63,7 +63,7 @@ def test_sections_place_every_tool(tmp_path):
     assert by["dns"]["tools"] == ["dns_lookup", "dns_propagation", "dns_leak"] and by["dns"]["shared"] == ["name", "rtype"]
     assert not by["utilities"]["hidden"] and all(s["layout"] == "tabs" for s in secs)
     assert by["discover"]["tools"][:3] == ["lan_discovery", "service_discovery", "port_scan"]
-    assert by["troubleshoot"]["tools"][:2] == ["ping", "traceroute"]
+    assert by["troubleshoot"]["tools"] == ["network_check", "ping", "traceroute", "web_request"]
     assert set(by["thispc"]["tools"]) >= {"windows_artifacts", "persistence_check"}
     assert by["utilities"]["tools"][-1] == "install_component"
     assert tools["traceroute"]["tab"] == "Traceroute" and tools["traceroute"]["basic"] == ["host"]
