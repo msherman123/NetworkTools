@@ -63,8 +63,10 @@ export default function Settings({ arg }: { arg?: string }) {
       {tab === "appearance" && <div className="grid g2">
         <section className="card" style={{ gridColumn: "1 / -1" }}>
           <div className="card-head"><h2>Theme</h2>{prefs.followSystem && <span className="muted" style={{ fontSize: 13 }}>Windows is in {systemDark ? "dark" : "light"} mode</span>}</div>
-          <div className="themes" role="radiogroup" aria-label="Theme">
-            {THEMES.map((t) => {
+          {([["Dark", true], ["Light", false]] as const).map(([label, isDark]) => <div key={label}>
+          <div className="theme-group" id={`theme-group-${label}`}>{label}</div>
+          <div className="themes" role="radiogroup" aria-labelledby={`theme-group-${label}`}>
+            {THEMES.filter((t) => t.dark === isDark).map((t) => {
               const on = active === t.id;
               const w = t.sw;
               return (
@@ -88,6 +90,7 @@ export default function Settings({ arg }: { arg?: string }) {
               );
             })}
           </div>
+          </div>)}
           <div className="setting-row">
             <label className="check" style={{ alignItems: "flex-start" }}>
               <input type="checkbox" checked={prefs.followSystem} onChange={(e) => update({ followSystem: e.target.checked })} style={{ marginTop: 3 }} />

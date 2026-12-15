@@ -1,15 +1,31 @@
 import { useEffect, useState } from "react";
 
-/** The four themes. Swatches feed the previews on the Settings page; the real colours live in styles.css. */
+/** The themes: six dark, then six light. Swatches feed the previews on the Settings page; the real colours live in styles.css. */
 export const THEMES = [
   { id: "midnight", name: "Midnight", sub: "Dark · blue", dark: true,
     sw: { bg: "#0B0F14", panel: "#0F141A", surface: "#141A22", surface2: "#19212B", border: "#1F2832", text: "#E6EBF0", accent: "#5B9BFF", btn: "#2F6FE4" } },
   { id: "graphite", name: "Graphite", sub: "Dark · neutral, teal", dark: true,
     sw: { bg: "#111214", panel: "#16171A", surface: "#1B1C20", surface2: "#24252A", border: "#2C2E33", text: "#ECECEE", accent: "#2DD4BF", btn: "#0F766E" } },
+  { id: "slate", name: "Slate", sub: "Dark · slate, sky blue", dark: true,
+    sw: { bg: "#0F172A", panel: "#111B2E", surface: "#162036", surface2: "#1C2740", border: "#24314A", text: "#E2E8F0", accent: "#38BDF8", btn: "#0369A1" } },
+  { id: "obsidian", name: "Obsidian", sub: "Dark · near-black, indigo", dark: true,
+    sw: { bg: "#09090B", panel: "#0E0E11", surface: "#131316", surface2: "#1A1A1F", border: "#232329", text: "#EDEDEF", accent: "#818CF8", btn: "#4F46E5" } },
+  { id: "dusk", name: "Dusk", sub: "Dark · plum grey, violet", dark: true,
+    sw: { bg: "#121019", panel: "#17141F", surface: "#1C1926", surface2: "#241F30", border: "#2C2738", text: "#ECE9F2", accent: "#A78BFA", btn: "#6D28D9" } },
+  { id: "harbor", name: "Harbor", sub: "Dark · deep teal, cyan", dark: true,
+    sw: { bg: "#0A1317", panel: "#0E181D", surface: "#121F25", surface2: "#17272E", border: "#1E2F37", text: "#E3EEF1", accent: "#22D3EE", btn: "#0E7490" } },
   { id: "daylight", name: "Daylight", sub: "Light · cool, blue", dark: false,
     sw: { bg: "#F6F7F9", panel: "#FFFFFF", surface: "#FFFFFF", surface2: "#F2F4F7", border: "#E4E7EC", text: "#101828", accent: "#1F63D6", btn: "#1F63D6" } },
   { id: "stone", name: "Stone", sub: "Light · warm, teal", dark: false,
     sw: { bg: "#F7F6F3", panel: "#FFFFFF", surface: "#FFFFFF", surface2: "#F0EEE9", border: "#E5E2DB", text: "#1C1917", accent: "#0F766E", btn: "#0F766E" } },
+  { id: "frost", name: "Frost", sub: "Light · cool grey, sky blue", dark: false,
+    sw: { bg: "#F3F6FA", panel: "#FFFFFF", surface: "#FFFFFF", surface2: "#EEF2F7", border: "#DDE4EC", text: "#0F172A", accent: "#0369A1", btn: "#0369A1" } },
+  { id: "iris", name: "Iris", sub: "Light · soft lilac grey, indigo", dark: false,
+    sw: { bg: "#F5F6FB", panel: "#FFFFFF", surface: "#FFFFFF", surface2: "#EFF0F8", border: "#E0E2EE", text: "#14142B", accent: "#4F46E5", btn: "#4F46E5" } },
+  { id: "mist", name: "Mist", sub: "Light · neutral grey, violet", dark: false,
+    sw: { bg: "#F4F4F5", panel: "#FFFFFF", surface: "#FFFFFF", surface2: "#EFEFF1", border: "#E4E4E7", text: "#18181B", accent: "#6D28D9", btn: "#6D28D9" } },
+  { id: "glacier", name: "Glacier", sub: "Light · pale aqua, cyan", dark: false,
+    sw: { bg: "#F2F7F8", panel: "#FFFFFF", surface: "#FFFFFF", surface2: "#EAF2F4", border: "#DAE6E9", text: "#0B1F24", accent: "#0E7490", btn: "#0E7490" } },
 ] as const;
 
 export interface ThemePrefs { theme: string; followSystem: boolean; darkTheme: string; lightTheme: string; density: "comfortable" | "compact" }
