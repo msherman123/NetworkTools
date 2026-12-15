@@ -41,8 +41,8 @@ def find_nmap() -> str | None:
 
 class PortScan(Tool):
     id = "port_scan"
-    section = "capture"
-    order = 40
+    section = "discover"
+    order = 30
     basic = ['target', 'profile']
     subgroup = "Scan"
     name = "Port scanner"

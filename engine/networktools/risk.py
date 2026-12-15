@@ -191,3 +191,22 @@ def summarize(findings: list[dict[str, Any]]) -> dict[str, Any]:
         counts[f["severity"]] += 1
     worst = next((k for k in ORDER if counts[k]), "none")
     return {"worst": worst, "counts": counts, "total": len(findings)}
+
+
+_SEV = ["critical", "high", "medium", "low", "info"]
+
+
+def top_from_snapshots(snaps: list[dict[str, Any]], limit: int = 8) -> dict[str, Any]:
+    """Flatten saved dossier snapshots into the worst findings across hosts (titles are "Title [severity]")."""
+    items = []
+    for s in snaps:
+        d = s["data"]
+        for rid, text in (d.get("risk_titles") or {}).items():
+            title, sev = text, "info"
+            if text.endswith("]") and " [" in text:
+                title, sev = text[:-1].rsplit(" [", 1)
+            items.append({"ip": s["ip"], "name": d.get("name") or "", "when": s["created"], "id": rid, "title": title,
+                          "severity": sev if sev in _SEV else "info"})
+    items.sort(key=lambda x: (_SEV.index(x["severity"]), -x["when"]))
+    counts = {k: sum(1 for i in items if i["severity"] == k) for k in _SEV}
+    return {"hosts": len(snaps), "total": len(items), "counts": counts, "findings": items[:limit]}

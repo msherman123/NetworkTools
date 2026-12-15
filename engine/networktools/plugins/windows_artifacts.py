@@ -28,7 +28,7 @@ def _ps_list(names: list[str]) -> str:
 
 class WindowsArtifacts(Tool):
     id = "windows_artifacts"
-    section = "forensics"
+    section = "thispc"
     order = 10
     basic = ['events', 'logons', 'services', 'tasks', 'startup', 'software', 'hours']
     name = "Windows artifacts"
@@ -324,7 +324,7 @@ $paths = Get-Content -LiteralPath '__FILE__' -Raw -Encoding UTF8 | ConvertFrom-J
 
 class Autoruns(Tool):
     id = "persistence_check"
-    section = "forensics"
+    section = "thispc"
     order = 20
     basic = ['hide_microsoft']
     name = "Persistence check"

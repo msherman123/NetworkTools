@@ -148,7 +148,7 @@ function Inspector({ d, onChanged, onClose, toast, go }: { d: Device; onChanged:
       {d.ip && (
         <div className="btngrid">
           <Btn kind="primary" icon="connect" onClick={() => go(`connect/${encodeURIComponent(d.ip!)}`)}>Connect</Btn>
-          <Btn icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(d.ip!)}`)}>Investigate</Btn>
+          <Btn icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(d.ip!)}`)}>Host dossier</Btn>
           <Btn icon="scan" onClick={scan}>Scan ports</Btn>
           {web && <Btn icon="external" onClick={() => act(() => post("/api/connect", { kind: "web", host: d.ip, port: web.port, scheme: web.scheme }), "Opened the web UI in your browser")}>Web UI :{web.port}</Btn>}
         </div>

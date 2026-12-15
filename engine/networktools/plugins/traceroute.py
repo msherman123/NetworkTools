@@ -71,7 +71,7 @@ def build_route(hops: list[dict[str, Any]], pings: dict[str, dict[str, Any]], ow
 
 class Traceroute(Tool):
     id = "traceroute"
-    section = "capture"
+    section = "troubleshoot"
     order = 20
     basic = ['host']
     subgroup = "Path"

@@ -248,7 +248,7 @@ function RemoteDetail({ g, onPickProcess }: { g: Group; onPickProcess: (r: Row) 
         {ip && (
           <div className="row" style={{ gap: 8 }}>
             <Btn icon="route" onClick={() => runTool("traceroute", { host: ip })}>Traceroute</Btn>
-            <Btn icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(ip)}`)}>Investigate</Btn>
+            <Btn icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(ip)}`)}>Host dossier</Btn>
           </div>
         )}
       </div>

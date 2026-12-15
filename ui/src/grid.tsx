@@ -39,8 +39,8 @@ export function AddrMenu({ value, kind }: { value: string; kind?: "ip" | "mac" |
   const items: [string, string, () => void][] = k === "mac" ? [
     ["tag", "Look up the maker", () => runTool("mac_vendor", { mac: v })],
   ] : [
-    ["investigate", "Investigate", () => go(`investigate/${encodeURIComponent(v)}`)],
-    ["connections", "Ping", () => runTool("ping", { host: v })],
+    ["investigate", "Host dossier", () => go(`investigate/${encodeURIComponent(v)}`)],
+    ["pulse", "Ping", () => runTool("ping", { host: v })],
     ["route", "Traceroute", () => runTool("traceroute", { host: v })],
     ...(k === "ip" ? [["scan", "Port scan", () => runTool("port_scan", { target: v })] as [string, string, () => void]] : []),
     ["connect", "Connect", () => go(`connect/${encodeURIComponent(v)}`)],
@@ -180,7 +180,7 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
 export interface MenuItem { icon: string; label: string; onClick: () => void; disabled?: boolean; title?: string; danger?: boolean }
 
 /** A ⋯ menu for one row of a grid: actions on the thing the row is about (not on an address; that is AddrMenu). */
-export function RowMenu({ label, head, items }: { label: string; head?: string; items: MenuItem[] }) {
+export function RowMenu({ label, head, items, text, icon }: { label: string; head?: string; items: MenuItem[]; text?: string; icon?: string }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -193,9 +193,9 @@ export function RowMenu({ label, head, items }: { label: string; head?: string; 
   const height = 44 + items.length * 38;
   return (
     <>
-      <button ref={btn} type="button" className="iconbtn sm addrbtn" aria-label={label} aria-haspopup="menu" aria-expanded={!!pos}
-        onClick={(e) => { e.stopPropagation(); const r = btn.current!.getBoundingClientRect(); setPos(pos ? null : { x: Math.min(r.left, innerWidth - 230), y: r.bottom + 4 }); }}>
-        <Icon name="more" size={14} />
+      <button ref={btn} type="button" className={text ? "btn sm" : "iconbtn sm addrbtn"} aria-label={label} aria-haspopup="menu" aria-expanded={!!pos}
+        onClick={(e) => { e.stopPropagation(); const r = btn.current!.getBoundingClientRect(); setPos(pos ? null : { x: Math.min(text ? r.right - 230 : r.left, innerWidth - 230), y: r.bottom + 4 }); }}>
+        {text ? <>{icon && <Icon name={icon} size={15} />}{text}<Icon name="down" size={13} /></> : <Icon name="more" size={14} />}
       </button>
       {pos && createPortal(
         <div className="popover addrmenu rowmenu" role="menu" aria-label={label} style={{ position: "fixed", left: pos.x, top: Math.max(8, Math.min(pos.y, innerHeight - height)) }}

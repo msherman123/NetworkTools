@@ -1,10 +1,10 @@
 import { ClearHistoryButton } from "../manage";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { Children, FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { ago, api, clock, dedupeJobs, del, Device, Job, JobEvent, onEvent, patch, post } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
-import { statusChip } from "../jobview";
-import { DataGrid } from "../grid";
+import { JobView, statusChip } from "../jobview";
+import { DataGrid, MenuItem, RowMenu } from "../grid";
 import { Btn, Chip, deviceIcon, Empty, inCidr, PageHead, realName, Tile } from "../ui";
 
 export default function Investigate({ arg }: { arg?: string }) {
@@ -91,11 +91,11 @@ export default function Investigate({ arg }: { arg?: string }) {
 
   return (
     <div className="page">
-      <PageHead title="Investigate" sub="Look up everything about one host or a whole range." />
+      <PageHead title="Host dossier" sub="Everything about one host in one place, or a whole range at a glance." />
       <section className="card">
         <form onSubmit={start} className="row wrap" style={{ gap: 12, alignItems: "flex-end" }}>
           <label className="field" style={{ flex: "1 1 360px" }}><span>IP, host name or range</span><input className="input mono" required value={target} placeholder="192.168.1.20 or 192.168.1.0/24" onChange={(e) => setTarget(e.target.value)} /></label>
-          <Btn type="submit" kind="primary" icon="investigate" disabled={running}>{running ? "Investigating…" : "Investigate"}</Btn>
+          <Btn type="submit" kind="primary" icon="investigate" disabled={running}>{running ? "Building dossier…" : "Build dossier"}</Btn>
         </form>
         <div className="fold" style={{ marginTop: 16 }}>
           <button type="button" className="fold-btn" aria-expanded={showAdv} onClick={() => setShowAdv(!showAdv)}>
@@ -175,13 +175,13 @@ export default function Investigate({ arg }: { arg?: string }) {
 
       {jobId && job && !opened && (
         <>
-          <div className="row wrap">{statusChip(job.status)}<span className="dim grow">{job.summary || job.error}</span>
-            <Btn sm icon="x" onClick={clearResults} title="Clear these results from the page. Run history keeps the run.">Clear results</Btn></div>
+          {!(!isRange && (!!data.device_id || (!running && !!data.identity))) && <div className="row wrap">{statusChip(job.status)}<span className="dim grow">{job.summary || job.error}</span>
+            <Btn sm icon="x" onClick={clearResults} title="Clear these results from the page. Run history keeps the run.">Clear results</Btn></div>}
 
           {isRange ? (
             <RangeResults label={data.range.label} count={data.range.count} alive={data.alive || []} hosts={hosts} running={running} go={go} onOpen={setOpened} />
           ) : (
-            <SingleHost data={data} ip={ip} running={running} go={go} mount={(s: string) => mount(ip, s)} toast={toast}
+            <SingleHost data={data} ip={ip} running={running} go={go} mount={(s: string) => mount(ip, s)} toast={toast} job={job} onClear={clearResults}
               age={!running && job?.started ? job.started : undefined} onRescan={running ? undefined : () => start(undefined, job?.params?.target || ip)} />
           )}
         </>
@@ -228,11 +228,13 @@ function RangeResults({ label, count, alive, hosts, running, go, onOpen }: any) 
   );
 }
 
-function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any) {
+function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, onClear }: any) {
   const id = data.identity;
   const fp = data.fingerprint || {};
   const snmpInfo = data.snmp_info || data.snmp;  // older saved runs used "snmp"
   const [cmp, setCmp] = useState<any>(null);
+  const [schedule, setSchedule] = useState(false);
+  const [extras, setExtras] = useState<Extras>({});
   const compare = async () => {
     try {
       const r = await api<any>(`/api/snapshots/${encodeURIComponent(ip)}/diff`);
@@ -240,29 +242,58 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
       setCmp({ when: new Date(r.since * 1000).toLocaleString(), lines: r.changes });
     } catch (x: any) { toast(x.message, "bad"); }
   };
+  const openPorts: number[] = (data.ports || []).map((p: any) => p.port);
+  // a share card only when there are shares, or a real error from a host that does have SMB ports open
+  const showShares = (data.shares?.length || 0) > 0 || (!!data.shares_error && (openPorts.includes(445) || openPorts.includes(139)));
+  // checks that ran and found nothing: one line instead of a card each
+  const nothing = running ? [] : [
+    !showShares && "File shares", !(snmpInfo && Object.keys(snmpInfo).length) && "SNMP", !data.web?.length && "Web",
+    !data.services?.length && "Databases and services", !data.mail && "Mail", data.default_creds?.length === 0 && "Default logins",
+    !fp.ftp?.anonymous && openPorts.includes(21) && "Anonymous FTP", !fp.zone_transfer && openPorts.includes(53) && "DNS zone transfer",
+  ].filter(Boolean) as string[];
+  const done = !!data.device_id || (!running && !!id);
+  const exportItems: MenuItem[] = [
+    { icon: "file", label: "Report (HTML)", onClick: () => downloadReport(ip, data, extras) },
+    { icon: "download", label: "PDF (print dialog)", onClick: () => { if (!printReport(ip, data, extras)) toast("Allow pop-ups to export a PDF.", "warn"); } },
+    { icon: "copy", label: "JSON", onClick: () => downloadJson(ip, data, extras) },
+  ];
+  const moreItems: MenuItem[] = [
+    { icon: "devices", label: "Open device", onClick: () => go(`devices/${encodeURIComponent(ip)}`), disabled: !data.device_id },
+    { icon: "connect", label: "Connect", onClick: () => go(`connect/${encodeURIComponent(ip)}`) },
+    { icon: "history", label: "Compare with previous", onClick: compare },
+    { icon: "refresh", label: "Watch for changes…", onClick: () => setSchedule(true), disabled: running },
+    ...(onClear ? [{ icon: "x", label: "Clear from this page", onClick: onClear, title: "Run history keeps the run" }] : []),
+  ];
+  const groups: [string, string][] = [["summary", "Summary"], ["identity", "Identity"], ["services", "Services"], ["web", "Web and TLS"],
+    ["exposure", "Exposure"], ["context", "This PC"], ["tools", "More tools"]];
+  const jump = (g: string) => document.getElementById(`dz-${g}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   return (
     <>
-      {data.device_id && <div className="row wrap" style={{ justifyContent: "flex-end" }}>
-        {age && <span className="muted" style={{ marginRight: "auto" }} title={new Date(age * 1000).toLocaleString()}>Report from {clock(age)}</span>}
-        {onRescan && <Btn sm icon="refresh" onClick={onRescan}>Re-scan</Btn>}
-        <Btn sm icon="devices" onClick={() => go(`devices/${encodeURIComponent(ip)}`)}>Open device</Btn>
-        <Btn sm icon="connect" onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>Connect</Btn>
-        <Btn sm icon="scan" onClick={async () => { const r = await post("/api/jobs", { tool: "port_scan", params: { target: ip, profile: "standard" } }); go(`jobs/${r.id}`); }}>Full port scan</Btn>
-        <Btn sm icon="history" onClick={compare}>Compare with previous</Btn>
-        <Btn sm icon="download" onClick={() => downloadReport(ip, data)}>Save report</Btn>
-        <Btn sm icon="download" onClick={() => downloadJson(ip, data)}>Export JSON</Btn>
-        <Btn sm icon="download" onClick={() => { if (!printReport(ip, data)) toast("Allow pop-ups to export a PDF.", "warn"); }} title="Opens the report; choose Save as PDF in the print dialog">Export PDF</Btn>
-        {!running && <Schedule target={ip} toast={toast} />}
+      {done && <div className="row wrap dz-actions">
+        <span className="row" style={{ gap: 10, minWidth: 0, flex: 1 }}>{job && statusChip(job.status)}
+          <span className="dim ellipsis">{job?.summary || job?.error}</span>
+          {age && <span className="muted nowrap" title={new Date(age * 1000).toLocaleString()}>· {clock(age)}</span>}</span>
+        {schedule && !running && <Schedule target={ip} toast={toast} onClose={() => setSchedule(false)} />}
+        {onRescan && <Btn sm kind="primary" icon="refresh" onClick={onRescan}>Re-scan</Btn>}
+        <RowMenu label="Export this dossier" text="Export" icon="download" items={exportItems} />
+        <RowMenu label="More actions" text="More" icon="more" items={moreItems} />
       </div>}
-      {data.risk && <RiskSummary risk={data.risk} />}
-      {cmp && (
-        <section className="card" style={{ borderColor: "var(--accent)" }}>
-          <div className="card-head"><h2>Changes since {cmp.when}</h2><Btn sm onClick={() => setCmp(null)}>Dismiss</Btn></div>
-          {cmp.lines.length === 0 ? <div className="muted">Nothing changed since the previous run.</div> :
-            cmp.lines.map((l: any, i: number) => <div key={i} className="list-row"><Chip tone={l.tone} sm>{l.tag}</Chip><span className="grow">{l.text}</span></div>)}
-        </section>
-      )}
-      <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}>
+      {done && <nav className="dz-index" aria-label="Dossier sections">
+        {groups.map(([g, label]) => <button key={g} type="button" onClick={() => jump(g)}>{label}
+          {g === "summary" && data.risk?.total > 0 && <span className={`dz-dot ${SEV_TONE[data.risk.worst]}`} aria-label={`${data.risk.total} findings`} />}</button>)}
+      </nav>}
+      <div id="dz-summary" className="dz-group">
+        {data.risk && <RiskSummary risk={data.risk} onJump={jump} />}
+        {cmp && (
+          <section className="card" style={{ borderColor: "var(--accent)" }}>
+            <div className="card-head"><h2>Changes since {cmp.when}</h2><Btn sm onClick={() => setCmp(null)}>Dismiss</Btn></div>
+            {cmp.lines.length === 0 ? <div className="muted">Nothing changed since the previous run.</div> :
+              cmp.lines.map((l: any, i: number) => <div key={i} className="list-row"><Chip tone={l.tone} sm>{l.tag}</Chip><span className="grow">{l.text}</span></div>)}
+          </section>
+        )}
+        {nothing.length > 0 && <div className="dz-nothing"><Icon name="check" size={14} /><span><b>Checked, nothing found:</b> {nothing.join(", ")}</span></div>}
+      </div>
+      <DzGroup id="identity" title="Identity">
         <section className="card">
           <div className="card-head"><h2>Identity</h2></div>
           {!id ? <div className="muted">Looking…</div> : (
@@ -290,6 +321,9 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
           </>}
         </section>
 
+        {data.position && <Position pos={data.position} />}
+      </DzGroup>
+      <DzGroup id="services" title="Services">
         {fp.ssh && (
           <section className="card">
             <div className="card-head"><h2>SSH</h2></div>
@@ -355,6 +389,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
           </section>
         )}
 
+        {showShares && (
         <section className="card">
           <div className="card-head"><h2>File shares</h2>{data.shares && <Chip>{data.shares.filter((s: any) => s.type === "Disk").length}</Chip>}</div>
           {data.shares_error && <div className="muted">{data.shares_error}</div>}
@@ -371,34 +406,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
             Also: {data.shares.filter((s: any) => s.type !== "Disk").map((s: any) => `${s.name} (${s.type})`).join(", ")}</div>}
         </section>
 
-        {data.web?.map((w: any) => (
-          <section key={w.port} className="card">
-            <div className="card-head"><h2>Web · {w.scheme}:{w.port}</h2>
-              <Btn sm icon="external" onClick={() => post("/api/connect", { kind: "web", host: ip, port: w.port, scheme: w.scheme })}>Open</Btn></div>
-            <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
-              <dt>Title</dt><dd>{w.title || <span className="muted">—</span>}</dd>
-              <dt>Status</dt><dd>{w.status || "—"}{w.login_page && <Chip tone="warn" sm>login page</Chip>}</dd>
-              {w.server && <><dt>Server</dt><dd>{w.server}</dd></>}
-              {w.powered_by && <><dt>Powered by</dt><dd>{w.powered_by}</dd></>}
-              {w.location && <><dt>Redirects to</dt><dd className="mono" style={{ fontSize: 12 }}>{w.location}</dd></>}
-              {w.auth && <><dt>Sign-in</dt><dd>{w.auth}</dd></>}
-              {w.tls && <><dt>TLS</dt><dd>{w.tls.versions.map((v: any) => v.version).join(", ")}{w.tls.weak?.length > 0 && <div><Chip tone="bad" sm>{w.tls.weak.join("; ")}</Chip></div>}</dd></>}
-              {w.cert && <><dt>Certificate</dt><dd>{w.cert.subject}{w.cert.self_signed ? " (self-signed)" : ` · issued by ${w.cert.issuer}`}<br /><span className="muted">Expires {w.cert.expires}{w.cert.names.length ? ` · ${w.cert.names.join(", ")}` : ""}</span></dd></>}
-              {w.missing_security_headers?.length > 0 && <><dt>Missing headers</dt><dd className="muted" style={{ fontSize: 12 }}>{w.missing_security_headers.join(", ")}</dd></>}
-              {w.robots && <><dt>robots.txt</dt><dd className="mono" style={{ fontSize: 11, whiteSpace: "pre-wrap" }}>{w.robots}</dd></>}
-              {w.paths?.length > 0 && <><dt>Paths found</dt><dd style={{ fontSize: 12 }}>{w.paths.map((p: any) => <Chip key={p.path} sm><span className="mono">{p.path}</span> {p.status}</Chip>)}</dd></>}
-              {w.tech?.length > 0 && <><dt>Technology</dt><dd>{w.tech.map((t: string) => <Chip key={t} sm>{t}</Chip>)}</dd></>}
-              {w.favicon && <><dt>Favicon hash</dt><dd className="mono" style={{ fontSize: 12 }}>{w.favicon.hash}</dd></>}
-              {w.http_methods && <><dt>HTTP methods</dt><dd style={{ fontSize: 12 }}>{w.http_methods.methods.join(", ")}{w.http_methods.risky?.length > 0 && <div><Chip tone="warn" sm>risky: {w.http_methods.risky.join(", ")}</Chip></div>}</dd></>}
-              {w.cors && <><dt>CORS</dt><dd style={{ fontSize: 12 }}><span className="mono">{w.cors.allow_origin}</span>{w.cors.allow_credentials ? " + credentials" : ""}{w.cors.risk && <div><Chip tone="bad" sm>{w.cors.risk}</Chip></div>}</dd></>}
-              {w.cookies?.insecure?.length > 0 && <><dt>Cookies</dt><dd style={{ fontSize: 12 }}><Chip tone="warn" sm>{w.cookies.insecure.length} missing Secure/HttpOnly</Chip> <span className="muted">{w.cookies.insecure.join(", ")}</span></dd></>}
-              {w.sensitive_files?.length > 0 && <><dt>Sensitive files</dt><dd style={{ fontSize: 12 }}>{w.sensitive_files.map((f: any) => <div key={f.path}><Chip tone={f.looks_real ? "bad" : "warn"} sm><span className="mono">{f.path}</span></Chip> {f.looks_real ? "exposed" : "present"}</div>)}</dd></>}
-            </dl>
-            {w.screenshot?.data_url && <div style={{ marginTop: 12 }}><img src={w.screenshot.data_url} alt={`Screenshot of ${w.scheme}:${w.port}`} style={{ maxWidth: "100%", border: "1px solid var(--line)", borderRadius: 8 }} /></div>}
-            {w.screenshot && !w.screenshot.data_url && w.screenshot.path && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>Screenshot saved to <span className="mono">{w.screenshot.path}</span></div>}
-          </section>
-        ))}
-
+        )}
         {snmpInfo && Object.keys(snmpInfo).length > 0 && (
           <section className="card">
             <div className="card-head"><h2>SNMP</h2><Chip tone="warn">Answers</Chip></div>
@@ -408,48 +416,10 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
           </section>
         )}
 
-        {data.position && <Position pos={data.position} />}
-        {(data.tls_identity?.length > 0 || data.dns_check) && <TlsIdentity list={data.tls_identity || []} dns={data.dns_check} />}
         {data.services?.length > 0 && <Services list={data.services} />}
         {data.mail && <Mail mail={data.mail} />}
         {data.infra && <Infra infra={data.infra} />}
-
-        {data.netinfo && (
-          <section className="card">
-            <div className="card-head"><h2>Public-IP context</h2></div>
-            <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
-              {data.netinfo.asn?.asn && <><dt>ASN</dt><dd>AS{data.netinfo.asn.asn}{data.netinfo.asn.as_name ? ` · ${data.netinfo.asn.as_name}` : ""}</dd></>}
-              {data.netinfo.asn?.prefix && <><dt>Prefix</dt><dd className="mono">{data.netinfo.asn.prefix}</dd></>}
-              {(data.netinfo.whois?.country || data.netinfo.asn?.country) && <><dt>Country</dt><dd>{data.netinfo.whois?.country || data.netinfo.asn?.country}</dd></>}
-              {data.netinfo.whois?.org && <><dt>Organisation</dt><dd>{data.netinfo.whois.org}</dd></>}
-              {data.netinfo.whois?.netname && <><dt>Netname</dt><dd>{data.netinfo.whois.netname}</dd></>}
-              {data.netinfo.whois?.range && <><dt>Range</dt><dd className="mono">{data.netinfo.whois.range}</dd></>}
-            </dl>
-            {data.netinfo.shodan && <div style={{ marginTop: 10 }}><a className="btn sm" href={data.netinfo.shodan} target="_blank" rel="noreferrer">View on Shodan</a></div>}
-          </section>
-        )}
-
-        {data.reputation && <Reputation rep={data.reputation} />}
-
-        {data.cves?.length > 0 && (
-          <section className="card" style={{ gridColumn: "1 / -1" }}>
-            <div className="card-head"><h2>Known CVEs</h2><Chip tone="warn">{data.cves.reduce((n: number, m: any) => n + (m.cves?.length || 0), 0)}</Chip></div>
-            {data.cves.map((m: any) => (
-              <div key={`${m.product}-${m.version}`} style={{ marginBottom: 14 }}>
-                <div className="label">{m.product} {m.version}{m.source === "not_checked" ? " · not checked (turn on the CVE option)" : m.source === "cache" ? " · from cache" : ""}</div>
-                {m.cves?.length ? m.cves.map((c: any) => (
-                  <div key={c.id} className="list-row">
-                    <Chip tone={c.cvss >= 7 ? "bad" : c.cvss >= 4 ? "warn" : "neutral"}>{c.cvss ?? "?"}</Chip>
-                    <a className="mono" href={`https://nvd.nist.gov/vuln/detail/${c.id}`} target="_blank" rel="noreferrer">{c.id}</a>
-                    <span className="grow muted" style={{ fontSize: 12 }}>{c.summary}</span>
-                  </div>
-                )) : <div className="muted" style={{ fontSize: 12 }}>No CVEs matched.</div>}
-              </div>
-            ))}
-          </section>
-        )}
-
-        {data.default_creds && (
+        {data.default_creds?.length > 0 && (
           <section className="card" style={{ gridColumn: "1 / -1" }}>
             <div className="card-head"><h2>Default-login check</h2>{data.default_creds.length > 0 ? <Chip tone="bad">{data.default_creds.length} found</Chip> : <Chip tone="ok">none found</Chip>}</div>
             {data.default_creds.length === 0 ? <div className="muted">No services accepted a well-known default login.</div> :
@@ -480,10 +450,80 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
               <div className="muted">The host allowed an anonymous connection but leaked nothing further.</div>}
           </section>
         )}
-      </div>
+      </DzGroup>
+      <DzGroup id="web" title="Web and TLS">
+        {data.web?.map((w: any) => (
+          <section key={w.port} className="card">
+            <div className="card-head"><h2>Web · {w.scheme}:{w.port}</h2>
+              <Btn sm icon="external" onClick={() => post("/api/connect", { kind: "web", host: ip, port: w.port, scheme: w.scheme })}>Open</Btn></div>
+            <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+              <dt>Title</dt><dd>{w.title || <span className="muted">—</span>}</dd>
+              <dt>Status</dt><dd>{w.status || "—"}{w.login_page && <Chip tone="warn" sm>login page</Chip>}</dd>
+              {w.server && <><dt>Server</dt><dd>{w.server}</dd></>}
+              {w.powered_by && <><dt>Powered by</dt><dd>{w.powered_by}</dd></>}
+              {w.location && <><dt>Redirects to</dt><dd className="mono" style={{ fontSize: 12 }}>{w.location}</dd></>}
+              {w.auth && <><dt>Sign-in</dt><dd>{w.auth}</dd></>}
+              {w.tls && <><dt>TLS</dt><dd>{w.tls.versions.map((v: any) => v.version).join(", ")}{w.tls.weak?.length > 0 && <div><Chip tone="bad" sm>{w.tls.weak.join("; ")}</Chip></div>}</dd></>}
+              {w.cert && <><dt>Certificate</dt><dd>{w.cert.subject}{w.cert.self_signed ? " (self-signed)" : ` · issued by ${w.cert.issuer}`}<br /><span className="muted">Expires {w.cert.expires}{w.cert.names.length ? ` · ${w.cert.names.join(", ")}` : ""}</span></dd></>}
+              {w.missing_security_headers?.length > 0 && <><dt>Missing headers</dt><dd className="muted" style={{ fontSize: 12 }}>{w.missing_security_headers.join(", ")}</dd></>}
+              {w.robots && <><dt>robots.txt</dt><dd className="mono" style={{ fontSize: 11, whiteSpace: "pre-wrap" }}>{w.robots}</dd></>}
+              {w.paths?.length > 0 && <><dt>Paths found</dt><dd style={{ fontSize: 12 }}>{w.paths.map((p: any) => <Chip key={p.path} sm><span className="mono">{p.path}</span> {p.status}</Chip>)}</dd></>}
+              {w.tech?.length > 0 && <><dt>Technology</dt><dd>{w.tech.map((t: string) => <Chip key={t} sm>{t}</Chip>)}</dd></>}
+              {w.favicon && <><dt>Favicon hash</dt><dd className="mono" style={{ fontSize: 12 }}>{w.favicon.hash}</dd></>}
+              {w.http_methods && <><dt>HTTP methods</dt><dd style={{ fontSize: 12 }}>{w.http_methods.methods.join(", ")}{w.http_methods.risky?.length > 0 && <div><Chip tone="warn" sm>risky: {w.http_methods.risky.join(", ")}</Chip></div>}</dd></>}
+              {w.cors && <><dt>CORS</dt><dd style={{ fontSize: 12 }}><span className="mono">{w.cors.allow_origin}</span>{w.cors.allow_credentials ? " + credentials" : ""}{w.cors.risk && <div><Chip tone="bad" sm>{w.cors.risk}</Chip></div>}</dd></>}
+              {w.cookies?.insecure?.length > 0 && <><dt>Cookies</dt><dd style={{ fontSize: 12 }}><Chip tone="warn" sm>{w.cookies.insecure.length} missing Secure/HttpOnly</Chip> <span className="muted">{w.cookies.insecure.join(", ")}</span></dd></>}
+              {w.sensitive_files?.length > 0 && <><dt>Sensitive files</dt><dd style={{ fontSize: 12 }}>{w.sensitive_files.map((f: any) => <div key={f.path}><Chip tone={f.looks_real ? "bad" : "warn"} sm><span className="mono">{f.path}</span></Chip> {f.looks_real ? "exposed" : "present"}</div>)}</dd></>}
+            </dl>
+            {w.screenshot?.data_url && <div style={{ marginTop: 12 }}><img src={w.screenshot.data_url} alt={`Screenshot of ${w.scheme}:${w.port}`} style={{ maxWidth: "100%", border: "1px solid var(--line)", borderRadius: 8 }} /></div>}
+            {w.screenshot && !w.screenshot.data_url && w.screenshot.path && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>Screenshot saved to <span className="mono">{w.screenshot.path}</span></div>}
+          </section>
+        ))}
+
+        {(data.tls_identity?.length > 0 || data.dns_check) && <TlsIdentity list={data.tls_identity || []} dns={data.dns_check} />}
+      </DzGroup>
+      <DzGroup id="exposure" title="Exposure">
+        {data.netinfo && (
+          <section className="card">
+            <div className="card-head"><h2>Public-IP context</h2></div>
+            <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+              {data.netinfo.asn?.asn && <><dt>ASN</dt><dd>AS{data.netinfo.asn.asn}{data.netinfo.asn.as_name ? ` · ${data.netinfo.asn.as_name}` : ""}</dd></>}
+              {data.netinfo.asn?.prefix && <><dt>Prefix</dt><dd className="mono">{data.netinfo.asn.prefix}</dd></>}
+              {(data.netinfo.whois?.country || data.netinfo.asn?.country) && <><dt>Country</dt><dd>{data.netinfo.whois?.country || data.netinfo.asn?.country}</dd></>}
+              {data.netinfo.whois?.org && <><dt>Organisation</dt><dd>{data.netinfo.whois.org}</dd></>}
+              {data.netinfo.whois?.netname && <><dt>Netname</dt><dd>{data.netinfo.whois.netname}</dd></>}
+              {data.netinfo.whois?.range && <><dt>Range</dt><dd className="mono">{data.netinfo.whois.range}</dd></>}
+            </dl>
+            {data.netinfo.shodan && <div style={{ marginTop: 10 }}><a className="btn sm" href={data.netinfo.shodan} target="_blank" rel="noreferrer">View on Shodan</a></div>}
+          </section>
+        )}
+
+        {data.reputation && <Reputation rep={data.reputation} />}
+        {data.cves?.length > 0 && (
+          <section className="card" style={{ gridColumn: "1 / -1" }}>
+            <div className="card-head"><h2>Known CVEs</h2><Chip tone="warn">{data.cves.reduce((n: number, m: any) => n + (m.cves?.length || 0), 0)}</Chip></div>
+            {data.cves.map((m: any) => (
+              <div key={`${m.product}-${m.version}`} style={{ marginBottom: 14 }}>
+                <div className="label">{m.product} {m.version}{m.source === "not_checked" ? " · not checked (turn on the CVE option)" : m.source === "cache" ? " · from cache" : ""}</div>
+                {m.cves?.length ? m.cves.map((c: any) => (
+                  <div key={c.id} className="list-row">
+                    <Chip tone={c.cvss >= 7 ? "bad" : c.cvss >= 4 ? "warn" : "neutral"}>{c.cvss ?? "?"}</Chip>
+                    <a className="mono" href={`https://nvd.nist.gov/vuln/detail/${c.id}`} target="_blank" rel="noreferrer">{c.id}</a>
+                    <span className="grow muted" style={{ fontSize: 12 }}>{c.summary}</span>
+                  </div>
+                )) : <div className="muted" style={{ fontSize: 12 }}>No CVEs matched.</div>}
+              </div>
+            ))}
+          </section>
+        )}
+
+      </DzGroup>
+      {done && <HostContext ip={ip} go={go} onData={setExtras} />}
+      {done && <MoreTools ip={ip} snmp={(!!snmpInfo && Object.keys(snmpInfo).length > 0) || openPorts.includes(161)} onData={setExtras} />}
     </>
   );
 }
+
 
 function Position({ pos }: { pos: any }) {
   const t = pos.ttl, mp = pos.mac_privacy, path = pos.path;
@@ -549,9 +589,12 @@ function TlsIdentity({ list, dns }: { list: any[]; dns: any }) {
   );
 }
 
+/** Which dossier group a risk finding's details are in. */
+const RISK_GROUP: Record<string, string> = { Web: "web", TLS: "web", Reputation: "exposure", Network: "identity", DNS: "services" };
+
 const SEV_TONE: Record<string, any> = { critical: "bad", high: "bad", medium: "warn", low: "neutral", info: "neutral" };
 
-function RiskSummary({ risk }: { risk: any }) {
+function RiskSummary({ risk, onJump }: { risk: any; onJump?: (group: string) => void }) {
   const [all, setAll] = useState(false);
   const list = all ? risk.findings : risk.findings.slice(0, 8);
   const order = ["critical", "high", "medium", "low", "info"];
@@ -564,7 +607,9 @@ function RiskSummary({ risk }: { risk: any }) {
         </span></div>
       {risk.total === 0 && <div className="muted">Nothing in the checks that ran stood out.</div>}
       {list.map((f: any) => (
-        <div key={f.id} className="list-row">
+        <div key={f.id} className={`list-row ${onJump ? "clickrow" : ""}`} role={onJump ? "button" : undefined} tabIndex={onJump ? 0 : undefined}
+          title={onJump ? "Show the details" : undefined} onClick={() => onJump?.(RISK_GROUP[f.area] || "services")}
+          onKeyDown={(e) => { if (onJump && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onJump(RISK_GROUP[f.area] || "services"); } }}>
           <span style={{ width: 66, flex: "none" }}><Chip tone={SEV_TONE[f.severity]} sm>{f.severity}</Chip></span>
           <span className="muted" style={{ width: 110, flex: "none", fontSize: 12 }}>{f.area}</span>
           <span className="grow"><b>{f.title}</b>{f.detail && <span className="muted" style={{ fontSize: 12 }}> · {f.detail}</span>}</span>
@@ -579,8 +624,9 @@ function RiskSummary({ risk }: { risk: any }) {
 const INTERVALS = [{ h: 1, label: "every hour" }, { h: 6, label: "every 6 hours" }, { h: 24, label: "every day" }, { h: 168, label: "every week" }];
 const intervalLabel = (h: number) => INTERVALS.find((i) => i.h === h)?.label || `every ${h} hours`;
 
-function Schedule({ target, toast }: { target: string; toast: (m: string, t?: "ok" | "bad") => void }) {
-  const [open, setOpen] = useState(false);
+function Schedule({ target, toast, onClose }: { target: string; toast: (m: string, t?: "ok" | "bad") => void; onClose: () => void }) {
+  const [open, setOpenRaw] = useState(true);
+  const setOpen = (v: boolean) => { setOpenRaw(v); if (!v) onClose(); };
   const [hours, setHours] = useState(24);
   const add = async () => {
     try { await post("/api/rechecks", { target, interval_hours: hours }); toast(`Re-checking ${target} ${intervalLabel(hours)}`); setOpen(false); }
@@ -593,11 +639,11 @@ function Schedule({ target, toast }: { target: string; toast: (m: string, t?: "o
     <Btn sm kind="primary" onClick={add}>Schedule</Btn><Btn sm onClick={() => setOpen(false)}>Cancel</Btn></span>;
 }
 
-function Rechecks({ toast, onOpen }: { toast: (m: string, t?: "ok" | "bad") => void; onOpen: (t: string) => void }) {
+export function Rechecks({ toast, onOpen, empty }: { toast: (m: string, t?: "ok" | "bad") => void; onOpen: (t: string) => void; empty?: ReactNode }) {
   const [items, setItems] = useState<any[]>([]);
   const load = () => api<any[]>("/api/rechecks").then(setItems).catch(() => {});
   useEffect(() => { load(); const off = onEvent((m: any) => { if (m.type === "rechecks_changed") load(); }); return off; }, []);
-  if (items.length === 0) return null;
+  if (items.length === 0) return empty ? <section className="card">{empty}</section> : null;
   const act = async (fn: () => Promise<any>) => { try { await fn(); load(); } catch (x: any) { toast(x.message, "bad"); } };
   return (
     <section className="card">
@@ -781,7 +827,7 @@ function Reputation({ rep }: { rep: any }) {
 
 function esc(s: any): string { return String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string)); }
 
-function reportHtml(ip: string, data: any): string {
+function reportHtml(ip: string, data: any, extras: Extras = {}): string {
   const id = data.identity || {};
   const fp = data.fingerprint || {};
   const rows = (pairs: [string, any][]) => pairs.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("");
@@ -813,9 +859,9 @@ function reportHtml(ip: string, data: any): string {
     ["Shared cert names", (rep.cert_transparency || []).join(", ")],
     ["Names resolved here", (rep.passive_dns || []).join(", ")],
   ])}</table>` : "";
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Investigation of ${esc(ip)}</title>
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Host dossier: ${esc(ip)}</title>
 <style>body{font:14px/1.5 system-ui,Segoe UI,Arial;margin:40px;color:#111;max-width:900px}h1{margin:0}h2{margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ddd;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f5f5f5;width:200px}.muted{color:#666}</style></head><body>
-<h1>NetworkTools report</h1><p class="muted">${esc(ip)} · generated ${esc(new Date().toLocaleString())}</p>
+<h1>Host dossier</h1><p class="muted">${esc(ip)} · generated ${esc(new Date().toLocaleString())}</p>
 ${section("Risk summary", riskHtml)}
 ${section("Identity", `<table>${rows([["IP", id.ip], ["Name", id.local_name || id.reverse_dns], ["NetBIOS", id.netbios?.name], ["Workgroup", id.netbios?.workgroup], ["Logged-on user", id.logged_on_user], ["MAC", id.mac], ["Maker", id.vendor], ["Likely OS", id.os_hint]])}</table>`)}
 ${section("Open ports", ports ? `<p>${esc(ports)}</p>` : "")}
@@ -833,6 +879,8 @@ ${section("Infrastructure services", infraHtml)}
 ${section("Reputation and exposure", repHtml)}
 ${section("Known CVEs", cves ? `<table><tr><th>Product</th><th>CVE</th><th>CVSS</th><th>Summary</th></tr>${cves}</table>` : "")}
 ${section("Default logins found", dc ? `<ul>${dc}</ul>` : "")}
+${section("From this PC", extrasHtml(extras))}
+${section("Other tools run on this host", toolsHtml(extras))}
 ${section("File shares", (data.shares || []).filter((s: any) => s.type === "Disk").length ? `<ul>${(data.shares).filter((s: any) => s.type === "Disk").map((s: any) => `<li>${esc(s.name)} ${esc(s.comment || "")}</li>`).join("")}</ul>` : "")}
 </body></html>`;
   return html;
@@ -847,16 +895,148 @@ function saveBlob(blob: Blob, name: string) {
 }
 
 const safeName = (ip: string) => ip.replace(/[^\w.-]/g, "_");
-function downloadReport(ip: string, data: any) { saveBlob(new Blob([reportHtml(ip, data)], { type: "text/html" }), `networktools-${safeName(ip)}.html`); }
-function downloadJson(ip: string, data: any) {
-  const out = { tool: "NetworkTools Investigate", target: ip, generated: new Date().toISOString(), risk: data.risk || null, results: data };
+function downloadReport(ip: string, data: any, extras: Extras = {}) { saveBlob(new Blob([reportHtml(ip, data, extras)], { type: "text/html" }), `networktools-${safeName(ip)}.html`); }
+function downloadJson(ip: string, data: any, extras: Extras = {}) {
+  const out = { tool: "NetworkTools Host dossier", target: ip, generated: new Date().toISOString(), risk: data.risk || null, results: data,
+    this_pc: { connections: extras.connections || [], monitor: extras.monitor || [], rechecks: extras.rechecks || [] },
+    other_tools: (extras.tools || []).map((j) => ({ tool: j.tool, started: j.started, status: j.status, summary: j.summary, params: j.params })) };
   saveBlob(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }), `networktools-${safeName(ip)}.json`);
 }
 // PDF: open the report in its own window and use the browser's print dialog (choose "Save as PDF")
-function printReport(ip: string, data: any) {
+function printReport(ip: string, data: any, extras: Extras = {}) {
   const w = window.open("", "_blank");
   if (!w) return false;
-  w.document.open(); w.document.write(reportHtml(ip, data)); w.document.close();
+  w.document.open(); w.document.write(reportHtml(ip, data, extras)); w.document.close();
   w.focus(); setTimeout(() => w.print(), 300);
   return true;
+}
+
+
+// ---- Host dossier: groups, this PC's view of the host, and other tools run on it ----------------------------
+
+interface Extras { connections?: any[]; monitor?: any[]; rechecks?: any[]; tools?: Job[] }
+
+/** A titled group of dossier cards; left out entirely when none of its cards apply. */
+function DzGroup({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  if (Children.toArray(children).length === 0) return null;
+  return (
+    <div id={`dz-${id}`} className="dz-group">
+      <h3 className="dz-head">{title}</h3>
+      <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}>{children}</div>
+    </div>
+  );
+}
+
+/** What this PC knows about the host: live connections to it, Monitor checks and scheduled re-checks. */
+function HostContext({ ip, go, onData }: { ip: string; go: (p: string) => void; onData: (f: (e: Extras) => Extras) => void }) {
+  const [conns, setConns] = useState<any[] | null>(null);
+  const [mon, setMon] = useState<any[]>([]);
+  const [rc, setRc] = useState<any[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const loadAll = () => {
+      api<any>("/api/connections").then((s) => { if (alive) setConns((s.rows || []).filter((r: any) => r.remote_ip === ip)); }).catch(() => alive && setConns([]));
+      api<any[]>("/api/monitor").then((t) => { if (alive) setMon(t.filter((x) => x.host === ip)); }).catch(() => {});
+      api<any[]>("/api/rechecks").then((t) => { if (alive) setRc(t.filter((x) => x.target === ip)); }).catch(() => {});
+    };
+    loadAll();
+    const t = setInterval(loadAll, 15000);
+    return () => { alive = false; clearInterval(t); };
+  }, [ip]);
+  useEffect(() => { onData((e) => ({ ...e, connections: (conns || []).map((c) => ({ process: c.process, pid: c.pid, remote: c.remote, local: c.local, protocol: c.protocol, state: c.state })), monitor: mon, rechecks: rc })); }, [conns, mon, rc]); // eslint-disable-line react-hooks/exhaustive-deps
+  const procs = [...new Set((conns || []).map((c) => c.process || "Unknown"))];
+  return (
+    <div id="dz-context" className="dz-group">
+      <h3 className="dz-head">This PC</h3>
+      <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}>
+        <section className="card">
+          <div className="card-head"><h2>Connections from this PC</h2>{conns && <Chip>{conns.length}</Chip>}</div>
+          {!conns ? <div className="muted">Reading…</div> : conns.length === 0 ? <div className="muted">No program on this PC is talking to {ip} right now.</div> : <>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>{procs.slice(0, 4).join(", ")}{procs.length > 4 ? ` and ${procs.length - 4} more` : ""}</div>
+            {conns.slice(0, 6).map((c, i) => (
+              <div key={i} className="list-row"><span className="grow ellipsis"><b>{c.process || "Unknown"}</b> <span className="muted">PID {c.pid ?? "—"}</span></span>
+                <span className="mono" style={{ fontSize: 12 }}>{c.remote}</span><span className="muted" style={{ fontSize: 12 }}>{c.state}</span></div>
+            ))}
+            <div style={{ marginTop: 8 }}><Btn sm icon="connections" onClick={() => go("connections")}>Open Connections</Btn></div>
+          </>}
+        </section>
+        <section className="card">
+          <div className="card-head"><h2>Watching this host</h2></div>
+          {mon.length === 0 && rc.length === 0 && <div className="muted">Not monitored and no scheduled re-checks. Use More, Watch for changes, or add it under Monitor.</div>}
+          {mon.map((m) => (
+            <div key={m.id} className="list-row"><Icon name="pulse" size={15} />
+              <span className="grow">Monitor {m.kind === "tcp" ? `port ${m.port}` : "ping"} <span className="muted">every {m.interval_s} s</span></span>
+              <Chip tone={m.status === "up" ? "ok" : m.status === "down" ? "bad" : "neutral"} sm>{m.status}</Chip>
+              {m.uptime_24h != null && <span className="muted" style={{ fontSize: 12 }}>{m.uptime_24h}% 24 h</span>}</div>
+          ))}
+          {rc.map((r) => (
+            <div key={r.id} className="list-row"><Icon name="refresh" size={15} />
+              <span className="grow">Re-check {intervalLabel(r.interval_hours)}</span>
+              <span className="muted" style={{ fontSize: 12 }}>{r.last_run ? ago(r.last_run) : "not run yet"}</span>
+              {r.last_changes > 0 && <Chip tone="warn" sm>{r.last_changes} changed</Chip>}</div>
+          ))}
+          {(mon.length > 0 || rc.length > 0) && <div style={{ marginTop: 8 }}><Btn sm icon="gauge" onClick={() => go("monitor")}>Open Monitor</Btn></div>}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/** Tools beyond Investigate, run on this host from here, with their latest result shown in place. */
+const DOSSIER_TOOLS: { tool: string; label: string; icon: string; params: (ip: string) => Record<string, any>; target: string; when?: "snmp" }[] = [
+  { tool: "port_scan", label: "Full port scan", icon: "scan", params: (ip) => ({ target: ip, profile: "standard" }), target: "target" },
+  { tool: "traceroute", label: "Traceroute", icon: "route", params: (ip) => ({ host: ip }), target: "host" },
+  { tool: "ping", label: "Ping", icon: "pulse", params: (ip) => ({ host: ip }), target: "host" },
+  { tool: "snmp_walk", label: "SNMP walk", icon: "router", params: (ip) => ({ host: ip }), target: "host", when: "snmp" },
+];
+
+function MoreTools({ ip, snmp, onData }: { ip: string; snmp: boolean; onData: (f: (e: Extras) => Extras) => void }) {
+  const { toast, tools } = useApp();
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const list = DOSSIER_TOOLS.filter((d) => (d.when !== "snmp" || snmp) && tools.some((t) => t.id === d.tool));
+  const load = () => api<Job[]>("/api/jobs").then((all) => setJobs(all.filter((j) => list.some((d) => d.tool === j.tool && j.params?.[d.target] === ip)))).catch(() => {});
+  useEffect(() => { load(); return onEvent((m) => { if (m.type === "job" && list.some((d) => d.tool === m.job.tool)) load(); }); }, [ip, snmp, tools.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const latest = (tool: string) => jobs.filter((j) => j.tool === tool).sort((a, b) => b.started - a.started)[0];
+  useEffect(() => { onData((e) => ({ ...e, tools: list.map((d) => latest(d.tool)).filter(Boolean) as Job[] })); }, [jobs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const run = async (d: typeof DOSSIER_TOOLS[number]) => {
+    try { const r = await post<Job>("/api/jobs", { tool: d.tool, params: d.params(ip) }); setOpen(r.id); load(); }
+    catch (x: any) { toast(x.message, "bad"); }
+  };
+  return (
+    <div id="dz-tools" className="dz-group">
+      <h3 className="dz-head">More tools</h3>
+      <section className="card">
+        <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>Run other tools on {ip}. Their latest results stay with this dossier and go into its export.</div>
+        {list.map((d) => {
+          const j = latest(d.tool);
+          const t = tools.find((x) => x.id === d.tool);
+          return (
+            <div key={d.tool} className="dz-tool">
+              <div className="list-row">
+                <Icon name={d.icon} size={16} />
+                <span className="grow"><b>{d.label}</b> <span className="muted" style={{ fontSize: 12 }}>{j ? `${j.summary || j.error || "Running…"} · ${ago(j.started)}` : "Not run on this host yet"}</span></span>
+                {j && statusChip(j.status)}
+                {j && <Btn sm onClick={() => setOpen(open === j.id ? null : j.id)}>{open === j.id ? "Hide results" : "Show results"}</Btn>}
+                <Btn sm icon="play" disabled={!t?.ready || j?.status === "running"} title={t && !t.ready ? t.status : undefined} onClick={() => run(d)}>{j ? "Run again" : "Run"}</Btn>
+              </div>
+              {j && open === j.id && <div className="dz-toolview"><JobView jobId={j.id} /></div>}
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+function extrasHtml(x: Extras): string {
+  const c = (x.connections || []).map((r) => `<tr><td>${esc(r.process)}</td><td>${esc(r.pid ?? "")}</td><td>${esc(r.remote)}</td><td>${esc(r.state)}</td></tr>`).join("");
+  const m = (x.monitor || []).map((t) => `<li>Monitor ${esc(t.kind === "tcp" ? "port " + t.port : "ping")}: ${esc(t.status)}${t.uptime_24h != null ? `, ${esc(t.uptime_24h)}% up in 24 h` : ""}</li>`).join("");
+  const r = (x.rechecks || []).map((t) => `<li>Re-check ${esc(intervalLabel(t.interval_hours))}${t.last_result ? `: ${esc(t.last_result)}` : ""}</li>`).join("");
+  return (c ? `<table><tr><th>Program</th><th>PID</th><th>Remote</th><th>State</th></tr>${c}</table>` : "") + (m || r ? `<ul>${m}${r}</ul>` : "");
+}
+
+function toolsHtml(x: Extras): string {
+  const rows = (x.tools || []).map((j) => `<tr><td>${esc(DOSSIER_TOOLS.find((d) => d.tool === j.tool)?.label || j.tool)}</td><td>${esc(new Date(j.started * 1000).toLocaleString())}</td><td>${esc(j.summary || j.error || j.status)}</td></tr>`).join("");
+  return rows ? `<table><tr><th>Tool</th><th>Run</th><th>Result</th></tr>${rows}</table>` : "";
 }

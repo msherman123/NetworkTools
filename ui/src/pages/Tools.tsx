@@ -77,7 +77,7 @@ function ToolCards({ list }: { list: Tool[] }) {
             </div>
             <div className="row toolcard-foot">
               {!t.ready ? <Chip sm tone="warn" icon="alert">Needs setup</Chip>
-                : <span className="muted">{last ? <>Last run {ago(last.started)}</> : "Never run"}</span>}
+                : <span className="muted ellipsis" style={{ minWidth: 0, flex: 1 }} title={last?.summary || undefined}>{last ? <>Last run {ago(last.started)}{last.summary ? ` · ${last.summary}` : ""}</> : "Never run"}</span>}
               {t.ready && last && last.status !== "done" && statusChip(last.status)}
               <span className="toolcard-go" aria-hidden="true"><Icon name="arrow" size={16} /></span>
             </div>
@@ -96,8 +96,7 @@ export function SectionLanding({ arg }: { arg?: string }) {
   if (!s) return <div className="page"><Empty icon="tools" title="Section not found"><a href="#/tools">See all tools</a></Empty></div>;
   return (
     <div className="page">
-      <PageHead title={s.name} sub={s.description} icon={s.icon}
-        tabs={<SectionNavTabs section={s} current="" />}>
+      <PageHead title={s.name} sub={s.description} icon={s.icon}>
         <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>
       </PageHead>
       <ToolCards list={s.tools} />

@@ -23,7 +23,7 @@ SECTIONS = {
 class SnmpWalk(Tool):
     id = "snmp_walk"
     section = "infrastructure"
-    order = 30
+    order = 10
     basic = ['host', 'version', 'community', 'user', 'auth', 'auth_key', 'priv', 'priv_key']
     subgroup = "Switches and routers"
     name = "SNMP walk"

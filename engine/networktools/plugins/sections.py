@@ -7,26 +7,32 @@ from __future__ import annotations
 from typing import Any
 
 SECTIONS: list[dict[str, Any]] = [
-    {"id": "capture", "name": "Capture and trace", "icon": "capture",
-     "description": "Capture packets, trace the path to a host, ping, and scan for open ports.", "shared": []},
+    {"id": "discover", "name": "Discover", "icon": "discover",
+     "description": "Find the devices and services on a network and the ports they have open.", "shared": []},
+    {"id": "troubleshoot", "name": "Troubleshoot", "icon": "route",
+     "description": "Check that a host answers, map the path to it, and test web requests and the network you are on.",
+     "shared": []},
+    {"id": "capture", "name": "Capture", "icon": "capture",
+     "description": "Capture traffic, or open a capture file, and see protocols, conversations and the programs behind them.",
+     "shared": []},
     {"id": "dns", "name": "DNS", "icon": "globe",
      "description": "Look up records, check propagation worldwide, and test for DNS leaks.", "shared": ["name", "rtype"]},
     {"id": "wireless", "name": "Wireless", "icon": "wifi",
-     "description": "Nearby Wi-Fi networks, channel and signal analysis, and Bluetooth LE devices.", "shared": []},
+     "description": "Nearby Wi-Fi networks, channel and signal analysis, and Bluetooth devices.", "shared": []},
     {"id": "infrastructure", "name": "Infrastructure", "icon": "router",
-     "description": "Find devices and services, read switches and routers, and work out subnets.", "shared": []},
-    {"id": "forensics", "name": "Forensics", "icon": "shield",
-     "description": "Windows event logs, sign-ins, services, scheduled tasks and everything that starts automatically.",
+     "description": "Read switches, routers and firewalls, and find the switch port this PC is plugged into.", "shared": []},
+    {"id": "thispc", "name": "This PC", "icon": "monitor",
+     "description": "This computer's network settings and hardening, its event logs and sign-ins, and everything that starts automatically.",
      "shared": []},
-    {"id": "utilities", "name": "Utilities", "icon": "tools", "hidden": True,
-     "description": "Add-ons the other tools use.", "shared": []},
+    {"id": "utilities", "name": "Utilities", "icon": "tools",
+     "description": "Subnet maths, MAC vendor lookups and the optional add-ons other tools use.", "shared": []},
 ]
 OTHER = {"id": "other", "name": "More tools", "icon": "tools", "description": "Tools without a section yet.", "shared": []}
 
 # For tools that do not name a section
-BY_CATEGORY = {"Troubleshooting": "capture", "Scan": "capture", "DNS": "dns", "Wireless": "wireless",
-               "Discovery": "infrastructure", "Infrastructure": "infrastructure", "Utilities": "infrastructure",
-               "Forensics": "forensics"}
+BY_CATEGORY = {"Troubleshooting": "troubleshoot", "Scan": "discover", "DNS": "dns", "Wireless": "wireless",
+               "Discovery": "discover", "Infrastructure": "infrastructure", "Utilities": "utilities",
+               "Forensics": "thispc", "This PC": "thispc", "Capture": "capture"}
 
 
 def section_for(tool: Any) -> str:

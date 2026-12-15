@@ -35,8 +35,8 @@ def subnet_info(cidr: str) -> dict[str, Any]:
 
 class SubnetCalculator(Tool):
     id = "subnet"
-    section = "infrastructure"
-    order = 50
+    section = "utilities"
+    order = 10
     basic = ['cidr']
     subgroup = "Utilities"
     name = "Subnet calculator"
