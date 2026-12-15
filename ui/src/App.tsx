@@ -9,6 +9,7 @@ import Devices from "./pages/Devices";
 import Connect from "./pages/Connect";
 import Investigate from "./pages/Investigate";
 import Connections from "./pages/Connections";
+import Processes from "./pages/Processes";
 import Monitor from "./pages/Monitor";
 import Tools, { SectionLanding } from "./pages/Tools";
 import Jobs from "./pages/Jobs";
@@ -34,12 +35,12 @@ export const useApp = () => useContext(AppCtx);
 
 /** The places you go most. Everything else is a tool section, a footer link, or one Ctrl+K away. */
 export const MAIN_NAV: [string, string, string][] = [
-  ["overview", "Overview", "overview"], ["devices", "Devices", "devices"], ["connections", "Connections", "connections"],
+  ["overview", "Overview", "overview"], ["devices", "Devices", "devices"], ["connections", "Connections", "connections"], ["processes", "Processes", "cpu"],
   ["investigate", "Investigate", "investigate"], ["monitor", "Monitor", "pulse"], ["connect", "Connect", "connect"],
 ];
 export const FOOT_NAV: [string, string, string][] = [["jobs", "Run history", "jobs"], ["owned", "My networks", "shield"], ["settings", "Settings", "settings"]];
 export const TITLES: Record<string, string> = { overview: "Overview", devices: "Devices", connect: "Connect", investigate: "Investigate",
-  tools: "Tools", section: "Tools", connections: "Connections", monitor: "Monitor", jobs: "Run history", owned: "My networks", settings: "Settings" };
+  tools: "Tools", section: "Tools", connections: "Connections", processes: "Processes", monitor: "Monitor", jobs: "Run history", owned: "My networks", settings: "Settings" };
 
 /** The tab of a section you used last, or none (the section's landing page). */
 export const lastTab = (s: Section): string | null => {
@@ -158,7 +159,7 @@ export default function App() {
   // Keyboard: Ctrl+K palette, ? shortcut list, G then a letter to jump
   const gPressed = useRef(0);
   useEffect(() => {
-    const JUMP: Record<string, string> = { o: "overview", d: "devices", c: "connections", i: "investigate", m: "monitor", n: "connect",
+    const JUMP: Record<string, string> = { o: "overview", d: "devices", c: "connections", p: "processes", i: "investigate", m: "monitor", n: "connect",
       t: "tools", h: "jobs", w: "owned", s: "settings" };
     const f = (e: globalThis.KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => (p === null ? "" : null)); return; }
@@ -174,7 +175,7 @@ export default function App() {
   }, [go]);
 
   const activeSection = page === "tools" ? layout.sectionOf(arg) : page === "section" ? layout.all.find((s) => s.id === arg) : undefined;
-  const Page = { overview: Overview, devices: Devices, connect: Connect, investigate: Investigate, connections: Connections, monitor: Monitor,
+  const Page = { overview: Overview, devices: Devices, connect: Connect, investigate: Investigate, connections: Connections, processes: Processes, monitor: Monitor,
     tools: Tools, section: SectionLanding, jobs: Jobs, owned: Owned, settings: Settings }[page]!;
 
   // Breadcrumbs: Tools / DNS / Propagation, Devices / Archer GE650 …

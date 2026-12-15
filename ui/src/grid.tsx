@@ -176,3 +176,36 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
     </div>
   );
 }
+
+export interface MenuItem { icon: string; label: string; onClick: () => void; disabled?: boolean; title?: string; danger?: boolean }
+
+/** A ⋯ menu for one row of a grid: actions on the thing the row is about (not on an address; that is AddrMenu). */
+export function RowMenu({ label, head, items }: { label: string; head?: string; items: MenuItem[] }) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!pos) return;
+    const close = (e: Event) => { if (!(e.target as HTMLElement).closest?.(".rowmenu")) setPos(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { setPos(null); btn.current?.focus(); } };
+    addEventListener("mousedown", close); addEventListener("keydown", esc); addEventListener("scroll", close, true);
+    return () => { removeEventListener("mousedown", close); removeEventListener("keydown", esc); removeEventListener("scroll", close, true); };
+  }, [pos]);
+  const height = 44 + items.length * 38;
+  return (
+    <>
+      <button ref={btn} type="button" className="iconbtn sm addrbtn" aria-label={label} aria-haspopup="menu" aria-expanded={!!pos}
+        onClick={(e) => { e.stopPropagation(); const r = btn.current!.getBoundingClientRect(); setPos(pos ? null : { x: Math.min(r.left, innerWidth - 230), y: r.bottom + 4 }); }}>
+        <Icon name="more" size={14} />
+      </button>
+      {pos && createPortal(
+        <div className="popover addrmenu rowmenu" role="menu" aria-label={label} style={{ position: "fixed", left: pos.x, top: Math.max(8, Math.min(pos.y, innerHeight - height)) }}
+          onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+          {head && <div className="pop-head ellipsis">{head}</div>}
+          {items.map((it) => (
+            <button key={it.label} type="button" role="menuitem" className={`menuitem ${it.danger ? "danger" : ""}`} disabled={it.disabled} title={it.title}
+              onClick={() => { setPos(null); it.onClick(); }}><Icon name={it.icon} size={15} />{it.label}</button>
+          ))}
+        </div>, document.body)}
+    </>
+  );
+}
