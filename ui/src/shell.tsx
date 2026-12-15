@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ago, api, Job, onEvent } from "./api";
+import { ago, api, Job, onEvent, post } from "./api";
 import { load, useApp } from "./App";
 import { Icon } from "./icons";
-import { useDialog } from "./ui";
+import { Btn, useDialog } from "./ui";
+import { ConfirmDialog } from "./manage";
 import { statusChip } from "./jobview";
 
 /** Starred tools: shown at the top of the sidebar and in Ctrl+K. */
@@ -79,6 +80,7 @@ export function Topbar({ crumbs, running, alerts }: { crumbs: { label: string; h
           </button>
           {open && <Activity onClose={() => setOpen(false)} />}
         </div>
+        {status && !status.admin && /windows/i.test(status.platform || "") && <RestartAdmin chip />}
         <button type="button" className="iconbtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={openShortcuts}><Icon name="keyboard" size={17} /></button>
         <span className="engine-dot" role="status" aria-label={status ? "Engine connected" : "Connecting to engine"} title={status ? `Engine running${iface?.ip ? ` · ${iface.ip}` : ""}${status.admin ? " · admin" : " · standard user"} · v${status.version}` : "Connecting to engine"}>
           <span className="led" style={{ background: status ? "var(--ok)" : "var(--warn)" }} />
@@ -170,5 +172,25 @@ export function Skeleton({ rows = 3, cards = 0 }: { rows?: number; cards?: numbe
       {cards > 0 && <div className="grid g4">{Array.from({ length: cards }, (_, i) => <div key={i} className="skel card" />)}</div>}
       <div className="skeleton-list">{Array.from({ length: rows }, (_, i) => <span key={i} className="skel" />)}</div>
     </div>
+  );
+}
+
+/** Restart the engine elevated (Windows asks for consent). Shown wherever "standard user" limits a feature. */
+export function RestartAdmin({ chip, label = "Restart as administrator" }: { chip?: boolean; label?: string }) {
+  const { toast } = useApp();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {chip
+        ? <button type="button" className="userchip" onClick={() => setOpen(true)} title="Running as a standard user: some process details, SYN scans, packet capture and clean-up need admin rights. Click to restart as administrator.">
+            <Icon name="lock" size={13} />Standard user</button>
+        : <Btn sm icon="lock" onClick={() => setOpen(true)}>{label}</Btn>}
+      {open && (
+        <ConfirmDialog title="Restart as administrator?" confirm="Restart" danger={false} onClose={() => setOpen(false)}
+          onConfirm={async () => { const r = await post<any>("/api/restart-admin", {}); toast(r.message); }}>
+          <span className="muted">Windows will ask for permission. NetworkTools then opens again in a new browser tab with full rights; running tools in this tab stop.</span>
+        </ConfirmDialog>
+      )}
+    </>
   );
 }

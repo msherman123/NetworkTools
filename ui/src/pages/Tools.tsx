@@ -1,5 +1,6 @@
+import { ClearHistoryButton } from "../manage";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ago, api, dedupeJobs, del, Job, onEvent, post, Tool, ToolField } from "../api";
+import { ago, api, dedupeJobs, Job, onEvent, post, Tool, ToolField } from "../api";
 import { Section, useApp } from "../App";
 import { Icon } from "../icons";
 import { JobView, ResultsToolbar, statusChip } from "../jobview";
@@ -255,7 +256,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     if ((m.type === "job" && m.job.tool === tool.id) || m.type === "jobs_cleared") loadRuns();
   }); }, [loadRuns, tool.id]);
 
-  const clearRuns = async () => { try { await del(`/api/jobs?tool=${encodeURIComponent(tool.id)}`); setJobId(null); setCollapsed(false); loadRuns(); } catch { /* ignore */ } };
+  const clearRuns = () => { setJobId(null); setCollapsed(false); loadRuns(); };
   /** Back to the empty page with the settings open; the run stays in Run history and the run picker. */
   const clearResults = () => {
     localStorage.setItem(clearedKey, String(Math.max(Date.now() / 1000, ...runs.map((j) => j.started))));
@@ -342,7 +343,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
         {!jobId && <option value="" disabled>Show an earlier run…</option>}
         {runs.slice(0, 20).map((j, i) => <option key={j.id} value={j.id}>{i === 0 ? "Latest · " : ""}{ago(j.started)} · {(j.summary || j.error || "Running…").slice(0, 60)}</option>)}
       </select>
-      <button type="button" className="iconbtn sm" title="Clear this tool's run history" aria-label="Clear this tool's run history" onClick={clearRuns}><Icon name="trash" size={15} /></button>
+      <ClearHistoryButton tool={tool.id} iconOnly onDone={clearRuns} />
     </span>
   );
 

@@ -94,7 +94,7 @@ export default function Connections({ arg }: { arg?: string }) {
 
   return (
     <div className="page conn-page">
-      <PageHead title="Connections" sub={s ? `${s.established} open · ${s.processes} processes · ${s.listening} listening · ${s.external} to the internet` : "Reading connections…"}
+      <PageHead title="Connections" sub="Every connection on this PC, the program behind it and where it goes."
         tabs={<Tabs label="Group by" value={view} onChange={(v) => switchView(v as View)} items={[
           { id: "process", label: "Processes", icon: "cpu" }, { id: "remote", label: "Remote hosts", icon: "globe" }, { id: "listening", label: "Listening", icon: "lan" }]} />}>
         <span className="muted" style={{ fontSize: 13 }}>{paused ? "Paused" : snap ? `Live · updated ${new Date(snap.time * 1000).toLocaleTimeString()}` : "Live"}</span>
@@ -148,8 +148,9 @@ export default function Connections({ arg }: { arg?: string }) {
 function ConnTable({ rows, view, showProcess, onPick }: { rows: Row[]; view: View; showProcess?: boolean; onPick?: (r: Row) => void }) {
   return (
     <DataGrid<Row> id={`conn-${view}${showProcess ? "-all" : ""}`} rows={rows} onRowClick={onPick} search={rows.length > 15} pageSize={500}
-      rowKey={(r, i) => `${r.protocol}${r.local}${r.remote}${r.pid}${i}`} empty="No connections match these filters." cols={[
-        ...(showProcess ? [{ key: "process", label: "Process", render: (r: Row) => <span className="stack"><b style={{ fontWeight: 600 }}>{r.process}</b><small>PID {r.pid ?? "—"}{r.services.length ? ` · ${r.services.join(", ")}` : ""}</small></span> }] : []),
+      rowKey={(r, i) => `${r.protocol}${r.local}${r.remote}${r.pid}${i}`} empty="No connections match these filters."
+      noun={view === "listening" ? ["listening port", "listening ports"] : ["socket (all states)", "sockets (all states)"]} cols={[
+        ...(showProcess ? [{ key: "process", label: "Process", render: (r: Row) => <span className="stack" style={{ maxWidth: 220 }}><b className="ellipsis" style={{ fontWeight: 600, display: "block" }} title={r.exe || r.process}>{r.process}</b><small>PID {r.pid ?? "—"}{r.services.length ? ` · ${r.services.join(", ")}` : ""}</small></span> }] : []),
         { key: "remote", label: view === "listening" ? "Bound to" : "Remote", mono: true, addr: false,
           value: (r: Row) => r.remote || (view === "listening" ? r.local.replace(/:\d+$/, "") : ""),
           render: (r: Row) => <span className="addrcell nowrap">{r.remote || (view === "listening" ? r.local.replace(/:\d+$/, "") : "—")}{r.remote_ip && <AddrMenu value={r.remote_ip} kind="ip" />}</span> },
@@ -157,7 +158,7 @@ function ConnTable({ rows, view, showProcess, onPick }: { rows: Row[]; view: Vie
         { key: "local", label: "Local", mono: true, addr: false },
         { key: "remote_scope", label: "Where", value: (r: Row) => (r.remote ? (SCOPE[r.remote_scope] || ["—"])[0] : ""),
           render: (r: Row) => { const [label, tone] = SCOPE[r.remote_scope] || ["—", "neutral"]; return r.remote ? <Chip tone={tone}>{label}</Chip> : <span className="muted">—</span>; } },
-        { key: "state", label: "State" },
+        { key: "state", label: "State", render: (r: Row) => <span className="nowrap">{r.state}</span> },
       ]} />
   );
 }

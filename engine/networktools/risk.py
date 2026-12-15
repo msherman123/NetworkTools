@@ -97,7 +97,7 @@ def assess(d: dict[str, Any]) -> list[dict[str, Any]]:
         _add(out, "high", "Remote access", "RDP does not require Network Level Authentication", "", 3389)
     if 5985 in ports and not 5986 in ports:
         _add(out, "low", "Remote access", "WinRM listens over plain HTTP", "", 5985)
-    if d.get("snmp"):
+    if d.get("snmp_info") or d.get("snmp"):
         _add(out, "low", "SNMP", "SNMP answers the configured community", "")
 
     # --- known vulnerabilities

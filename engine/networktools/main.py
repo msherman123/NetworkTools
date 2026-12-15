@@ -517,6 +517,19 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     async def make_shortcut() -> dict[str, str]:
         return {"path": await _blocking(winactions.create_shortcut)}
 
+    @app.post("/api/restart-admin")
+    async def restart_admin() -> dict[str, Any]:
+        """Start an elevated copy of the engine (Windows asks for consent), then close this one."""
+        if config.is_admin():
+            return {"restarting": False, "message": "NetworkTools already runs as administrator."}
+        if not config.IS_WINDOWS:
+            raise HTTPException(400, "Restarting as administrator is only available on Windows.")
+        ok = await _blocking(winactions.relaunch_elevated)
+        if not ok:
+            raise HTTPException(409, "Windows did not start the administrator copy (the prompt was declined or failed).")
+        asyncio.get_running_loop().call_later(1.0, os._exit, 0)
+        return {"restarting": True, "message": "NetworkTools is restarting as administrator in a new window. This tab will close its connection."}
+
     # ---- saved networks (labels only) -------------------------------------------------------
 
     @app.get("/api/networks")

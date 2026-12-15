@@ -287,7 +287,7 @@ class Investigate(Tool):
 
         await step(4, "Asking SNMP")
         snmp = await probes.snmp(ip, params["snmp_community"] or "public")
-        await emit("snmp", snmp)
+        await emit("snmp_info", snmp)  # not "snmp": that key is the SNMP walk results view
 
         # database, message-queue and container services (MySQL, Postgres, Mongo, Redis, Elastic,
         # MQTT, Docker, Kubernetes, ...). All TCP, so they appear in open_set in single and range scans.
