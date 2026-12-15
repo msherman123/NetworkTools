@@ -6,7 +6,7 @@ import re
 import time
 from typing import Any, Awaitable, Callable
 
-from .. import authcheck, config, cve, netinfo, netnames, oui, probes, winactions
+from .. import authcheck, config, cve, keys as apikeys, netinfo, netnames, oui, probes, reputation, winactions
 from ..parsers import parse_neighbors
 from ..recon import upnp_label
 from . import register
@@ -216,6 +216,12 @@ class Investigate(Tool):
                 netctx["whois"] = who
             netctx["shodan"] = netinfo.shodan_url(ip)
             await emit("netinfo", netctx)
+            # reputation and exposure: blocklists, Shodan InternetDB, GreyNoise, CT logs, passive DNS,
+            # plus AbuseIPDB / VirusTotal / Censys when their key is set in Settings.
+            rep_keys = {name: apikeys.get(ctx.db, name) for name in apikeys.KEYS}
+            rep = await reputation.gather(ip, rdns or local.get("name"), rep_keys)
+            if rep:
+                await emit("reputation", rep)
 
         # known-CVE matching from the versions services announced (opt-in; queries the NVD online)
         products = cve.extract_products(web, banners, deep)

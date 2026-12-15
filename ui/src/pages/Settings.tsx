@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { del, post } from "../api";
+import { useEffect, useState } from "react";
+import { api, del, post, put } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { THEMES } from "../theme";
@@ -7,7 +7,8 @@ import { Btn, Chip, PageHead, Segmented, Tabs } from "../ui";
 import { ADDON_LABEL } from "./Tools";
 
 const TABS = [{ id: "general", label: "General", icon: "settings" }, { id: "appearance", label: "Appearance", icon: "palette" },
-  { id: "addons", label: "Add-ons", icon: "install" }, { id: "data", label: "Data and privacy", icon: "lock" }];
+  { id: "addons", label: "Add-ons", icon: "install" }, { id: "integrations", label: "Integrations", icon: "external" },
+  { id: "data", label: "Data and privacy", icon: "lock" }];
 
 export default function Settings({ arg }: { arg?: string }) {
   const { status, go, refreshStatus, toast, appearance, network, layout, favorites, tools, openShortcuts, runTool } = useApp();
@@ -132,6 +133,7 @@ export default function Settings({ arg }: { arg?: string }) {
                 <Btn sm onClick={() => go(`tools/${t.id}`)}>Open</Btn></div>))}
         </section>
       </div>}
+      {tab === "integrations" && <Integrations toast={toast} />}
       {tab === "data" && <div className="grid g2">
         <section className="card">
           <div className="card-head"><h2>Where data is kept</h2></div>
@@ -162,6 +164,49 @@ export default function Settings({ arg }: { arg?: string }) {
           </div>
         </section>
       </div>}
+    </div>
+  );
+}
+
+type KeyInfo = { name: string; label: string; help: string; set: boolean };
+
+function Integrations({ toast }: { toast: (m: string, t?: "ok" | "bad") => void }) {
+  const [keys, setKeys] = useState<KeyInfo[]>([]);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  const load = () => api<{ keys: KeyInfo[] }>("/api/settings/keys").then((r) => setKeys(r.keys)).catch(() => {});
+  useEffect(() => { load(); }, []);
+  const save = async (name: string) => {
+    setBusy(name);
+    try {
+      const r = await put<{ set: boolean }>("/api/settings/keys", { name, value: values[name] ?? "" });
+      setValues((v) => ({ ...v, [name]: "" }));
+      await load();
+      toast(r.set ? "Key saved" : "Key cleared");
+    } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
+  };
+  return (
+    <div className="grid g2">
+      <section className="card" style={{ gridColumn: "1 / -1" }}>
+        <div className="card-head"><h2>Reputation and exposure keys</h2></div>
+        <p className="dim" style={{ marginTop: 0 }}>
+          Investigate checks public addresses against blocklists, Shodan InternetDB, GreyNoise and the certificate
+          transparency logs with no key at all. Add a key below to also pull in that service. Keys stay on this PC and
+          are only sent to the service they belong to. Leave a field blank and save to remove a key.
+        </p>
+        {keys.map((k) => (
+          <div key={k.name} className="setting-row row wrap" style={{ gap: 12, alignItems: "flex-end" }}>
+            <label className="field grow" style={{ minWidth: 260 }}>
+              <span>{k.label} {k.set ? <Chip tone="ok" sm icon="check">set</Chip> : <span className="opt">(not set)</span>}</span>
+              <input className="input mono" type="password" autoComplete="off"
+                placeholder={k.set ? "•••••••• (saved) — type to replace" : "Paste key to enable"}
+                value={values[k.name] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [k.name]: e.target.value }))} />
+              <small className="muted">{k.help}</small>
+            </label>
+            <Btn sm disabled={busy === k.name} onClick={() => save(k.name)}>{(values[k.name] ?? "") === "" && k.set ? "Clear" : "Save"}</Btn>
+          </div>
+        ))}
+      </section>
     </div>
   );
 }

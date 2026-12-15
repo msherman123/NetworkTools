@@ -398,6 +398,8 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
           </section>
         )}
 
+        {data.reputation && <Reputation rep={data.reputation} />}
+
         {data.cves?.length > 0 && (
           <section className="card" style={{ gridColumn: "1 / -1" }}>
             <div className="card-head"><h2>Known CVEs</h2><Chip tone="warn">{data.cves.reduce((n: number, m: any) => n + (m.cves?.length || 0), 0)}</Chip></div>
@@ -452,6 +454,82 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
   );
 }
 
+function Reputation({ rep }: { rep: any }) {
+  const dnsbl = rep.dnsbl || [];
+  const idb = rep.internetdb;
+  const gn = rep.greynoise;
+  const abuse = rep.abuseipdb;
+  const vt = rep.virustotal;
+  const censys = rep.censys;
+  const ct = rep.cert_transparency || [];
+  const pdns = rep.passive_dns || [];
+  const flagged = dnsbl.length > 0 || (gn?.noise) || (abuse?.score > 0) || (vt?.malicious > 0) || (idb?.vulns?.length > 0);
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1", borderColor: flagged ? "var(--bad)" : undefined }}>
+      <div className="card-head"><h2>Reputation and exposure</h2>
+        {flagged ? <Chip tone="bad">flagged</Chip> : <Chip tone="ok" icon="check">nothing adverse</Chip>}</div>
+      <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
+        {dnsbl.length > 0 && (
+          <div><div className="label">DNS blocklists</div>
+            {dnsbl.map((b: any) => <div key={b.zone} className="list-row"><Chip tone="bad" sm>{b.list}</Chip>
+              <span className="grow muted" style={{ fontSize: 12 }}>{b.reason || b.codes?.join(", ")}</span></div>)}</div>
+        )}
+        {abuse && (
+          <div><div className="label">AbuseIPDB</div>
+            <div className="row" style={{ gap: 8 }}><Chip tone={abuse.score >= 50 ? "bad" : abuse.score > 0 ? "warn" : "ok"}>{abuse.score ?? "?"}% abuse</Chip>
+              <span className="muted" style={{ fontSize: 12 }}>{abuse.reports ?? 0} reports</span></div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{[abuse.isp, abuse.usage, abuse.tor && "Tor exit"].filter(Boolean).join(" · ")}</div>
+          </div>
+        )}
+        {vt && (
+          <div><div className="label">VirusTotal</div>
+            <div className="row" style={{ gap: 8 }}><Chip tone={vt.malicious > 0 ? "bad" : vt.suspicious > 0 ? "warn" : "ok"}>{vt.malicious} malicious</Chip>
+              {vt.suspicious > 0 && <Chip tone="warn" sm>{vt.suspicious} suspicious</Chip>}</div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{vt.harmless} harmless · {vt.undetected} undetected{vt.as_owner ? ` · ${vt.as_owner}` : ""}</div>
+          </div>
+        )}
+        {gn && (
+          <div><div className="label">GreyNoise</div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              {gn.noise ? <Chip tone="warn" sm>Internet scanner</Chip> : <Chip tone="ok" sm>not seen scanning</Chip>}
+              {gn.riot && <Chip sm>common service (RIOT)</Chip>}
+              {gn.classification && <Chip tone={gn.classification === "malicious" ? "bad" : gn.classification === "benign" ? "ok" : "neutral"} sm>{gn.classification}</Chip>}
+            </div>
+            {(gn.name || gn.last_seen) && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{[gn.name, gn.last_seen && `last seen ${gn.last_seen}`].filter(Boolean).join(" · ")}</div>}
+          </div>
+        )}
+        {idb && (
+          <div><div className="label">Shodan InternetDB</div>
+            {idb.ports?.length > 0 && <div className="muted" style={{ fontSize: 12 }}>Ports seen: <span className="mono">{idb.ports.join(", ")}</span></div>}
+            {idb.tags?.length > 0 && <div className="row wrap" style={{ gap: 6, marginTop: 4 }}>{idb.tags.map((t: string) => <Chip key={t} sm>{t}</Chip>)}</div>}
+            {idb.vulns?.length > 0 && <div style={{ marginTop: 6 }}><Chip tone="bad" sm>{idb.vulns.length} known vulns</Chip>
+              <div className="muted mono" style={{ fontSize: 11, marginTop: 4, overflowWrap: "anywhere" }}>{idb.vulns.slice(0, 12).join(", ")}{idb.vulns.length > 12 ? "…" : ""}</div></div>}
+            {idb.cpes?.length > 0 && <div className="muted" style={{ fontSize: 11, marginTop: 4, overflowWrap: "anywhere" }}>{idb.cpes.slice(0, 8).join(", ")}</div>}
+          </div>
+        )}
+        {censys && (
+          <div><div className="label">Censys</div>
+            {censys.services?.length > 0 && <div className="muted" style={{ fontSize: 12 }}>{censys.services.map((s: any) => `${s.port}/${s.service}`).join(", ")}</div>}
+            {(censys.as_name || censys.asn) && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>AS{censys.asn} {censys.as_name}</div>}
+          </div>
+        )}
+      </div>
+      {(ct.length > 0 || pdns.length > 0) && (
+        <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12, marginTop: 12 }}>
+          {ct.length > 0 && (
+            <div><div className="label">Shared certificate names{rep.cert_domain ? ` · %.${rep.cert_domain}` : ""} ({ct.length})</div>
+              <div style={{ fontSize: 12, maxHeight: 180, overflow: "auto" }}>{ct.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
+          )}
+          {pdns.length > 0 && (
+            <div><div className="label">Names that resolved here ({pdns.length})</div>
+              <div style={{ fontSize: 12, maxHeight: 180, overflow: "auto" }}>{pdns.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function diffSnapshots(prev: any, now: any, prevTs: number) {
   const lines: { tag: string; tone: any; text: string }[] = [];
   const setA = new Set<number>(prev.ports || []);
@@ -481,6 +559,17 @@ function downloadReport(ip: string, data: any) {
   const ssdp = fp.ssdp ? `<table>${rows([["Name", fp.ssdp.friendlyName], ["Maker", fp.ssdp.manufacturer], ["Model", fp.ssdp.modelName], ["Model number", fp.ssdp.modelNumber]])}</table>` : "";
   const cves = (data.cves || []).flatMap((m: any) => (m.cves || []).map((c: any) => `<tr><td>${esc(m.product)} ${esc(m.version)}</td><td>${esc(c.id)}</td><td>${esc(c.cvss ?? "")}</td><td>${esc(c.summary)}</td></tr>`)).join("");
   const dc = (data.default_creds || []).map((h: any) => `<li>${esc(h.service)}:${esc(h.port)} — ${esc(h.username)} / ${esc(h.password || "(blank)")}</li>`).join("");
+  const rep = data.reputation;
+  const repHtml = rep ? `<table>${rows([
+    ["Blocklists", (rep.dnsbl || []).map((b: any) => b.list).join(", ")],
+    ["AbuseIPDB", rep.abuseipdb ? `${rep.abuseipdb.score}% abuse, ${rep.abuseipdb.reports} reports` : ""],
+    ["VirusTotal", rep.virustotal ? `${rep.virustotal.malicious} malicious / ${rep.virustotal.suspicious} suspicious` : ""],
+    ["GreyNoise", rep.greynoise ? [rep.greynoise.noise && "scanner", rep.greynoise.classification].filter(Boolean).join(", ") : ""],
+    ["Shodan vulns", (rep.internetdb?.vulns || []).join(", ")],
+    ["Shodan tags", (rep.internetdb?.tags || []).join(", ")],
+    ["Shared cert names", (rep.cert_transparency || []).join(", ")],
+    ["Names resolved here", (rep.passive_dns || []).join(", ")],
+  ])}</table>` : "";
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Investigation of ${esc(ip)}</title>
 <style>body{font:14px/1.5 system-ui,Segoe UI,Arial;margin:40px;color:#111;max-width:900px}h1{margin:0}h2{margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ddd;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f5f5f5;width:200px}.muted{color:#666}</style></head><body>
 <h1>NetworkTools report</h1><p class="muted">${esc(ip)} · generated ${esc(new Date().toLocaleString())}</p>
@@ -492,6 +581,7 @@ ${section("RDP", fp.rdp ? `<table>${rows([["Security", fp.rdp.security], ["NLA",
 ${section("UPnP device", ssdp)}
 ${section("Web", web)}
 ${section("Public-IP context", data.netinfo ? `<table>${rows([["ASN", data.netinfo.asn?.asn && ("AS" + data.netinfo.asn.asn + (data.netinfo.asn.as_name ? " " + data.netinfo.asn.as_name : ""))], ["Country", data.netinfo.whois?.country || data.netinfo.asn?.country], ["Organisation", data.netinfo.whois?.org], ["Range", data.netinfo.whois?.range]])}</table>` : "")}
+${section("Reputation and exposure", repHtml)}
 ${section("Known CVEs", cves ? `<table><tr><th>Product</th><th>CVE</th><th>CVSS</th><th>Summary</th></tr>${cves}</table>` : "")}
 ${section("Default logins found", dc ? `<ul>${dc}</ul>` : "")}
 ${section("File shares", (data.shares || []).filter((s: any) => s.type === "Disk").length ? `<ul>${(data.shares).filter((s: any) => s.type === "Disk").map((s: any) => `<li>${esc(s.name)} ${esc(s.comment || "")}</li>`).join("")}</ul>` : "")}

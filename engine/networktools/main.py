@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, capture, config, connections, monitor, oui, watch, processes, scope, sshterm, winactions
+from . import __version__, bt_names, capture, config, connections, keys as apikeys, monitor, oui, watch, processes, scope, sshterm, winactions
 from .db import Database
 from .jobs import JobManager
 from . import plugins as registry
@@ -150,6 +150,11 @@ class NetworkIn(BaseModel):
     label: str = Field(default="", max_length=100)
 
 
+class KeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    value: str = Field(default="", max_length=400)
+
+
 def create_app(db_path: Path | str | None = None, token: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -208,6 +213,19 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             "interfaces": connections.interfaces(),
             "data_dir": str(config.data_dir()),
         }
+
+    # ---- optional API keys for online reputation sources ----------------
+    @app.get("/api/settings/keys")
+    def get_keys() -> dict[str, Any]:
+        return {"keys": [{"name": name, "label": label, "help": help_text, "set": bool(apikeys.get(state.db, name))}
+                         for name, (label, help_text) in apikeys.KEYS.items()]}
+
+    @app.put("/api/settings/keys")
+    def put_key(body: KeyIn) -> dict[str, bool]:
+        if body.name not in apikeys.KEYS:
+            raise HTTPException(400, "Unknown setting")
+        apikeys.set_key(state.db, body.name, body.value)
+        return {"set": bool(body.value.strip())}
 
     @app.get("/api/overview")
     def overview() -> dict[str, Any]:
