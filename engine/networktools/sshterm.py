@@ -177,9 +177,11 @@ class Session:
         self.closed = False
         self.loop: asyncio.AbstractEventLoop | None = None
         self.detail = ""
+        self.serial = ""  # COM port name for serial sessions
 
     def info(self) -> dict[str, Any]:
-        return {"id": self.id, "title": self.title, "started": self.started, "closed": self.closed, "detail": self.detail}
+        return {"id": self.id, "title": self.title, "started": self.started, "closed": self.closed, "detail": self.detail,
+                "kind": "serial" if self.serial else "ssh"}
 
 
 class SessionManager:
@@ -255,6 +257,33 @@ class SessionManager:
         self.sessions[sid] = sess
         threading.Thread(target=self._pump, args=(sess,), daemon=True).start()
         return sess
+
+    def open_serial(self, p: dict[str, Any], loop: asyncio.AbstractEventLoop) -> Session:
+        """Blocking: open a COM port as a terminal session (same terminal and WebSocket as SSH)."""
+        from . import serialterm
+
+        s = serialterm.check_settings(p)
+        if any(x.serial == s["port"] and not x.closed for x in self.sessions.values()):
+            raise serialterm.SerialError(f"{s['port']} is already open in another tab")
+        port = serialterm.open_port(s)
+        channel = serialterm.SerialChannel(port, s["newline"])
+        if s["break_on_open"]:
+            channel.send_break()
+        sid = uuid.uuid4().hex[:10]
+        sess = Session(sid, s["port"], serialterm._Client(channel), channel)
+        sess.serial = s["port"]
+        sess.detail = serialterm.label(s)
+        sess.loop = loop
+        self.sessions[sid] = sess
+        threading.Thread(target=self._pump, args=(sess,), daemon=True).start()
+        channel.send(b"\r")  # wake the console so a prompt shows
+        return sess
+
+    def send_break(self, sid: str) -> None:
+        sess = self.sessions.get(sid)
+        if not sess or sess.closed or not sess.serial:
+            raise ValueError("Break only applies to an open serial session")
+        sess.channel.send_break()
 
     def _pump(self, sess: Session) -> None:
         ch = sess.channel

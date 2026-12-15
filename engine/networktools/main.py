@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, fileinfo, firewall, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, scope, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, scope, serialterm, sshterm, winactions
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -122,6 +122,21 @@ class MountIn(SharesIn):
     share: str = Field(min_length=1, max_length=80)
     letter: str = Field(default="", max_length=2)
     open: bool = True
+
+
+class SerialIn(BaseModel):
+    port: str
+    baud: int = 9600
+    data_bits: int = 8
+    parity: str = "none"
+    stop_bits: str = "1"
+    flow: str = "none"
+    newline: str = "cr"
+    break_on_open: bool = False
+
+
+class HardeningIn(BaseModel):
+    id: str
 
 
 class ManageIn(BaseModel):
@@ -456,6 +471,37 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         await asyncio.get_running_loop().run_in_executor(None, state.ssh.close, sid)
         return {"closed": True}
 
+    @app.get("/api/serial/ports")
+    async def serial_ports() -> list[dict[str, Any]]:
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, serialterm.list_ports)
+        except serialterm.SerialError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/serial/sessions")
+    async def serial_open(body: SerialIn) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+        try:
+            sess = await loop.run_in_executor(None, state.ssh.open_serial, body.model_dump(), loop)
+        except serialterm.SerialError as e:
+            raise HTTPException(400, str(e)) from None
+        return sess.info()
+
+    @app.post("/api/serial/detect")
+    async def serial_detect(body: SerialIn) -> list[dict[str, Any]]:
+        if any(x.serial == body.port and not x.closed for x in state.ssh.sessions.values()):
+            raise HTTPException(409, f"{body.port} is open in a terminal tab. Close it first.")
+        try:
+            cfg = serialterm.check_settings(body.model_dump())
+            return await asyncio.get_running_loop().run_in_executor(None, serialterm.detect_baud, cfg)
+        except serialterm.SerialError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/ssh/sessions/{sid}/break")
+    async def ssh_break(sid: str) -> dict[str, bool]:
+        await _blocking(state.ssh.send_break, sid)
+        return {"sent": True}
+
     @app.post("/api/ssh/sessions/{sid}/install_key")
     async def ssh_install_key(sid: str, body: dict[str, str]) -> dict[str, str]:
         msg = await _blocking(state.ssh.install_key, sid, body.get("key_id", ""))
@@ -680,6 +726,13 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     @app.post("/api/manage/run")
     async def manage_run(body: ManageIn) -> dict[str, Any]:
         return await _manage(manage.run, body.item, body.action)
+
+    @app.post("/api/hardening/fix")
+    async def hardening_fix(body: HardeningIn) -> dict[str, Any]:
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, hardening.fix, body.id)
+        except hardening.HardeningError as e:
+            raise HTTPException(400, str(e)) from None
 
     @app.get("/api/manage/backups")
     async def manage_backups() -> list[dict[str, Any]]:
