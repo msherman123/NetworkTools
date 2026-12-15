@@ -19,18 +19,32 @@ COLS = [
 ]
 
 
-def local_ipv4s() -> list[str]:
+def active_interfaces() -> list[dict[str, str]]:
+    """Interfaces that are up and have an IPv4 address (no loopback or self-assigned 169.254), as select choices."""
+    out: list[dict[str, str]] = []
     try:
         import psutil
 
-        out = []
-        for name, addrs in psutil.net_if_addrs().items():
+        stats = psutil.net_if_stats()
+        for name, addrs in sorted(psutil.net_if_addrs().items()):
+            st = stats.get(name)
+            if st is not None and not st.isup:
+                continue
             for a in addrs:
                 if a.family.name == "AF_INET" and not a.address.startswith(("127.", "169.254.")):
-                    out.append(a.address)
-        return out
+                    out.append({"value": a.address, "label": f"{name} \u2013 {a.address}"})
     except Exception:  # noqa: BLE001
-        return []
+        pass
+    return out
+
+
+def listen_choices() -> list[dict[str, str]]:
+    ifaces = active_interfaces()
+    return [{"value": "0.0.0.0", "label": f"All active interfaces ({len(ifaces)})"}, *ifaces]
+
+
+def local_ipv4s() -> list[str]:
+    return [i["value"] for i in active_interfaces()]
 
 
 class TftpServerTool(Tool):
@@ -42,7 +56,7 @@ class TftpServerTool(Tool):
     category = "Infrastructure"
     icon = "nas"
     stoppable = True
-    basic = ["folder", "allow_upload"]
+    basic = ["folder", "address", "allow_upload"]
     description = ("Serves a folder over TFTP for firmware upgrades, config restores and PXE boot, and can accept "
                    "uploads such as config backups a switch or router pushes. Runs until you press Stop.")
     fields = [
@@ -51,8 +65,8 @@ class TftpServerTool(Tool):
         Field("allow_upload", "Allow uploads", "bool", False,
               help="Let devices write files into the folder (for example 'copy running-config tftp:')."),
         Field("overwrite", "Replace existing files on upload", "bool", False, show_if={"allow_upload": [True]}),
-        Field("address", "Listen on", "text", "0.0.0.0",
-              help="0.0.0.0 listens on every network. Enter one of this PC's addresses to serve one network only."),
+        Field("address", "Listen on", "select", "0.0.0.0", [], options_from="/api/tftp/interfaces",
+              help="Serve one network only by choosing its interface, or every active one."),
         Field("port", "UDP port", "int", 69),
     ]
 
@@ -66,7 +80,9 @@ class TftpServerTool(Tool):
         try:
             ipaddress.ip_address(host)
         except ValueError:
-            raise ToolError("Listen on must be an IP address such as 0.0.0.0 or 192.168.1.10") from None
+            raise ToolError("Choose the interface to listen on") from None
+        if host != "0.0.0.0" and host not in local_ipv4s():
+            raise ToolError(f"{host} is not on an active interface of this PC any more. Refresh Listen on and choose again.")
         port = int(params.get("port") or 69)
         if not 1 <= port <= 65535:
             raise ToolError("Port must be between 1 and 65535")

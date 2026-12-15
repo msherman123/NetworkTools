@@ -106,7 +106,7 @@ def test_tftp_tool_runs_until_stop(client, tmp_path):
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
-    job = client.post("/api/jobs", json={"tool": "tftp_server", "params": {"folder": str(root), "address": "127.0.0.1",
+    job = client.post("/api/jobs", json={"tool": "tftp_server", "params": {"folder": str(root), "address": "0.0.0.0",
                                                                            "port": port}}).json()
     time.sleep(0.5)
     c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -154,3 +154,18 @@ def test_pairing_endpoints_explain_off_windows(client):
     assert r.status_code == 400 and "Windows" in r.json()["detail"]
     r = client.post("/api/bluetooth/pair", json={"id": "Bluetooth#Bluetooth00:00:00:00:00:00-aa:bb:cc:dd:ee:ff"})
     assert r.status_code == 400
+
+
+def test_tftp_listen_on_lists_active_interfaces(client):
+    r = client.get("/api/tftp/interfaces").json()
+    assert r[0]["value"] == "0.0.0.0" and r[0]["label"].startswith("All active interfaces")
+    assert all(not o["value"].startswith(("127.", "169.254.")) for o in r[1:])
+    from networktools import plugins
+
+    d = plugins.get("tftp_server").describe()
+    assert "address" in d["basic"]
+    f = next(x for x in d["fields"] if x["name"] == "address")
+    assert f["type"] == "select" and f["options_from"] == "/api/tftp/interfaces"
+    job = client.post("/api/jobs", json={"tool": "tftp_server", "params": {"folder": ".", "address": "203.0.113.9", "port": 0}}).json()
+    done = wait_job(client, job["id"])
+    assert done["status"] == "failed" and "not on an active interface" in done["error"]

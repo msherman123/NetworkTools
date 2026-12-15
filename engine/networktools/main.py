@@ -578,6 +578,12 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     async def bt_paired() -> dict[str, Any]:
         return await _link(btctl.paired)
 
+    @app.get("/api/tftp/interfaces")
+    async def tftp_interfaces(fresh: bool = False) -> list[dict[str, str]]:
+        from .plugins import tftp_server
+
+        return tftp_server.listen_choices()
+
     @app.get("/api/bluetooth/discover")
     async def bt_discover(seconds: int = 12) -> dict[str, Any]:
         return await _link(btctl.discover, seconds)
