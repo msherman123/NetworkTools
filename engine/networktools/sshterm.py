@@ -247,6 +247,11 @@ class SessionManager:
         tr = client.get_transport()
         if tr is not None:
             tr.set_keepalive(30)
+            # paramiko keeps the password on the auth handler after signing in; it isn't needed again
+            if getattr(tr, "auth_handler", None) is not None:
+                tr.auth_handler.password = None
+        kwargs.pop("password", None)
+        p["password"] = ""
         channel = client.invoke_shell(term="xterm-256color", width=int(p.get("cols") or 120), height=int(p.get("rows") or 32))
         sid = uuid.uuid4().hex[:10]
         sess = Session(sid, f"{user + '@' if user else ''}{host}" + (f":{port}" if port != 22 else ""), client, channel)

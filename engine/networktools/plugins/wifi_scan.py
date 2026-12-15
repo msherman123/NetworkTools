@@ -10,6 +10,7 @@ from .base import Tool, ToolError
 
 class WifiScan(Tool):
     id = "wifi_scan"
+    tagline = "See nearby Wi-Fi networks, and connect to or disconnect from them."
     section = "wireless"
     order = 10
     basic = []

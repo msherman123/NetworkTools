@@ -86,6 +86,7 @@ class Series:
 
 class Ping(Tool):
     id = "ping"
+    tagline = "Check whether a host answers and how fast, or sweep a whole range."
     section = "troubleshoot"
     order = 10
     basic = ['host', 'count']

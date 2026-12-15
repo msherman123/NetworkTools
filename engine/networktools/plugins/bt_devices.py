@@ -15,6 +15,7 @@ MAC = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$")
 
 class GattExplorer(Tool):
     id = "gatt_explorer"
+    tagline = "Read a Bluetooth LE device's services, model, firmware and battery level."
     section = "wireless"
     order = 40
     subgroup = "Bluetooth"

@@ -11,7 +11,8 @@ import { BleView } from "./bluetooth";
 import { HardeningView } from "./hardening";
 import { DrivesView, PartitionsView, RecoveredView, RecycleBinView, VersionsView } from "./recover";
 import { NeighborsView, SnmpView } from "./infra";
-import { Btn, Chip, ErrorBoundary, Signal } from "./ui";
+import { Btn, Chip, Collapsible, ErrorBoundary, Signal } from "./ui";
+import { NetSettingsView } from "./netsettings";
 import { DataGrid, download, toCsv } from "./grid";
 import { Icon } from "./icons";
 
@@ -36,6 +37,7 @@ export const VIEWS: Record<string, (props: { value: any; jobId: string; running:
   versions: ({ value }) => <VersionsView d={value} />,
   recovered: ({ value }) => <RecoveredView d={value} />,
   partitions: ({ value }) => <PartitionsView d={value} />,
+  netsettings: ({ value }) => <NetSettingsView d={value} />,
 };
 
 export function statusChip(status: string, running?: boolean) {
@@ -88,7 +90,11 @@ export function JobView({ jobId }: { jobId: string }) {
   const byTitle = new Map<string, JobEvent>();
   events.forEach((e) => { if (e.kind === "table") byTitle.set(String(e.data.title), e); });
   // hidden tables are for exports only: a custom view already shows those rows
-  const tables = [...byTitle.values()].filter((e) => !e.data.hidden);
+  const visible = [...byTitle.values()].filter((e) => !e.data.hidden);
+  // tables a tool put in a group are detail: they fold into collapsible sections under the main results
+  const tables = visible.filter((e) => !e.data.group);
+  const groups = new Map<string, JobEvent[]>();
+  visible.filter((e) => e.data.group).forEach((e) => groups.set(String(e.data.group), [...(groups.get(String(e.data.group)) || []), e]));
   const tool = tools.find((t) => t.id === job.tool);
   // newest value of each custom-view data key; a finished view hides its live one
   // only the tool's own view keys count, so another tool's data that happens to share a key is never drawn with it
@@ -103,6 +109,16 @@ export function JobView({ jobId }: { jobId: string }) {
   const realOutput = lines.some((e) => e.kind === "log");
   const rawOpen = rawPref ?? (!!tool?.raw_open || (!running && !hasResults && realOutput && (job.status === "failed" || !tool?.view)));
   const lastLine = [...lines].reverse().find((e) => e.kind !== "command");
+  const renderTable = (t: JobEvent, titled: boolean) => isKeyValue(t.data) ? (
+    <KeyValue key={String(t.data.title)} title={titled ? String(t.data.title) : ""} rows={t.data.rows} cols={t.data.columns} />
+  ) : (
+    <DataGrid key={String(t.data.title)} id={`${job.tool}-${String(t.data.title).replace(/ on .*| in .*/, "")}`} title={titled ? String(t.data.title) : undefined}
+      live={t.data.live && running} search={t.data.rows.length > 12}
+      cols={t.data.columns.map((c: any) => ({ key: c.key, label: c.label, mono: c.kind !== "status" && /ip|mac|bssid|address|port|value/.test(c.key),
+        render: c.kind === "status" ? (r: any) => statusCell(r[c.key])
+          : c.kind === "signal" ? (r: any) => <Signal value={r[c.key]} ble={/dbm/i.test(String(r[c.key] ?? ""))} /> : undefined }))}
+      rows={t.data.rows} />
+  );
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -120,34 +136,22 @@ export function JobView({ jobId }: { jobId: string }) {
         </div>
       )}
       {[...views.entries()].map(([key, value]) => { const V = VIEWS[key]; return <ErrorBoundary key={key} label="These results"><V value={value} jobId={jobId} running={running} /></ErrorBoundary>; })}
-      {tables.map((t) => isKeyValue(t.data) ? (
-        <KeyValue key={String(t.data.title)} title={String(t.data.title)} rows={t.data.rows} cols={t.data.columns} />
-      ) : (
-        <DataGrid key={String(t.data.title)} id={`${job.tool}-${String(t.data.title).replace(/ on .*| in .*/, "")}`} title={String(t.data.title)}
-          live={t.data.live && running} search={t.data.rows.length > 12}
-          cols={t.data.columns.map((c: any) => ({ key: c.key, label: c.label, mono: c.kind !== "status" && /ip|mac|bssid|address|port|value/.test(c.key),
-            render: c.kind === "status" ? (r: any) => statusCell(r[c.key])
-              : c.kind === "signal" ? (r: any) => <Signal value={r[c.key]} ble={/dbm/i.test(String(r[c.key] ?? ""))} /> : undefined }))}
-          rows={t.data.rows} />
-      ))}
+      {/* key/value summaries (a response, a subnet) lead, side by side; full tables follow */}
+      {tables.some((t) => isKeyValue(t.data)) && <div className="kv-row">{tables.filter((t) => isKeyValue(t.data)).map((t) => renderTable(t, true))}</div>}
+      {tables.filter((t) => !isKeyValue(t.data)).map((t) => renderTable(t, true))}
+      {groups.size > 0 && <DetailGroups tool={job.tool} groups={groups} render={renderTable} />}
       {lines.length > 0 && (
-        <div className="fold raw">
-          <button type="button" className="fold-btn" aria-expanded={rawOpen} onClick={() => setRawPref(!rawOpen)}>
-            <span className={`chev ${rawOpen ? "open" : ""}`}><Icon name="chev" size={14} /></span>
-            <b>Raw output</b><span className="muted">{lines.length.toLocaleString()} {lines.length === 1 ? "line" : "lines"}</span>
-            {!rawOpen && running && lastLine && <span className="mono raw-tail">{String(lastLine.data).split("\n")[0]}</span>}
-          </button>
-          {rawOpen && <div className="fold-body">
-            <pre className="console mono" ref={consoleRef}>
-              {lines.map((e) => (
-                <div key={e.id} className={e.kind === "command" ? "cmd" : e.kind === "error" ? "err" : ""}>
-                  {e.kind === "command" ? `> ${e.data}` : String(e.data)}
-                </div>
-              ))}
-            </pre>
-            {job.command && <div><Btn sm icon="copy" onClick={() => navigator.clipboard.writeText(job.command)}>Copy command</Btn></div>}
-          </div>}
-        </div>
+        <Collapsible variant="inline" title="Raw output" open={rawOpen} onToggle={setRawPref}
+          hint={<>{lines.length.toLocaleString()} {lines.length === 1 ? "line" : "lines"}{!rawOpen && running && lastLine && <span className="mono raw-tail">{String(lastLine.data).split("\n")[0]}</span>}</>}>
+          <pre className="console mono" ref={consoleRef}>
+            {lines.map((e) => (
+              <div key={e.id} className={e.kind === "command" ? "cmd" : e.kind === "error" ? "err" : ""}>
+                {e.kind === "command" ? `> ${e.data}` : String(e.data)}
+              </div>
+            ))}
+          </pre>
+          {job.command && <div><Btn sm icon="copy" onClick={() => navigator.clipboard.writeText(job.command)}>Copy command</Btn></div>}
+        </Collapsible>
       )}
     </div>
   );
@@ -158,9 +162,37 @@ const isKeyValue = (t: any) => t.columns?.length === 2 && t.columns[1].key === "
 function KeyValue({ title, rows, cols }: { title: string; rows: any[]; cols: any[] }) {
   const k = cols[0].key;
   return (
-    <section className="kv-block" aria-label={title}>
+    <section className="kv-block" aria-label={title || undefined}>
+      {title && <h3 className="kv-title">{title}</h3>}
       <dl className="kv">{rows.map((r, i) => <Fragment key={i}><dt>{String(r[k] ?? "")}</dt><dd className="mono">{String(r.value ?? "—")}</dd></Fragment>)}</dl>
     </section>
+  );
+}
+
+/** Grouped detail tables, each group a collapsible section (closed at first, remembered per tool). */
+function DetailGroups({ tool, groups, render }: { tool: string; groups: Map<string, JobEvent[]>; render: (t: JobEvent, titled: boolean) => JSX.Element }) {
+  const names = [...groups.keys()];
+  const key = (g: string) => `nt-fold-${tool}-${g}`;
+  const [open, setOpen] = useState<Record<string, boolean>>(() => Object.fromEntries(names.map((g) => [g, localStorage.getItem(key(g)) === "1"])));
+  const set = (g: string, v: boolean) => { localStorage.setItem(key(g), v ? "1" : "0"); setOpen((o) => ({ ...o, [g]: v })); };
+  const anyOpen = names.some((g) => open[g]);
+  return (
+    <div className="collapse-stack">
+      {names.length > 1 && <div className="collapse-stack-head">Details
+        <button type="button" className="linkbtn" onClick={() => names.forEach((g) => set(g, !anyOpen))}>{anyOpen ? "Collapse all" : "Expand all"}</button></div>}
+      {names.map((g) => {
+        const list = groups.get(g)!;
+        const single = list.length === 1 && String(list[0].data.title) === g;
+        const count = (t: JobEvent) => `${t.data.rows.length.toLocaleString()}`;
+        const hint = single ? `${count(list[0])} ${list[0].data.rows.length === 1 ? "entry" : "entries"}`
+          : list.map((t) => `${t.data.title} ${count(t)}`).join(" · ");
+        return (
+          <Collapsible key={g} title={g} hint={hint} open={!!open[g]} onToggle={(v) => set(g, v)}>
+            {list.map((t) => render(t, !single))}
+          </Collapsible>
+        );
+      })}
+    </div>
   );
 }
 

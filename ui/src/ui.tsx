@@ -39,6 +39,45 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
   );
 }
 
+/** One collapsible section, the same everywhere: a header row you click (title, a short hint of what is inside,
+ *  an optional badge and actions) and a body that shows only when open. variant "panel" is a bordered block for
+ *  detail under a summary; "inline" is a light divider row for folds inside a card (Advanced options, Raw output);
+ *  "section" is a page-level heading over a group of cards. keepMounted keeps a closed body in the page (hidden),
+ *  for bodies that load data the rest of the page uses.
+ *  With storeKey the open/closed choice is remembered between visits. */
+export function Collapsible({ title, hint, badge, icon, actions, children, defaultOpen = false, open: openProp, onToggle, storeKey, variant = "panel", id, keepMounted }: {
+  title: ReactNode; hint?: ReactNode; badge?: ReactNode; icon?: string; actions?: ReactNode; children: ReactNode; defaultOpen?: boolean;
+  open?: boolean; onToggle?: (open: boolean) => void; storeKey?: string; variant?: "panel" | "inline" | "section"; id?: string;
+  keepMounted?: boolean }) {
+  const [own, setOwn] = useState<boolean>(() => {
+    const saved = storeKey ? localStorage.getItem(`nt-fold-${storeKey}`) : null;
+    return saved === null ? defaultOpen : saved === "1";
+  });
+  const open = openProp ?? own;
+  const toggle = () => {
+    const next = !open;
+    if (openProp === undefined) setOwn(next);
+    if (storeKey) localStorage.setItem(`nt-fold-${storeKey}`, next ? "1" : "0");
+    onToggle?.(next);
+  };
+  const bodyId = useRef(`fold-${Math.random().toString(36).slice(2, 9)}`).current;
+  return (
+    <section className={`collapse ${variant} ${open ? "is-open" : ""}`} id={id}>
+      <div className="collapse-head">
+        <button type="button" className="collapse-btn" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+          <span className={`chev ${open ? "open" : ""}`} aria-hidden="true"><Icon name="chev" size={14} /></span>
+          {icon && <Icon name={icon} size={15} />}
+          <span className="collapse-title">{title}</span>
+          {badge}
+          {hint && <span className="collapse-hint">{hint}</span>}
+        </button>
+        {actions && <span className="collapse-actions">{actions}</span>}
+      </div>
+      {(open || keepMounted) && <div className="collapse-body" id={bodyId} hidden={!open}>{children}</div>}
+    </section>
+  );
+}
+
 export interface TabItem { id: string; label: ReactNode; icon?: string; count?: number | string; dot?: string; href?: string }
 
 /** Standard page tabs, under the title. Tabs with href are links; otherwise onChange is called. */

@@ -45,6 +45,7 @@ class Tool:
     name: str = ""
     category: str = ""
     description: str = ""
+    tagline: str = ""  # one short line under the tool's title saying what it is for
     icon: str = "tools"
     fields: list[Field] = []
     admin_note: str = ""  # shown when some features need admin rights
@@ -107,6 +108,7 @@ class Tool:
         ready, message = self.status()
         return {
             "id": self.id, "name": self.name, "category": self.category, "description": self.description,
+            "tagline": self.tagline or self.description.split(". ")[0].rstrip(".") + ".",
             "icon": self.icon, "fields": [f.to_dict() for f in self.fields], "admin_note": self.admin_note,
             "stoppable": self.stoppable, "view": self.view, "panel": self.panel, "note": self.note, "run_label": self.run_label, "raw_open": self.raw_open, "ready": ready, "status": message,
             "section": section_for(self), "tab": self.tab or self.name, "order": self.order, "subgroup": self.subgroup,
@@ -197,14 +199,17 @@ class JobContext:
         await self._emit("progress", {"done": done, "total": total, "text": text})
 
     async def table(self, title: str, columns: list[dict[str, str]], rows: list[dict[str, Any]], *,
-                    live: bool = False, hidden: bool = False) -> None:
+                    live: bool = False, hidden: bool = False, group: str = "") -> None:
         """columns: [{"key": "ip", "label": "IP address"}]. A table with the same title replaces the earlier one
         in the UI, so a tool can send it again as rows arrive (live=True throttles those partial updates;
         always finish with one call without live). hidden=True keeps a table for exports only, for tools whose
-        custom view already shows the same rows. A column with kind "signal" ("72%" or "-60 dBm") gets a strength colour."""
+        custom view already shows the same rows. group="Routing" folds the table into a collapsible
+        section of that name, closed at first, for detail that sits under a summary. A column with kind "signal" ("72%" or "-60 dBm") gets a strength colour."""
         payload = {"title": title, "columns": columns, "rows": rows, "live": live}
         if hidden:
             payload["hidden"] = True
+        if group:
+            payload["group"] = group
         await self._send("t:" + title, "table", payload, live)
 
     async def data(self, key: str, value: Any, *, live: bool = False) -> None:

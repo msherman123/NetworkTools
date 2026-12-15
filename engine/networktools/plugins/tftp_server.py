@@ -49,6 +49,7 @@ def local_ipv4s() -> list[str]:
 
 class TftpServerTool(Tool):
     id = "tftp_server"
+    tagline = "Serve or receive files over TFTP for firmware and config transfers."
     section = "infrastructure"
     order = 40
     name = "TFTP server"

@@ -89,6 +89,7 @@ async def dns_time(host: str, port: int) -> tuple[float | None, list[str]]:
 
 class WebRequest(Tool):
     id = "web_request"
+    tagline = "Request a web address and see its timings, redirects and headers."
     section = "troubleshoot"
     order = 30
     subgroup = "Web"
@@ -177,14 +178,12 @@ class WebRequest(Tool):
                 url = nxt
             else:
                 await ctx.log("Stopped after 11 redirects (a redirect loop?)")
-        await ctx.table("Requests and redirects", cols, hops)
+        # a single request adds nothing to the Response card, so it folds away; a redirect chain stays in view
+        await ctx.table("Requests and redirects", cols, hops, group="Requests and redirects" if len(hops) == 1 else "")
 
         r, ph = last["r"], last["ph"]
         labels = [("dns", "DNS lookup"), ("connect", "TCP connect"), ("tls", "TLS handshake"),
                   ("wait", "Waiting for the server (first byte)"), ("download", "Download"), ("total", "Total")]
-        await ctx.table("Timing of the last request", [{"key": "phase", "label": "Step"}, {"key": "time", "label": "Time"}],
-                        [{"phase": lab, "time": f"{ph[k]} ms" if ph[k] is not None else "—"} for k, lab in labels
-                         if ph[k] is not None or k in ("dns", "total")])
         summary_rows = [
             {"item": "Status", "value": f"{r.status_code} {r.reason_phrase}"},
             {"item": "HTTP version", "value": r.http_version},
@@ -195,8 +194,11 @@ class WebRequest(Tool):
         if last["tls"]:
             summary_rows.append({"item": "TLS", "value": f"{last['tls']['version']}, {last['tls']['cipher']}"})
         await ctx.table("Response", [{"key": "item", "label": "Item"}, {"key": "value", "label": "Value"}], summary_rows)
+        await ctx.table("Timing of the last request", [{"key": "phase", "label": "Step"}, {"key": "value", "label": "Time"}],
+                        [{"phase": lab, "value": f"{ph[k]} ms" if ph[k] is not None else "—"} for k, lab in labels
+                         if ph[k] is not None or k in ("dns", "total")])
         await ctx.table("Response headers", [{"key": "name", "label": "Header"}, {"key": "value", "label": "Value"}],
-                        [{"name": k, "value": v} for k, v in r.headers.multi_items()])
+                        [{"name": k, "value": v} for k, v in r.headers.multi_items()], group="Response headers")
         if last["data"] and method != "HEAD":
             text = last["data"][:4000].decode(r.encoding or "utf-8", "replace")
             await ctx.log("Body (first 4,000 characters):\n" + text)
