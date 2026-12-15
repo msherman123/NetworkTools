@@ -148,6 +148,8 @@ export function ArtifactsView({ d }: { d: any }) {
         </>)}
       <div className="row wrap" style={{ gap: 10 }}>
         <Search value={q} onChange={setQ} placeholder={`Filter ${sec.label.toLowerCase()}`} />
+        {sec.warn && <FilterChip label="All" on={!onlyFlagged && !q} count={all.length} onClick={() => { setOnlyFlagged(false); setQ(""); }} />}
+        {(onlyFlagged || q) && <Btn sm kind="ghost" icon="x" onClick={() => { setOnlyFlagged(false); setQ(""); }}>Clear filters</Btn>}
         {sec.warn && <FilterChip label="Only flagged" icon="alert" on={onlyFlagged} count={flaggedCount} onClick={() => setOnlyFlagged(!onlyFlagged)} />}
         {broken.length > 0 && <Btn sm kind="danger" icon="trash" onClick={() => setBulk(true)}
           title="Broken or failed items: missing files, failed services and tasks, leftover program entries">Clean up broken ({broken.length})</Btn>}
@@ -205,6 +207,7 @@ export function AutorunsView({ r }: { r: any }) {
   const [backups, setBackups] = useState(false);
   const isDone = (e: any) => !!(e.manage?.item && done[itemKey(e.manage.item)]);
   const broken = r.entries.filter((e: any) => e.broken);
+  const clearAll = () => { setCat(""); setOnly(false); setOnlyBroken(false); setQ(""); };
   const cleanable = broken.filter((e: any) => e.manage?.item && !isDone(e));
   const s = r.summary;
   const cats = useMemo(() => {
@@ -227,13 +230,14 @@ export function AutorunsView({ r }: { r: any }) {
         <div><b>{s.hidden_microsoft}</b><small>Microsoft entries hidden</small></div>
       </div>
       <div className="row wrap" style={{ gap: 6 }}>
-        <FilterChip label="All" on={!cat} count={r.entries.length} onClick={() => setCat("")} />
+        <FilterChip label="All" on={!cat && !only && !onlyBroken && !q} count={r.entries.length} onClick={clearAll} />
         {cats.map(([c, n]) => <FilterChip key={c} label={c} on={cat === c} count={n} onClick={() => setCat(cat === c ? "" : c)} />)}
       </div>
       <div className="row wrap" style={{ gap: 10 }}>
         <Search value={q} onChange={setQ} placeholder="Filter by name, path, signer, hash" />
         <FilterChip label="Only flagged" icon="alert" on={only} count={s.bad + s.warn} onClick={() => setOnly(!only)} />
         <FilterChip label="Only broken" icon="alert" on={onlyBroken} count={broken.length} onClick={() => setOnlyBroken(!onlyBroken)} />
+        {(cat || only || onlyBroken || q) && <Btn sm kind="ghost" icon="x" onClick={clearAll}>Clear filters</Btn>}
         {cleanable.length > 0 && <Btn sm kind="danger" icon="trash" onClick={() => setBulk(true)}
           title="Entries whose file is missing, services that failed to start, tasks whose last run failed">Clean up broken ({cleanable.length})</Btn>}
         <Btn sm kind="ghost" icon="history" onClick={() => setBackups(true)}>Backups and undo</Btn>
