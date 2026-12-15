@@ -281,3 +281,135 @@ def disconnect(address: str, le: bool = False) -> dict[str, Any]:
     return {"disconnected": state is not True,
             "note": "Some headphones and phones reconnect by themselves a few seconds later." if state is not True else
                     "The device reconnected straight away. Turn it off, or disconnect it from its own menu."}
+
+
+# ---- pairing new devices ------------------------------------------------------------------------------------------
+# Uses Windows' own pairing (the same as Settings > Bluetooth & devices > Add device) through the WinRT packages that
+# bleak already installs. Discovery watches for unpaired devices for a few seconds; Pair asks Windows to pair, which
+# shows Windows' own prompt when a code has to be compared.
+AEP_ADDR = re.compile(r"([0-9a-f]{2}(?::[0-9a-f]{2}){5})$", re.I)
+
+
+def _winrt():
+    if not config.IS_WINDOWS:
+        raise BtError("Pairing works on Windows only")
+    try:
+        from winrt.windows.devices import enumeration as en  # type: ignore[import-not-found]
+        from winrt.windows.devices.bluetooth import BluetoothDevice, BluetoothLEDevice  # type: ignore[import-not-found]
+    except ImportError:
+        raise BtError("Windows' Bluetooth runtime packages are missing. Reinstall the engine (start.ps1).") from None
+    return en, BluetoothDevice, BluetoothLEDevice
+
+
+def address_from_id(dev_id: str) -> str:
+    """Bluetooth association endpoint ids end in -<remote address>, e.g. Bluetooth#Bluetooth00:1a:..-ac:80:0a:11:22:33."""
+    m = AEP_ADDR.search(dev_id or "")
+    return m.group(1).upper() if m else ""
+
+
+def discover(seconds: int = 12) -> dict[str, Any]:
+    """Unpaired devices nearby: Classic devices in pairing mode, and LE devices that advertise and can be paired."""
+    en, BluetoothDevice, BluetoothLEDevice = _winrt()
+    seconds = max(5, min(int(seconds or 12), 30))
+    found: dict[str, dict[str, Any]] = {}
+
+    async def go() -> None:
+        watchers = []
+        for kind, sel in (("Classic", BluetoothDevice.get_device_selector_from_pairing_state(False)),
+                          ("LE", BluetoothLEDevice.get_device_selector_from_pairing_state(False))):
+            w = en.DeviceInformation.create_watcher(sel, [], en.DeviceInformationKind.ASSOCIATION_ENDPOINT)
+
+            def added(_s, info, kind=kind):
+                if info.id not in found:
+                    found[info.id] = {"id": info.id, "name": info.name or "", "type": kind,
+                                      "address": address_from_id(info.id),
+                                      "can_pair": bool(info.pairing.can_pair) if info.pairing else True}
+
+            def updated(_s, upd):
+                pass  # names and pairing state rarely change within one search
+
+            def removed(_s, upd):
+                found.pop(upd.id, None)
+
+            w.add_added(added)
+            w.add_updated(updated)
+            w.add_removed(removed)
+            w.start()
+            watchers.append(w)
+        await asyncio.sleep(seconds)
+        for w in watchers:
+            try:
+                w.stop()
+            except Exception:  # noqa: BLE001
+                pass
+
+    try:
+        asyncio.run(go())
+    except BtError:
+        raise
+    except Exception as e:  # noqa: BLE001  (WinRT errors are COM errors with platform text)
+        raise BtError(f"Windows could not search for Bluetooth devices: {e}") from None
+    rows = [r for r in found.values() if r["name"] and not AEP_ADDR.fullmatch(r["name"].replace("-", ":"))]
+    unnamed = len(found) - len(rows)
+    rows.sort(key=lambda r: (r["type"] != "Classic", r["name"].lower()))
+    return {"devices": rows, "unnamed": unnamed, "seconds": seconds}
+
+
+def pair(dev_id: str) -> dict[str, Any]:
+    en, _bd, _le = _winrt()
+    if not dev_id or not dev_id.lower().startswith(("bluetooth#", "bluetoothle#")):
+        raise BtError("Choose a device from the search first")
+
+    async def go() -> tuple[str, str]:
+        info = await en.DeviceInformation.create_from_id_async(dev_id)
+        if info.pairing.is_paired:
+            return "ALREADY_PAIRED", ""
+        result = await info.pairing.pair_async()
+        status = result.status.name if hasattr(result.status, "name") else str(result.status)
+        if "HANDLER" in status.upper():
+            # this Windows build wants the app to answer the pairing request: accept "just works" pairing only;
+            # anything that needs a code is left to Windows Settings so the code is compared by a person
+            custom = info.pairing.custom
+
+            def requested(_s, args):
+                if args.pairing_kind == en.DevicePairingKinds.CONFIRM_ONLY:
+                    args.accept()
+
+            custom.add_pairing_requested(requested)
+            result = await custom.pair_async(en.DevicePairingKinds.CONFIRM_ONLY)
+            status = result.status.name if hasattr(result.status, "name") else str(result.status)
+            return status, "custom"
+        return status, ""
+
+    try:
+        status, how = asyncio.run(go())
+    except Exception as e:  # noqa: BLE001
+        raise BtError(f"Windows could not pair the device: {e}") from None
+    s = status.upper()
+    if s in ("PAIRED", "ALREADY_PAIRED"):
+        return {"paired": True, "status": status, "note": "Already paired" if s == "ALREADY_PAIRED" else ""}
+    hints = {
+        "AUTHENTICATION_TIMEOUT": "The device did not answer in time. Put it in pairing mode again and retry.",
+        "PAIRING_CANCELED": "Pairing was cancelled.",
+        "REJECTED_BY_HANDLER": "Pairing was cancelled.",
+        "CONNECTION_REJECTED": "The device refused. Put it in pairing mode again and retry.",
+        "NO_SUPPORTED_PROFILES": "Windows has no driver for this kind of device.",
+        "PAIRING_KIND_NOT_SUPPORTED": "This device needs a PIN or code. Pair it from Windows Settings > Bluetooth & devices.",
+        "AUTHENTICATION_FAILURE": "The code did not match, or the device stopped pairing. Try again.",
+        "NOT_READY_TO_PAIR": "The device is not in pairing mode.",
+        "TOO_MANY_CONNECTIONS": "The device is connected to too many others. Disconnect it elsewhere first.",
+        "HARDWARE_FAILURE": "The Bluetooth radio reported a fault. Turn Bluetooth off and on.",
+    }
+    hint = hints.get(s, "Pair it from Windows Settings > Bluetooth & devices if it keeps failing.")
+    if how == "custom" and s in ("PAIRING_KIND_NOT_SUPPORTED", "REJECTED_BY_HANDLER"):
+        hint = hints["PAIRING_KIND_NOT_SUPPORTED"]
+    raise BtError(f"Pairing did not finish ({status.replace('_', ' ').lower()}). {hint}")
+
+
+def open_settings() -> None:
+    """Windows' own Bluetooth page, for devices that need a PIN typed in."""
+    if not config.IS_WINDOWS:
+        raise BtError("Windows only")
+    import os
+
+    os.startfile("ms-settings:bluetooth")  # type: ignore[attr-defined]

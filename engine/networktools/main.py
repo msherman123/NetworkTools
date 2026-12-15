@@ -172,6 +172,10 @@ class BtLinkIn(BaseModel):
     le: bool = False
 
 
+class BtPairIn(BaseModel):
+    id: str
+
+
 class ManageIn(BaseModel):
     item: dict[str, Any]
     action: str
@@ -528,6 +532,19 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     @app.get("/api/bluetooth/paired")
     async def bt_paired() -> dict[str, Any]:
         return await _link(btctl.paired)
+
+    @app.get("/api/bluetooth/discover")
+    async def bt_discover(seconds: int = 12) -> dict[str, Any]:
+        return await _link(btctl.discover, seconds)
+
+    @app.post("/api/bluetooth/pair")
+    async def bt_pair(body: BtPairIn) -> dict[str, Any]:
+        return await _link(btctl.pair, body.id)
+
+    @app.post("/api/bluetooth/settings")
+    async def bt_settings() -> dict[str, bool]:
+        await _link(btctl.open_settings)
+        return {"opened": True}
 
     @app.post("/api/bluetooth/{address}/connect")
     async def bt_connect(address: str, body: BtLinkIn) -> dict[str, Any]:

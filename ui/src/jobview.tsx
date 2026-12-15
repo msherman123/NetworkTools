@@ -7,6 +7,7 @@ import { RouteView } from "./route";
 import { PingView } from "./ping";
 import { DnsLeakView, DnsView } from "./dns";
 import { WifiScanView, WifiView } from "./wifi";
+import { BleView } from "./bluetooth";
 import { HardeningView } from "./hardening";
 import { DrivesView, PartitionsView, RecoveredView, RecycleBinView, VersionsView } from "./recover";
 import { NeighborsView, SnmpView } from "./infra";
@@ -24,6 +25,7 @@ export const VIEWS: Record<string, (props: { value: any; jobId: string; running:
   dnsleak: ({ value }) => <DnsLeakView d={value} />,
   wifi: ({ value }) => <WifiView r={value} />,
   wifiscan: ({ value }) => <WifiScanView d={value} />,
+  ble: ({ value, running }) => <BleView d={value} running={running} />,
   snmp: ({ value }) => <SnmpView d={value} />,
   neighbors: ({ value }) => <NeighborsView d={value} />,
   artifacts: ({ value }) => <ArtifactsView d={value} />,

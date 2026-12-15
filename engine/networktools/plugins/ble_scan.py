@@ -17,6 +17,7 @@ class BleScan(Tool):
     category = "Wireless"
     icon = "bluetooth"
     panel = "bluetooth"
+    view = "ble"
     run_label = "Scan nearby"
     description = ("The devices paired with this PC, shown straight away, with Connect and Disconnect; and a scan for "
                    "Bluetooth LE devices nearby with product names (AirTag, AirPods, Galaxy Buds, trackers, watches), maker, "
@@ -70,7 +71,7 @@ class BleScan(Tool):
                     ctx.db.upsert_device({"bt_address": address, "name": name or None, "kind": product or "Bluetooth LE device",
                                           "rssi": adv.rssi, "vendor": info["vendor"], "extra": extra}, "Bluetooth LE")
                 rows.append({"name": name or "(no name)", "product": product or "—", "maker": info["vendor"] or "—",
-                             "address": address, "rssi": f"{adv.rssi} dBm", "lan": info["ip"] or "—", "seen": seen})
+                             "address": address, "rssi": f"{adv.rssi} dBm", "rssi_dbm": adv.rssi, "lan": info["ip"] or "—", "seen": seen})
             rows.sort(key=lambda r: -int(r["rssi"].split()[0]))
             return rows
 
@@ -86,13 +87,15 @@ class BleScan(Tool):
                     if await ctx.sleep_or_stop(1):
                         break
                     await ctx.progress(i + 1, seconds, f"{len(found)} devices heard")
-                    await ctx.table("Bluetooth LE devices", cols, rows_of(False), live=True)
+                    await ctx.data("ble", {"devices": rows_of(False), "live": True}, live=True)
             finally:
                 await scanner.stop()
         except Exception as e:
             raise ToolError(f"Bluetooth scan failed: {e}. Check that Bluetooth is turned on.") from None
         rows = rows_of(True)
-        await ctx.table("Bluetooth LE devices", cols, rows)
+        # the view draws the devices with a menu (GATT explorer, copy); the table stays for CSV export and copy
+        await ctx.data("ble", {"devices": rows})
+        await ctx.table("Bluetooth LE devices", cols, rows, hidden=True)
         named = sum(1 for r in rows if r["product"] != "—")
         following = [r for r in rows if r["seen"]]
         if not place:

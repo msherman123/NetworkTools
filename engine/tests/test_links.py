@@ -137,3 +137,20 @@ def test_this_pc_is_the_first_tools_group():
 
     assert sections.SECTIONS[0]["id"] == "thispc"
     assert sections.describe(plugins.all_tools())[0]["id"] == "thispc"
+
+
+def test_pairing_helpers():
+    assert btctl.address_from_id("Bluetooth#Bluetooth00:1a:7d:da:71:13-ac:80:0a:11:22:33") == "AC:80:0A:11:22:33"
+    assert btctl.address_from_id("BluetoothLE#BluetoothLE00:1a:7d:da:71:13-f4:73:35:44:55:66") == "F4:73:35:44:55:66"
+    assert btctl.address_from_id("nonsense") == ""
+    from networktools import plugins
+
+    assert plugins.get("ble_scan").describe()["view"] == "ble"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="checks the message off Windows")
+def test_pairing_endpoints_explain_off_windows(client):
+    r = client.get("/api/bluetooth/discover")
+    assert r.status_code == 400 and "Windows" in r.json()["detail"]
+    r = client.post("/api/bluetooth/pair", json={"id": "Bluetooth#Bluetooth00:00:00:00:00:00-aa:bb:cc:dd:ee:ff"})
+    assert r.status_code == 400
