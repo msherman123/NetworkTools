@@ -6,7 +6,11 @@ from __future__ import annotations
 
 from typing import Any
 
+# Default order of the sidebar groups (This PC first); a person can drag them into their own order.
 SECTIONS: list[dict[str, Any]] = [
+    {"id": "thispc", "name": "This PC", "icon": "monitor",
+     "description": "This computer's network settings and hardening, its event logs and sign-ins, and everything that starts automatically.",
+     "shared": []},
     {"id": "discover", "name": "Discover", "icon": "discover",
      "description": "Find the devices and services on a network, the ports they have open, and anyone spoofing names or the gateway.", "shared": []},
     {"id": "troubleshoot", "name": "Troubleshoot", "icon": "route",
@@ -21,9 +25,6 @@ SECTIONS: list[dict[str, Any]] = [
      "description": "Nearby Wi-Fi networks, channel and signal analysis, and Bluetooth devices.", "shared": []},
     {"id": "infrastructure", "name": "Infrastructure", "icon": "router",
      "description": "Read switches, routers and firewalls, and find the switch port this PC is plugged into.", "shared": []},
-    {"id": "thispc", "name": "This PC", "icon": "monitor",
-     "description": "This computer's network settings and hardening, its event logs and sign-ins, and everything that starts automatically.",
-     "shared": []},
     {"id": "recover", "name": "Recover files", "icon": "history",
      "description": "Get deleted files back from drives, memory cards and USB sticks, from the Recycle Bin and previous versions, "
                     "and find lost partitions. Recovered files always go to a different drive.", "shared": []},

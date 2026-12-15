@@ -129,3 +129,11 @@ def test_tftp_tool_runs_until_stop(client, tmp_path):
     tables = {e["data"]["title"]: e["data"] for e in done["events"] if e["kind"] == "table"}
     assert tables["Files on offer"]["rows"] == [{"file": "boot.bin", "size": "700 B"}]
     assert tables["Transfers"]["rows"][0]["status"] == "OK"
+
+
+def test_this_pc_is_the_first_tools_group():
+    from networktools import plugins
+    from networktools.plugins import sections
+
+    assert sections.SECTIONS[0]["id"] == "thispc"
+    assert sections.describe(plugins.all_tools())[0]["id"] == "thispc"
