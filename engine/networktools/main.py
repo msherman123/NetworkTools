@@ -612,6 +612,15 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         except serialterm.SerialError as e:
             raise HTTPException(400, str(e)) from None
 
+    @app.get("/api/serial/port_options")
+    async def serial_port_options(fresh: bool = False) -> list[dict[str, str]]:
+        """Choices for the Serial ports tool's Port field (always fresh: enumerating COM ports is quick)."""
+        try:
+            ports = await asyncio.get_running_loop().run_in_executor(None, serialterm.list_ports)
+        except serialterm.SerialError:
+            ports = []
+        return serialterm.port_options(ports)
+
     @app.post("/api/serial/sessions")
     async def serial_open(body: SerialIn) -> dict[str, Any]:
         loop = asyncio.get_running_loop()

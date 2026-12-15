@@ -7,7 +7,8 @@ import { Btn, Chip, Tile } from "./ui";
 // Connect > Serial: pick a COM port and its line settings, optionally find the speed, and open it in the terminal.
 
 interface Port { port: string; description: string; manufacturer: string; chip: string; usb: string; hint: string }
-const BAUDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
+const BAUDS = [300, 1200, 2400, 4800, 9600, 14400, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
+const FLOW_SHORT: Record<string, string> = { rtscts: "RTS/CTS", xonxoff: "XON/XOFF", dsrdtr: "DSR/DTR" };
 const KEY = "nt-serial";
 const BASE = { port: "", baud: 9600, data_bits: 8, parity: "none", stop_bits: "1", flow: "none", newline: "cr", break_on_open: false };
 
@@ -19,6 +20,7 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
     try { return { ...BASE, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return BASE; }
   });
   const [busy, setBusy] = useState<"" | "open" | "detect">("");
+  const [customBaud, setCustomBaud] = useState(() => !BAUDS.includes(Number(cfg.baud)));
   const [detected, setDetected] = useState<any[] | null>(null);
   const set = (k: string, v: any) => setCfg((c: any) => ({ ...c, [k]: v }));
 
@@ -29,7 +31,9 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
       if (p.length && !p.some((x) => x.port === cfg.port)) set("port", p[0].port);
     }).catch((e) => { setPorts([]); setLoadErr(e.message); });
   };
-  useEffect(load, []);
+  useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // look again when coming back to the window, so a cable plugged in meanwhile shows up
+  useEffect(() => { const f = () => load(); window.addEventListener("focus", f); return () => window.removeEventListener("focus", f); }, [cfg.port]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem(KEY, JSON.stringify(cfg)); }, [cfg]);
 
   const open = async () => {
@@ -41,7 +45,7 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
     try {
       const r = await post<any[]>("/api/serial/detect", cfg);
       setDetected(r);
-      if (r[0]?.bytes && r[0].score >= 0.5) { set("baud", r[0].baud); toast(`${cfg.port} talks at ${r[0].baud} baud`); }
+      if (r[0]?.bytes && r[0].score >= 0.5) { set("baud", r[0].baud); setCustomBaud(!BAUDS.includes(r[0].baud)); toast(`${cfg.port} talks at ${r[0].baud} baud`); }
       else toast(r.some((x) => x.bytes) ? "Nothing was clearly readable. Try another speed by hand." : "Nothing came back at any speed", "bad");
     } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
   };
@@ -67,8 +71,11 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
             <button type="button" className="iconbtn" aria-label="Refresh the port list" title="Refresh the port list" onClick={load}><Icon name="refresh" size={15} /></button>
           </span></label>
         <label className="field"><span>Speed (baud)</span>
-          <input className="input mono" list="nt-bauds" value={cfg.baud} onChange={(e) => set("baud", Number(e.target.value.replace(/\D/g, "")) || 0)} />
-          <datalist id="nt-bauds">{BAUDS.map((b) => <option key={b} value={b} />)}</datalist></label>
+          <select className="input mono" value={customBaud ? "custom" : String(cfg.baud)}
+            onChange={(e) => { if (e.target.value === "custom") setCustomBaud(true); else { setCustomBaud(false); set("baud", Number(e.target.value)); } }}>
+            {BAUDS.map((b) => <option key={b} value={b}>{b.toLocaleString()}</option>)}
+            <option value="custom">Custom…</option>
+          </select></label>
       </div>
       {cur && (cur.chip || cur.hint) && (
         <div className="row wrap" style={{ gap: 8 }}>
@@ -76,13 +83,23 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
           {cur.chip && <Chip sm>{cur.chip}{cur.usb ? ` · ${cur.usb}` : ""}</Chip>}
           {cur.hint && <span className="dim" style={{ fontSize: 12.5 }}>{cur.hint}</span>}
         </div>)}
+      <div className="formgrid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))" }}>
+        {customBaud && <label className="field"><span>Custom speed</span>
+          <input className="input mono" inputMode="numeric" value={cfg.baud || ""} placeholder="e.g. 74880"
+            onChange={(e) => set("baud", Number(e.target.value.replace(/\D/g, "")) || 0)} /></label>}
+        <label className="field"><span>Data bits</span>{sel("data_bits", [[8, "8"], [7, "7"], [6, "6"], [5, "5"]])}</label>
+        <label className="field"><span>Parity</span>{sel("parity", [["none", "None"], ["even", "Even"], ["odd", "Odd"], ["mark", "Mark"], ["space", "Space"]])}</label>
+        <label className="field"><span>Stop bits</span>{sel("stop_bits", [["1", "1"], ["1.5", "1.5"], ["2", "2"]])}</label>
+        <label className="field"><span>Flow control</span>{sel("flow", [["none", "None"], ["xonxoff", "XON/XOFF (software)"], ["rtscts", "RTS/CTS (hardware)"], ["dsrdtr", "DSR/DTR (hardware)"]])}</label>
+      </div>
+      <div className="row wrap" style={{ gap: 8 }}>
+        <span className="dim" style={{ fontSize: 12.5 }}>Line settings: <b className="mono">{cfg.baud || "?"} {cfg.data_bits}-{({ none: "N", even: "E", odd: "O", mark: "M", space: "S" } as any)[cfg.parity]}-{cfg.stop_bits}{cfg.flow !== "none" ? ` ${FLOW_SHORT[cfg.flow]}` : ""}</b></span>
+        {(cfg.baud !== 9600 || cfg.data_bits !== 8 || cfg.parity !== "none" || cfg.stop_bits !== "1" || cfg.flow !== "none") &&
+          <Btn sm kind="ghost" onClick={() => { setCustomBaud(false); setCfg((c: any) => ({ ...c, baud: 9600, data_bits: 8, parity: "none", stop_bits: "1", flow: "none" })); }}>Reset to 9600 8-N-1</Btn>}
+      </div>
       <details className="adv">
-        <summary>Line settings ({cfg.data_bits}{({ none: "N", even: "E", odd: "O", mark: "M", space: "S" } as any)[cfg.parity]}{cfg.stop_bits}{cfg.flow !== "none" ? `, ${cfg.flow === "rtscts" ? "RTS/CTS" : "XON/XOFF"}` : ""})</summary>
+        <summary>More options</summary>
         <div className="formgrid" style={{ marginTop: 10 }}>
-          <label className="field"><span>Data bits</span>{sel("data_bits", [[8, "8"], [7, "7"], [6, "6"], [5, "5"]])}</label>
-          <label className="field"><span>Parity</span>{sel("parity", [["none", "None"], ["even", "Even"], ["odd", "Odd"], ["mark", "Mark"], ["space", "Space"]])}</label>
-          <label className="field"><span>Stop bits</span>{sel("stop_bits", [["1", "1"], ["1.5", "1.5"], ["2", "2"]])}</label>
-          <label className="field"><span>Flow control</span>{sel("flow", [["none", "None"], ["rtscts", "Hardware (RTS/CTS)"], ["xonxoff", "Software (XON/XOFF)"]])}</label>
           <label className="field"><span>Enter sends</span>{sel("newline", [["cr", "CR (most devices)"], ["crlf", "CR LF"]])}</label>
           <label className="check" style={{ alignSelf: "end" }}><input type="checkbox" checked={cfg.break_on_open} onChange={(e) => set("break_on_open", e.target.checked)} />Send a break when opening</label>
         </div>
@@ -101,7 +118,7 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
             <tr key={r.baud}><td className="mono">{r.baud}</td>
               <td><Chip sm tone={r.score >= 0.8 ? "ok" : r.score >= 0.5 ? "warn" : "neutral"}>{Math.round(r.score * 100)}%</Chip></td>
               <td className="num">{r.bytes}</td><td className="mono ellipsis" style={{ maxWidth: 320 }}>{r.sample || <span className="muted">—</span>}</td>
-              <td><Btn sm onClick={() => set("baud", r.baud)} disabled={cfg.baud === r.baud}>Use</Btn></td></tr>))}</tbody>
+              <td><Btn sm onClick={() => { set("baud", r.baud); setCustomBaud(!BAUDS.includes(r.baud)); }} disabled={cfg.baud === r.baud}>Use</Btn></td></tr>))}</tbody>
         </table></div></div>)}
       <div className="muted" style={{ fontSize: 12.5 }}>Network gear consoles (Cisco, Juniper, Aruba, HP) are usually 9600 baud; Linux boards,
         routers running OpenWrt and ESP32 or Arduino boards are usually 115200. Use the terminal's Send break button for ROMMON or password recovery.</div>
