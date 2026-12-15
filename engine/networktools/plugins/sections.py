@@ -24,6 +24,9 @@ SECTIONS: list[dict[str, Any]] = [
     {"id": "thispc", "name": "This PC", "icon": "monitor",
      "description": "This computer's network settings and hardening, its event logs and sign-ins, and everything that starts automatically.",
      "shared": []},
+    {"id": "recover", "name": "Recover files", "icon": "history",
+     "description": "Get deleted files back from drives, memory cards and USB sticks, from the Recycle Bin and previous versions, "
+                    "and find lost partitions. Recovered files always go to a different drive.", "shared": []},
     {"id": "utilities", "name": "Utilities", "icon": "tools",
      "description": "Subnet maths, MAC vendor lookups and the optional add-ons other tools use.", "shared": []},
 ]
@@ -32,7 +35,7 @@ OTHER = {"id": "other", "name": "More tools", "icon": "tools", "description": "T
 # For tools that do not name a section
 BY_CATEGORY = {"Troubleshooting": "troubleshoot", "Scan": "discover", "DNS": "dns", "Wireless": "wireless",
                "Discovery": "discover", "Infrastructure": "infrastructure", "Utilities": "utilities",
-               "Forensics": "thispc", "This PC": "thispc", "Capture": "capture"}
+               "Forensics": "thispc", "This PC": "thispc", "Capture": "capture", "Recover": "recover"}
 
 
 def section_for(tool: Any) -> str:

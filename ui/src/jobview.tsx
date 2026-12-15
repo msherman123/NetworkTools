@@ -8,6 +8,7 @@ import { PingView } from "./ping";
 import { DnsLeakView, DnsView } from "./dns";
 import { WifiView } from "./wifi";
 import { HardeningView } from "./hardening";
+import { DrivesView, PartitionsView, RecoveredView, RecycleBinView, VersionsView } from "./recover";
 import { NeighborsView, SnmpView } from "./infra";
 import { Btn, Chip, ErrorBoundary } from "./ui";
 import { DataGrid, download, toCsv } from "./grid";
@@ -27,6 +28,11 @@ export const VIEWS: Record<string, (props: { value: any; jobId: string; running:
   artifacts: ({ value }) => <ArtifactsView d={value} />,
   autoruns: ({ value }) => <AutorunsView r={value} />,
   hardening: ({ value }) => <HardeningView d={value} />,
+  drives: ({ value }) => <DrivesView d={value} />,
+  recyclebin: ({ value }) => <RecycleBinView d={value} />,
+  versions: ({ value }) => <VersionsView d={value} />,
+  recovered: ({ value }) => <RecoveredView d={value} />,
+  partitions: ({ value }) => <PartitionsView d={value} />,
 };
 
 export function statusChip(status: string, running?: boolean) {

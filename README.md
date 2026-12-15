@@ -47,13 +47,23 @@ It runs these checks:
 - **Bluetooth paired devices** and **Bluetooth GATT explorer** (Wireless): paired Classic and LE devices with their services, and a read-only walk of an LE device's services and characteristics.
 - Tool tweaks: custom and UDP ports, ranges and vuln scripts in Port scan; continuous Ping with a chart; TCP traceroute and route comparison; evil-twin and randomized-MAC flags in Wi-Fi analyzer; program signatures, VirusTotal and firewall blocks in Connections and Processes; web page and certificate checks in Monitor; saved SNMP profiles; domain lookups in Host dossier.
 
+## Recover files
+
+A sidebar section for getting deleted files back from drives, **memory cards** (SD, microSD, CF in a reader) and USB sticks. It wraps proven programs rather than carving files itself: Microsoft's **Windows File Recovery** (`winfr`, from the Microsoft Store) and CGSecurity's free **PhotoRec** and **TestDisk** (winget `CGSecurity.TestDisk`). Install either from Settings > Add-ons. Scans read drives directly, so start NetworkTools as administrator.
+
+- **Drives and cards**: every drive, card and USB stick with its chance of recovery (SSD with TRIM = low; a card nothing was saved to since = good; RAW = damaged file system) and the best method. Cards with no drive letter are listed too.
+- **Recycle Bin**: every item with where it came from and when, read straight from `$Recycle.Bin`. Put back where it was (never replaces an existing file) or copy to a folder.
+- **Previous versions**: older and deleted copies of a file or folder in shadow copies (System Protection), copied out to a folder or put back if gone.
+- **Deleted files**: asks for the source and where to save. The destination **must be on a different drive**: the same drive, or another partition on the same card or disk, is refused, because writing there can overwrite what you're recovering. Options: file types (photos, videos, audio, documents, archives or listed extensions), arrange by type or as found, its own dated folder, a CSV report with SHA-256 hashes, open the folder when done, Windows File Recovery Regular or Extensive mode and name filters, PhotoRec free-space or whole-drive search. Stop keeps what was found so far.
+- **Lost partitions**: TestDisk analyses a disk or card read-only and lists the partitions it finds. Writing one back is done in TestDisk itself (Open TestDisk), after copying files off.
+
 ## Safety model
 
 The engine listens on 127.0.0.1 only and requires a per-session token. Every tool (scans, sweeps, Host dossier, Connect) works against any host or network you enter; there is no ownership check. **My networks** holds optional labels and saved subnets for convenience only. Passwords are used once and never saved; job history masks them. SSH host keys are checked and kept in `known_hosts` in the data folder; keys you create live in its `keys` folder.
 
 ## Layout
 
-- `engine/` Python engine (FastAPI, SQLite). Tools are plugins in `engine/networktools/plugins/`; each names its sidebar section (Discover, Troubleshoot, Capture, DNS, Wireless, Infrastructure, This PC, Utilities, listed in `plugins/sections.py`).
+- `engine/` Python engine (FastAPI, SQLite). Tools are plugins in `engine/networktools/plugins/`; each names its sidebar section (Discover, Troubleshoot, Capture, DNS, Wireless, Infrastructure, This PC, Recover files, Utilities, listed in `plugins/sections.py`).
 - `ui/` React + TypeScript UI, served by the engine from `ui/dist`.
 - Data lives in `%LOCALAPPDATA%\NetworkTools`.
 

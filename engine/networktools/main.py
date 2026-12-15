@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, scope, serialterm, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, sshterm, winactions
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -137,6 +137,23 @@ class SerialIn(BaseModel):
 
 class HardeningIn(BaseModel):
     id: str
+
+
+class RestoreIn(BaseModel):
+    ids: list[str]
+    to: str = "folder"  # folder | original
+    folder: str = ""
+    originals: dict[str, str] = {}
+
+
+class PickFolderIn(BaseModel):
+    title: str = ""
+    initial: str = ""
+
+
+class OpenRecoveryIn(BaseModel):
+    program: str  # testdisk | photorec
+    disk: int | None = None
 
 
 class ManageIn(BaseModel):
@@ -733,6 +750,57 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             return await asyncio.get_running_loop().run_in_executor(None, hardening.fix, body.id)
         except hardening.HardeningError as e:
             raise HTTPException(400, str(e)) from None
+
+    # ---- recover files ---------------------------------------------------------------
+    from .plugins import recover as recover_tools
+
+    async def _recovery(fn, *args):
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
+        except recovery.RecoveryError as e:
+            raise HTTPException(400, str(e)) from None
+        except (subprocess.SubprocessError, ValueError) as e:
+            raise HTTPException(500, f"Could not read the drives: {e}") from None
+
+    @app.get("/api/recover/sources")
+    async def recover_sources(fresh: bool = False) -> list[dict[str, str]]:
+        """Choices for Deleted files' Recover from: drive letters, then whole disks."""
+        drives = await _recovery(recover_tools.drives_now, 0 if fresh else 15)
+        return recovery.source_options(drives)
+
+    @app.get("/api/recover/disks")
+    async def recover_disks(fresh: bool = False) -> list[dict[str, str]]:
+        drives = await _recovery(recover_tools.drives_now, 0 if fresh else 15)
+        return [{"value": f"disk:{d['number']}", "label": f"Disk {d['number']}: {d['name'] or d['kind']} ({d['size_text']}"
+                 + (f", {', '.join(d['letters'])}" if d["letters"] else ", no drive letter") + (", Windows disk" if d["system"] else "") + ")"}
+                for d in drives["disks"]]
+
+    @app.post("/api/recover/recycle")
+    async def recover_recycle(body: RestoreIn) -> dict[str, Any]:
+        return await _recovery(recovery.restore_recycled, body.ids, body.to, body.folder)
+
+    @app.post("/api/recover/versions")
+    async def recover_versions(body: RestoreIn) -> dict[str, Any]:
+        if not config.is_admin():
+            raise HTTPException(403, recovery.ADMIN_NEEDED)
+        return await _recovery(recovery.restore_versions, body.ids, body.to, body.folder, body.originals)
+
+    @app.post("/api/recover/open")
+    async def recover_open(body: OpenRecoveryIn) -> dict[str, str]:
+        """Open TestDisk or PhotoRec in their own window, for the steps that write (TestDisk's Write) or need a person."""
+        exe = recovery.find_testdisk() if body.program == "testdisk" else recovery.find_photorec() if body.program == "photorec" else None
+        if not exe:
+            raise HTTPException(400, "That program is not installed. Install TestDisk and PhotoRec in Settings > Add-ons.")
+        work = config.data_dir() / "recovery"
+        work.mkdir(parents=True, exist_ok=True)
+        argv = [exe, "/log"] + ([rf"\\.\PhysicalDrive{int(body.disk)}"] if body.disk is not None else [])
+        await _blocking(winactions.open_console_program, argv, str(work))
+        return {"opened": os.path.basename(exe)}
+
+    @app.post("/api/pick-folder")
+    async def pick_folder(body: PickFolderIn) -> dict[str, str]:
+        """Show Windows' folder picker on this PC (the engine runs on the same desktop as the browser)."""
+        return {"path": await _blocking(winactions.pick_folder, body.title, body.initial)}
 
     @app.get("/api/manage/backups")
     async def manage_backups() -> list[dict[str, Any]]:

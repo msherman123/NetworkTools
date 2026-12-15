@@ -5,6 +5,7 @@ import { Section, useApp } from "../App";
 import { Icon } from "../icons";
 import { JobView, ResultsToolbar, statusChip } from "../jobview";
 import { noteRecentTool, Skeleton } from "../shell";
+import { FolderInput, LiveSelect } from "../recover";
 import { Btn, Chip, Empty, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
 
 /** Settings shown up front come from the engine (Tool.basic); the rest fold under "Advanced options". */
@@ -14,7 +15,7 @@ export function isBasic(tool: Tool, f: ToolField, i: number) {
 }
 
 /** Friendly names of the add-ons the engine can install (Install add-ons tool items). */
-export const ADDON_LABEL: Record<string, string> = { wireshark: "Wireshark", npcap: "Npcap", nmap: "Nmap" };
+export const ADDON_LABEL: Record<string, string> = { wireshark: "Wireshark", npcap: "Npcap", nmap: "Nmap", testdisk: "TestDisk and PhotoRec", winfr: "Windows File Recovery" };
 
 /** One setup message everywhere: what is missing, and a button that installs it when the app can. */
 export function SetupPanel({ title, text, addon, compact }: { title: string; text: string; addon?: string | null; compact?: boolean }) {
@@ -294,7 +295,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   const summary = basic.filter((f) => f.type !== "password").map((f) => {
     const v = values[f.name];
     if (f.type === "bool") return v ? f.label : null;
-    if (f.type === "select") return f.options.find((o) => o.value === v)?.label;
+    if (f.type === "select") return f.options.find((o) => o.value === v)?.label ?? (f.options_from && v ? String(v) : null);
     return v === "" || v === undefined || v === null ? null : String(v);
   }).filter(Boolean).join(" · ") || "Usual settings";
   const note = tool.ready && tool.status && tool.status !== "Ready" ? tool.status : "";
@@ -398,7 +399,11 @@ export function FieldInput({ f, value, set }: { f: ToolField; value: any; set: (
   return (
     <label className="field">
       <span>{f.label}</span>
-      {f.type === "select" ? (
+      {f.type === "select" && f.options_from ? (
+        <LiveSelect from={f.options_from} value={value} set={set} />
+      ) : f.type === "folder" ? (
+        <FolderInput value={value} set={set} title={f.label} placeholder={f.placeholder} required={f.required} />
+      ) : f.type === "select" ? (
         <select className="input" value={value} onChange={(e) => set(e.target.value)}>
           {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
