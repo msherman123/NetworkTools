@@ -1,0 +1,505 @@
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { ago, api, clock, dedupeJobs, del, Device, Job, JobEvent, onEvent, post } from "../api";
+import { useApp } from "../App";
+import { Icon } from "../icons";
+import { statusChip } from "../jobview";
+import { DataGrid } from "../grid";
+import { Btn, Chip, deviceIcon, Empty, inCidr, PageHead, realName, Tile } from "../ui";
+
+export default function Investigate({ arg }: { arg?: string }) {
+  const { go, toast, setTrail, network } = useApp();
+  const [devices, setDevices] = useState<Device[]>([]);
+  useEffect(() => { api<Device[]>("/api/devices").then(setDevices).catch(() => {}); }, []);
+  // named devices first, then the rest, on the active network when one is set
+  const known = devices.filter((d) => d.ip && (!network.value || inCidr(d.ip, network.value)))
+    .sort((a, b) => Number(!!realName(b)) - Number(!!realName(a))).slice(0, 8);
+  useEffect(() => { setTrail(arg || null); }, [arg]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [target, setTarget] = useState(arg || "");
+  const [user, setUser] = useState("");
+  const [password, setPassword] = useState("");
+  const [community, setCommunity] = useState("public");
+  const [checkCves, setCheckCves] = useState(false);
+  const [nullSession, setNullSession] = useState(false);
+  const [defaultCreds, setDefaultCreds] = useState(false);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
+  const [events, setEvents] = useState<JobEvent[]>([]);
+  const [history, setHistory] = useState<Job[]>([]);
+  const [opened, setOpened] = useState<any>(null);
+  const [showAdv, setShowAdv] = useState(false);
+  const optIns = [checkCves && "CVE lookup", nullSession && "null session", defaultCreds && "default logins"].filter(Boolean) as string[];
+  const advNote = [user ? `signing in as ${user}` : "", community !== "public" ? "custom SNMP community" : "",
+    optIns.length ? `${optIns.join(", ")} on` : "CVE lookup, null session and default logins are off"].filter(Boolean).join(" · ");
+
+  const lastArg = useRef<string | null>(null);
+  // Opening a host (e.g. the Open button in a range) routes here with a new arg: load that host's full report.
+  useEffect(() => {
+    if (!arg || arg === lastArg.current) return;
+    lastArg.current = arg;
+    setTarget(arg);
+    // A link to a host shows its latest report from the last hour; older or missing reports are run fresh.
+    api<Job[]>("/api/jobs").then((all) => {
+      const recent = all.find((j) => j.tool === "investigate" && j.params?.target === arg && j.status !== "failed"
+        && j.started > Date.now() / 1000 - 3600);
+      if (recent) { setEvents([]); setOpened(null); setJobId(recent.id); } else start(undefined, arg);
+    }).catch(() => start(undefined, arg));
+  }, [arg]);
+  useEffect(() => { api<Job[]>("/api/jobs").then((j) => setHistory(j.filter((x) => x.tool === "investigate"))).catch(() => {}); }, [job?.status]);
+
+  useEffect(() => {
+    if (!jobId) return;
+    let alive = true;
+    api<Job>(`/api/jobs/${jobId}`).then((j) => { if (alive) { setJob(j); setEvents(j.events || []); } });
+    const off = onEvent((m) => {
+      if (m.type === "event" && m.event.job_id === jobId) setEvents((ev) => ev.some((e) => e.id === m.event.id) ? ev : [...ev, m.event]);
+      if (m.type === "job" && m.job.id === jobId) setJob((j) => ({ ...(j || {}), ...m.job }));
+    });
+    return () => { alive = false; off(); };
+  }, [jobId]);
+
+  const pickTarget = (t: string) => { setTarget(t); start(undefined, t); };
+  const start = async (e?: FormEvent, overrideTarget?: string) => {
+    e?.preventDefault();
+    const tgt = overrideTarget ?? target;
+    try {
+      const r = await post("/api/jobs", { tool: "investigate", params: { target: tgt, username: user, password, snmp_community: community, check_cves: checkCves, null_session: nullSession, check_default_creds: defaultCreds } });
+      setEvents([]); setOpened(null); setJob(r); setJobId(r.id);
+    } catch (x: any) { toast(x.message, "bad"); }
+  };
+
+  const data: Record<string, any> = {};
+  const hosts: any[] = [];
+  events.filter((e) => e.kind === "data").forEach((e) => {
+    if (e.data.key === "host") hosts.push(e.data.value);
+    else data[e.data.key] = e.data.value;
+  });
+  const progress = [...events].reverse().find((e) => e.kind === "progress")?.data;
+  const running = job?.status === "running";
+  const ip = data.target?.ip || target;
+  const isRange = !!data.range;
+
+  const mount = async (host: string, share: string) => {
+    try { const r = await post("/api/smb/mounts", { host, share, user, password, open: true }); toast(`Mounted ${r.remote} as ${r.letter}`); }
+    catch (x: any) { toast(x.message, "bad"); }
+  };
+
+  return (
+    <div className="page">
+      <PageHead title="Investigate" sub="Look up everything about one host or a whole range." />
+      <section className="card">
+        <form onSubmit={start} className="row wrap" style={{ gap: 12, alignItems: "flex-end" }}>
+          <label className="field" style={{ flex: "1 1 360px" }}><span>IP, host name or range</span><input className="input mono" required value={target} placeholder="192.168.1.20 or 192.168.1.0/24" onChange={(e) => setTarget(e.target.value)} /></label>
+          <Btn type="submit" kind="primary" icon="investigate" disabled={running}>{running ? "Investigating…" : "Investigate"}</Btn>
+        </form>
+        <div className="fold" style={{ marginTop: 16 }}>
+          <button type="button" className="fold-btn" aria-expanded={showAdv} onClick={() => setShowAdv(!showAdv)}>
+            <span className={`chev ${showAdv ? "open" : ""}`}><Icon name="chev" size={14} /></span><b>Advanced checks</b>
+            <span className="muted">{advNote}</span>
+          </button>
+          {showAdv && (
+            <div className="fold-body">
+              <div className="formgrid">
+                <label className="field"><span>Share user <span className="opt">(optional)</span></span><input className="input" autoComplete="off" value={user} placeholder="user or DOMAIN\user" onChange={(e) => setUser(e.target.value)} /></label>
+                <label className="field"><span>Password <span className="opt">(optional)</span></span><input className="input" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+                <label className="field"><span>SNMP community</span><input className="input" value={community} onChange={(e) => setCommunity(e.target.value)} /></label>
+              </div>
+              <label className="check">
+                <input type="checkbox" checked={checkCves} onChange={(e) => setCheckCves(e.target.checked)} />
+                Check service versions against known CVEs (queries the NVD online)
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={nullSession} onChange={(e) => setNullSession(e.target.checked)} />
+                Try anonymous (null-session) SMB enumeration: shares, users, password policy
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={defaultCreds} onChange={(e) => setDefaultCreds(e.target.checked)} />
+                Check services for well-known default logins (SSH, FTP, HTTP&nbsp;Basic)
+              </label>
+            </div>
+          )}
+        </div>
+        <div className="muted" style={{ fontSize: 12, marginTop: 12 }}>A range like <span className="mono">192.168.1.0/24</span> or <span className="mono">192.168.1.10-50</span> finds the hosts that answer, then investigates each one.</div>
+        {running && progress && (
+          <div style={{ marginTop: 14 }}>
+            <div className="bar"><div style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%` }} /></div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>{progress.text}…</div>
+          </div>
+        )}
+      </section>
+
+      {!jobId && (
+        <section className="card">
+          {history.length === 0 && <Empty icon="investigate" title="Start with an address or range">Enter an IP, host name or range above, or pick one below. Add a user name and password under Advanced checks to see shares that need a sign-in.</Empty>}
+          {(network.value || known.length > 0) && <>
+            <div className="label">Suggestions</div>
+            <div className="row wrap" style={{ gap: 8, marginBottom: history.length ? 18 : 0 }}>
+              {network.value && <button type="button" className="fchip" onClick={() => pickTarget(network.value)} title="Find every host that answers, then investigate each one">
+                <Icon name="subnet" size={14} />Whole network <span className="mono muted">{network.value}</span></button>}
+              {known.map((d) => <button key={d.id} type="button" className="fchip" onClick={() => pickTarget(d.ip!)}>
+                <Icon name={deviceIcon(d)} size={14} />{realName(d) || d.vendor || "Device"} <span className="mono muted">{d.ip}</span></button>)}
+            </div>
+          </>}
+          {history.length > 0 && <>
+            <div className="card-head" style={{ marginBottom: 4 }}><div className="label" style={{ margin: 0 }}>Recent</div>
+              <Btn sm icon="trash" onClick={async () => { try { await del("/api/jobs?tool=investigate"); setHistory([]); } catch { /* ignore */ } }}>Clear</Btn></div>
+            {dedupeJobs(history).slice(0, 8).map((j) => (
+              <button key={j.id} type="button" className="list-row" onClick={() => { setTarget(j.params.target); setJobId(j.id); }}
+                style={{ width: "100%", background: "none", border: 0, color: "var(--text)", cursor: "pointer", textAlign: "left", padding: "8px 0" }}>
+                <Icon name="history" size={15} /><span className="grow mono">{j.params.target}</span><span className="muted">{j.summary || j.error}</span><span className="muted">{ago(j.started)}</span>
+              </button>
+            ))}
+          </>}
+        </section>
+      )}
+
+      {jobId && job && opened && (
+        <>
+          <div className="row wrap">
+            <Btn sm icon="history" onClick={() => setOpened(null)}>Back to range</Btn>
+            <span className="muted">Showing the results gathered during the range scan — not re-scanned.</span>
+          </div>
+          <SingleHost data={opened} ip={opened.target?.ip} running={false} go={go}
+            mount={(s: string) => mount(opened.target?.ip, s)} toast={toast}
+            onRescan={() => { const h = opened.target?.ip; setOpened(null); lastArg.current = h; setTarget(h); go(`investigate/${encodeURIComponent(h)}`); start(undefined, h); }} />
+        </>
+      )}
+
+      {jobId && job && !opened && (
+        <>
+          <div className="row wrap">{statusChip(job.status)}<span className="dim">{job.summary || job.error}</span></div>
+
+          {isRange ? (
+            <RangeResults label={data.range.label} count={data.range.count} alive={data.alive || []} hosts={hosts} running={running} go={go} onOpen={setOpened} />
+          ) : (
+            <SingleHost data={data} ip={ip} running={running} go={go} mount={(s: string) => mount(ip, s)} toast={toast}
+              age={!running && job?.started ? job.started : undefined} onRescan={running ? undefined : () => start(undefined, job?.params?.target || ip)} />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function findingsOf(h: any): string[] {
+  if (!h) return [];
+  const findings: string[] = [];
+  if (h.shares?.some((s: any) => s.type === "Disk")) findings.push(`${h.shares.filter((s: any) => s.type === "Disk").length} shares`);
+  if (h.web?.length) findings.push(`${h.web.length} web`);
+  const fp = h.fingerprint || {};
+  if (fp.ssh) findings.push("SSH");
+  if (fp.rdp) findings.push("RDP");
+  if (fp.smb?.smbv1) findings.push("SMBv1");
+  if (fp.smb && fp.smb.signing === "off") findings.push("SMB unsigned");
+  return findings;
+}
+
+function RangeResults({ label, count, alive, hosts, running, go, onOpen }: any) {
+  const byIp: Record<string, any> = {};
+  hosts.forEach((h: any) => { byIp[h.target?.ip] = h; });
+  const rows = (alive.length ? alive : hosts.map((h: any) => h.target?.ip)).filter(Boolean);
+  return (
+    <>
+      <div className="row wrap"><Chip tone="accent">{label}</Chip><span className="muted">{alive.length} of {count} addresses answered · {hosts.length} investigated{running ? "…" : ""}</span></div>
+      <section className="card">
+        <DataGrid id="investigate-range" rows={rows.map((rip: string) => ({ ip: rip, h: byIp[rip] }))} rowKey={(r: any) => r.ip} search={rows.length > 12}
+          empty={running ? "Looking for hosts that answer…" : "No hosts answered."} cols={[
+          { key: "ip", label: "IP address", addr: "ip" },
+          { key: "name", label: "Name", value: (r: any) => r.h?.identity?.local_name || r.h?.identity?.reverse_dns || "", render: (r: any) => r.h?.identity?.local_name || r.h?.identity?.reverse_dns || <span className="muted">{r.h ? "—" : "…"}</span> },
+          { key: "os", label: "OS", value: (r: any) => r.h?.identity?.os_hint?.split(" (")[0] || "" },
+          { key: "ports", label: "Open ports", num: true, value: (r: any) => (r.h ? r.h.ports?.length || 0 : "…") },
+          { key: "findings", label: "Findings", value: (r: any) => findingsOf(r.h).join(", "), render: (r: any) => findingsOf(r.h).length ? findingsOf(r.h).map((f) => <Chip key={f} sm>{f}</Chip>) : <span className="muted">—</span> },
+          { key: "open", label: "", addr: false, render: (r: any) => r.h ? <Btn sm icon="investigate" onClick={() => onOpen(r.h)}>Open</Btn>
+            : <Btn sm icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(r.ip)}`)}>Scan</Btn> },
+        ]} />
+      </section>
+    </>
+  );
+}
+
+function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any) {
+  const id = data.identity;
+  const fp = data.fingerprint || {};
+  const [cmp, setCmp] = useState<any>(null);
+  const compare = async () => {
+    try {
+      const snaps = await api<any[]>(`/api/snapshots/${encodeURIComponent(ip)}`);
+      if (snaps.length < 2) { toast("No earlier run to compare with yet.", "warn"); return; }
+      setCmp(diffSnapshots(snaps[1].data, snaps[0].data, snaps[1].created));
+    } catch (x: any) { toast(x.message, "bad"); }
+  };
+  return (
+    <>
+      {data.device_id && <div className="row wrap" style={{ justifyContent: "flex-end" }}>
+        {age && <span className="muted" style={{ marginRight: "auto" }} title={new Date(age * 1000).toLocaleString()}>Report from {clock(age)}</span>}
+        {onRescan && <Btn sm icon="refresh" onClick={onRescan}>Re-scan</Btn>}
+        <Btn sm icon="devices" onClick={() => go(`devices/${encodeURIComponent(ip)}`)}>Open device</Btn>
+        <Btn sm icon="connect" onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>Connect</Btn>
+        <Btn sm icon="scan" onClick={async () => { const r = await post("/api/jobs", { tool: "port_scan", params: { target: ip, profile: "standard" } }); go(`jobs/${r.id}`); }}>Full port scan</Btn>
+        <Btn sm icon="history" onClick={compare}>Compare with previous</Btn>
+        <Btn sm icon="download" onClick={() => downloadReport(ip, data)}>Save report</Btn>
+      </div>}
+      {cmp && (
+        <section className="card" style={{ borderColor: "var(--accent)" }}>
+          <div className="card-head"><h2>Changes since {cmp.when}</h2><Btn sm onClick={() => setCmp(null)}>Dismiss</Btn></div>
+          {cmp.lines.length === 0 ? <div className="muted">Nothing changed since the previous run.</div> :
+            cmp.lines.map((l: any, i: number) => <div key={i} className="list-row"><Chip tone={l.tone} sm>{l.tag}</Chip><span className="grow">{l.text}</span></div>)}
+        </section>
+      )}
+      <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}>
+        <section className="card">
+          <div className="card-head"><h2>Identity</h2></div>
+          {!id ? <div className="muted">Looking…</div> : (
+            <dl className="kv" style={{ gridTemplateColumns: "130px minmax(0,1fr)" }}>
+              <dt>IP address</dt><dd className="mono">{id.ip}</dd>
+              <dt>Name</dt><dd>{id.local_name || id.reverse_dns || <span className="muted">none found</span>}{id.name_source && <span className="muted"> · via {id.name_source}</span>}</dd>
+              {id.reverse_dns && id.local_name && <><dt>DNS name</dt><dd>{id.reverse_dns}</dd></>}
+              {id.netbios && <><dt>NetBIOS</dt><dd>{id.netbios.name || "—"}{id.netbios.workgroup ? ` in ${id.netbios.workgroup}` : ""}{id.netbios.file_server ? " · file server" : ""}</dd></>}
+              {id.logged_on_user && <><dt>Logged-on user</dt><dd>{id.logged_on_user}</dd></>}
+              <dt>MAC</dt><dd className="mono">{id.mac || <span className="muted">not on this subnet</span>}</dd>
+              <dt>Maker</dt><dd>{id.vendor || (id.random_mac ? "Private (randomized) address" : "—")}</dd>
+              <dt>Likely OS</dt><dd>{id.os_hint || <span className="muted">no ping reply</span>}</dd>
+            </dl>
+          )}
+        </section>
+
+        <section className="card">
+          <div className="card-head"><h2>Open ports</h2>{data.ports && <Chip>{data.ports.length}</Chip>}</div>
+          {!data.ports ? <div className="muted">Checking…</div> : data.ports.length === 0 ? <div className="muted">None of the common ports answered.</div> : (
+            <div className="row wrap" style={{ gap: 6 }}>{data.ports.map((p: any) => <Chip key={p.port} tone="accent"><span className="mono">{p.port}</span> {p.service}</Chip>)}</div>
+          )}
+          {data.banners?.length > 0 && <>
+            <div className="label" style={{ marginTop: 16 }}>Banners</div>
+            {data.banners.map((b: any) => <div key={b.port} className="list-row"><Chip>{b.service}</Chip><span className="mono grow" style={{ fontSize: 12, overflowWrap: "anywhere" }}>{b.banner}</span></div>)}
+          </>}
+        </section>
+
+        {fp.ssh && (
+          <section className="card">
+            <div className="card-head"><h2>SSH</h2></div>
+            <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+              {fp.ssh.banner && <><dt>Version</dt><dd>{fp.ssh.banner}</dd></>}
+              {fp.ssh.host_key_type && <><dt>Host key</dt><dd>{fp.ssh.host_key_type}</dd></>}
+              {fp.ssh.fingerprint_sha256 && <><dt>Fingerprint</dt><dd className="mono" style={{ fontSize: 11, overflowWrap: "anywhere" }}>{fp.ssh.fingerprint_sha256}</dd></>}
+              {fp.ssh.auth_methods && <><dt>Auth methods</dt><dd>{fp.ssh.auth_methods.join(", ")}</dd></>}
+              {fp.ssh.kex && <><dt>Key exchange</dt><dd style={{ fontSize: 11 }}>{fp.ssh.kex}</dd></>}
+              {fp.ssh.ciphers && <><dt>Ciphers</dt><dd style={{ fontSize: 11 }}>{fp.ssh.ciphers}</dd></>}
+            </dl>
+            <div style={{ marginTop: 10 }}><Btn sm icon="connect" onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>Connect over SSH</Btn></div>
+          </section>
+        )}
+
+        {(fp.smb || fp.winrm || fp.rpc) && (
+          <section className="card">
+            <div className="card-head"><h2>Windows services</h2></div>
+            <dl className="kv" style={{ gridTemplateColumns: "140px minmax(0,1fr)" }}>
+              {fp.smb?.dialect && <><dt>SMB dialect</dt><dd>{fp.smb.dialect}</dd></>}
+              {fp.smb?.signing && <><dt>SMB signing</dt><dd>{fp.smb.signing}{fp.smb.signing === "off" && <Chip tone="warn" sm>unsigned</Chip>}</dd></>}
+              {fp.smb && "smbv1" in fp.smb && <><dt>SMBv1</dt><dd>{fp.smb.smbv1 ? <Chip tone="bad" sm>enabled (legacy)</Chip> : "disabled"}</dd></>}
+              {fp.winrm && <><dt>WinRM</dt><dd>{[fp.winrm.http && "HTTP 5985", fp.winrm.https && "HTTPS 5986"].filter(Boolean).join(", ")}</dd></>}
+              {fp.rpc?.endpoint_mapper && <><dt>RPC</dt><dd>Endpoint mapper open (135)</dd></>}
+            </dl>
+          </section>
+        )}
+
+        {fp.rdp && (
+          <section className="card">
+            <div className="card-head"><h2>Remote Desktop</h2></div>
+            <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+              <dt>Security</dt><dd>{fp.rdp.security}</dd>
+              <dt>NLA</dt><dd>{fp.rdp.nla ? "Required" : <><span>Not required </span><Chip tone="warn" sm>weaker</Chip></>}</dd>
+              {fp.rdp.cert && <><dt>Certificate</dt><dd>{fp.rdp.cert.subject}{fp.rdp.cert.self_signed ? " (self-signed)" : ""}<br /><span className="muted">Expires {fp.rdp.cert.expires}</span></dd></>}
+            </dl>
+            <div style={{ marginTop: 10 }}><Btn sm icon="connect" onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>Open RDP</Btn></div>
+          </section>
+        )}
+
+        {fp.ssdp && (
+          <section className="card">
+            <div className="card-head"><h2>UPnP device</h2></div>
+            <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+              {fp.ssdp.friendlyName && <><dt>Name</dt><dd>{fp.ssdp.friendlyName}</dd></>}
+              {fp.ssdp.manufacturer && <><dt>Maker</dt><dd>{fp.ssdp.manufacturer}</dd></>}
+              {fp.ssdp.modelName && <><dt>Model</dt><dd>{fp.ssdp.modelName}{fp.ssdp.modelNumber ? ` (${fp.ssdp.modelNumber})` : ""}</dd></>}
+            </dl>
+          </section>
+        )}
+
+        {fp.ftp?.anonymous && (
+          <section className="card">
+            <div className="card-head"><h2>FTP</h2><Chip tone="warn">Anonymous login allowed</Chip></div>
+            {fp.ftp.welcome && <div className="muted mono" style={{ fontSize: 12 }}>{fp.ftp.welcome}</div>}
+          </section>
+        )}
+
+        {fp.zone_transfer && (
+          <section className="card">
+            <div className="card-head"><h2>DNS zone transfer</h2><Chip tone="bad">Allowed</Chip></div>
+            <div className="muted">{fp.zone_transfer.domain}: {fp.zone_transfer.records} records exposed</div>
+          </section>
+        )}
+
+        <section className="card">
+          <div className="card-head"><h2>File shares</h2>{data.shares && <Chip>{data.shares.filter((s: any) => s.type === "Disk").length}</Chip>}</div>
+          {data.shares_error && <div className="muted">{data.shares_error}</div>}
+          {!data.shares && !data.shares_error && <div className="muted">{running ? "Waiting…" : "—"}</div>}
+          {data.shares?.filter((s: any) => s.type === "Disk").map((s: any) => (
+            <div key={s.name} className="list-row">
+              <Tile icon="folder" size={28} />
+              <div className="grow"><b>{s.name}</b><div className="muted" style={{ fontSize: 12 }}>{s.comment || "Disk share"}{s.mounted_as ? ` · mounted as ${s.mounted_as}` : ""}</div></div>
+              <Btn sm onClick={() => post("/api/open", { path: `\\\\${ip}\\${s.name}` }).catch((x) => toast(x.message, "bad"))}>Open</Btn>
+              <Btn sm icon="mount" onClick={() => mount(s.name)}>Mount</Btn>
+            </div>
+          ))}
+          {data.shares?.some((s: any) => s.type !== "Disk") && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+            Also: {data.shares.filter((s: any) => s.type !== "Disk").map((s: any) => `${s.name} (${s.type})`).join(", ")}</div>}
+        </section>
+
+        {data.web?.map((w: any) => (
+          <section key={w.port} className="card">
+            <div className="card-head"><h2>Web · {w.scheme}:{w.port}</h2>
+              <Btn sm icon="external" onClick={() => post("/api/connect", { kind: "web", host: ip, port: w.port, scheme: w.scheme })}>Open</Btn></div>
+            <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+              <dt>Title</dt><dd>{w.title || <span className="muted">—</span>}</dd>
+              <dt>Status</dt><dd>{w.status || "—"}{w.login_page && <Chip tone="warn" sm>login page</Chip>}</dd>
+              {w.server && <><dt>Server</dt><dd>{w.server}</dd></>}
+              {w.powered_by && <><dt>Powered by</dt><dd>{w.powered_by}</dd></>}
+              {w.location && <><dt>Redirects to</dt><dd className="mono" style={{ fontSize: 12 }}>{w.location}</dd></>}
+              {w.auth && <><dt>Sign-in</dt><dd>{w.auth}</dd></>}
+              {w.tls && <><dt>TLS</dt><dd>{w.tls.versions.map((v: any) => v.version).join(", ")}{w.tls.weak?.length > 0 && <div><Chip tone="bad" sm>{w.tls.weak.join("; ")}</Chip></div>}</dd></>}
+              {w.cert && <><dt>Certificate</dt><dd>{w.cert.subject}{w.cert.self_signed ? " (self-signed)" : ` · issued by ${w.cert.issuer}`}<br /><span className="muted">Expires {w.cert.expires}{w.cert.names.length ? ` · ${w.cert.names.join(", ")}` : ""}</span></dd></>}
+              {w.missing_security_headers?.length > 0 && <><dt>Missing headers</dt><dd className="muted" style={{ fontSize: 12 }}>{w.missing_security_headers.join(", ")}</dd></>}
+              {w.robots && <><dt>robots.txt</dt><dd className="mono" style={{ fontSize: 11, whiteSpace: "pre-wrap" }}>{w.robots}</dd></>}
+              {w.paths?.length > 0 && <><dt>Paths found</dt><dd style={{ fontSize: 12 }}>{w.paths.map((p: any) => <Chip key={p.path} sm><span className="mono">{p.path}</span> {p.status}</Chip>)}</dd></>}
+            </dl>
+          </section>
+        ))}
+
+        {data.snmp && Object.keys(data.snmp).length > 0 && (
+          <section className="card">
+            <div className="card-head"><h2>SNMP</h2><Chip tone="warn">Answers</Chip></div>
+            <dl className="kv">
+              {Object.entries(data.snmp).map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt style={{ textTransform: "capitalize" }}>{k}</dt><dd>{String(v)}</dd></div>)}
+            </dl>
+          </section>
+        )}
+
+        {data.netinfo && (
+          <section className="card">
+            <div className="card-head"><h2>Public-IP context</h2></div>
+            <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
+              {data.netinfo.asn?.asn && <><dt>ASN</dt><dd>AS{data.netinfo.asn.asn}{data.netinfo.asn.as_name ? ` · ${data.netinfo.asn.as_name}` : ""}</dd></>}
+              {data.netinfo.asn?.prefix && <><dt>Prefix</dt><dd className="mono">{data.netinfo.asn.prefix}</dd></>}
+              {(data.netinfo.whois?.country || data.netinfo.asn?.country) && <><dt>Country</dt><dd>{data.netinfo.whois?.country || data.netinfo.asn?.country}</dd></>}
+              {data.netinfo.whois?.org && <><dt>Organisation</dt><dd>{data.netinfo.whois.org}</dd></>}
+              {data.netinfo.whois?.netname && <><dt>Netname</dt><dd>{data.netinfo.whois.netname}</dd></>}
+              {data.netinfo.whois?.range && <><dt>Range</dt><dd className="mono">{data.netinfo.whois.range}</dd></>}
+            </dl>
+            {data.netinfo.shodan && <div style={{ marginTop: 10 }}><a className="btn sm" href={data.netinfo.shodan} target="_blank" rel="noreferrer">View on Shodan</a></div>}
+          </section>
+        )}
+
+        {data.cves?.length > 0 && (
+          <section className="card" style={{ gridColumn: "1 / -1" }}>
+            <div className="card-head"><h2>Known CVEs</h2><Chip tone="warn">{data.cves.reduce((n: number, m: any) => n + (m.cves?.length || 0), 0)}</Chip></div>
+            {data.cves.map((m: any) => (
+              <div key={`${m.product}-${m.version}`} style={{ marginBottom: 14 }}>
+                <div className="label">{m.product} {m.version}{m.source === "not_checked" ? " · not checked (turn on the CVE option)" : m.source === "cache" ? " · from cache" : ""}</div>
+                {m.cves?.length ? m.cves.map((c: any) => (
+                  <div key={c.id} className="list-row">
+                    <Chip tone={c.cvss >= 7 ? "bad" : c.cvss >= 4 ? "warn" : "neutral"}>{c.cvss ?? "?"}</Chip>
+                    <a className="mono" href={`https://nvd.nist.gov/vuln/detail/${c.id}`} target="_blank" rel="noreferrer">{c.id}</a>
+                    <span className="grow muted" style={{ fontSize: 12 }}>{c.summary}</span>
+                  </div>
+                )) : <div className="muted" style={{ fontSize: 12 }}>No CVEs matched.</div>}
+              </div>
+            ))}
+          </section>
+        )}
+
+        {data.default_creds && (
+          <section className="card" style={{ gridColumn: "1 / -1" }}>
+            <div className="card-head"><h2>Default-login check</h2>{data.default_creds.length > 0 ? <Chip tone="bad">{data.default_creds.length} found</Chip> : <Chip tone="ok">none found</Chip>}</div>
+            {data.default_creds.length === 0 ? <div className="muted">No services accepted a well-known default login.</div> :
+              data.default_creds.map((h: any, i: number) => (
+                <div key={i} className="list-row">
+                  <Chip tone="bad">{h.service}:{h.port}</Chip>
+                  <span className="grow">Accepts default login <b className="mono">{h.username}</b> / <b className="mono">{h.password || "(blank)"}</b></span>
+                </div>
+              ))}
+          </section>
+        )}
+
+        {data.null_session && (
+          <section className="card" style={{ gridColumn: "1 / -1" }}>
+            <div className="card-head"><h2>Anonymous (null-session) enumeration</h2>{data.null_session.anonymous && <Chip tone="warn">anonymous access</Chip>}</div>
+            {data.null_session.error && <div className="muted">{data.null_session.error}</div>}
+            {data.null_session.note && <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>{data.null_session.note}</div>}
+            <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
+              {data.null_session.shares?.length > 0 && <div><div className="label">Shares</div>{data.null_session.shares.map((s: any) => <div key={s.name}>{s.name} <span className="muted">({s.type})</span></div>)}</div>}
+              {data.null_session.users?.length > 0 && <div><div className="label">Users ({data.null_session.users.length})</div><div style={{ fontSize: 13 }}>{data.null_session.users.join(", ")}</div></div>}
+              {data.null_session.groups?.length > 0 && <div><div className="label">Groups</div><div style={{ fontSize: 13 }}>{data.null_session.groups.join(", ")}</div></div>}
+              {data.null_session.password_policy && Object.keys(data.null_session.password_policy).length > 0 &&
+                <div><div className="label">Password policy</div>{Object.entries(data.null_session.password_policy).map(([k, v]) => <div key={k} style={{ fontSize: 13 }}>{k.replace(/_/g, " ")}: {String(v)}</div>)}</div>}
+              {data.null_session.domain_info && Object.keys(data.null_session.domain_info).length > 0 &&
+                <div><div className="label">Domain</div>{Object.entries(data.null_session.domain_info).map(([k, v]) => <div key={k} style={{ fontSize: 13 }}>{k.replace(/_/g, " ")}: {String(v)}</div>)}</div>}
+            </div>
+            {data.null_session.anonymous && !data.null_session.users && !data.null_session.shares?.length &&
+              <div className="muted">The host allowed an anonymous connection but leaked nothing further.</div>}
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
+
+function diffSnapshots(prev: any, now: any, prevTs: number) {
+  const lines: { tag: string; tone: any; text: string }[] = [];
+  const setA = new Set<number>(prev.ports || []);
+  const setB = new Set<number>(now.ports || []);
+  for (const p of now.ports || []) if (!setA.has(p)) lines.push({ tag: "opened", tone: "warn", text: `Port ${p} (${now.services?.[p] || "?"}) is now open` });
+  for (const p of prev.ports || []) if (!setB.has(p)) lines.push({ tag: "closed", tone: "ok", text: `Port ${p} (${prev.services?.[p] || "?"}) is no longer open` });
+  const shA = new Set<string>(prev.shares || []); const shB = new Set<string>(now.shares || []);
+  for (const s of now.shares || []) if (!shA.has(s)) lines.push({ tag: "share+", tone: "warn", text: `New share: ${s}` });
+  for (const s of prev.shares || []) if (!shB.has(s)) lines.push({ tag: "share-", tone: "neutral", text: `Share gone: ${s}` });
+  if (prev.smbv1 !== now.smbv1) lines.push({ tag: "smb", tone: now.smbv1 ? "bad" : "ok", text: `SMBv1 is now ${now.smbv1 ? "enabled" : "disabled"}` });
+  if (prev.smb_signing !== now.smb_signing) lines.push({ tag: "smb", tone: "warn", text: `SMB signing changed: ${prev.smb_signing || "?"} → ${now.smb_signing || "?"}` });
+  if (prev.ssh_hostkey && now.ssh_hostkey && prev.ssh_hostkey !== now.ssh_hostkey) lines.push({ tag: "ssh", tone: "bad", text: "SSH host key changed since last run" });
+  const d = new Date(prevTs * 1000);
+  return { when: d.toLocaleString(), lines };
+}
+
+function esc(s: any): string { return String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string)); }
+
+function downloadReport(ip: string, data: any) {
+  const id = data.identity || {};
+  const fp = data.fingerprint || {};
+  const rows = (pairs: [string, any][]) => pairs.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("");
+  const section = (title: string, body: string) => body ? `<h2>${esc(title)}</h2>${body}` : "";
+  const ports = (data.ports || []).map((p: any) => `${p.port} ${p.service}`).join(", ");
+  const certText = (c: any) => c ? `${c.subject}${c.self_signed ? " (self-signed)" : " · issued by " + c.issuer}, expires ${c.expires}${c.names?.length ? " · " + c.names.join(", ") : ""}` : "";
+  const web = (data.web || []).map((w: any) => `<h3>${w.scheme}:${w.port}</h3><table>${rows([["Title", w.title], ["Server", w.server], ["TLS", (w.tls?.versions || []).map((v: any) => v.version).join(", ")], ["TLS weak", (w.tls?.weak || []).join("; ")], ["Certificate", certText(w.cert)], ["Missing headers", (w.missing_security_headers || []).join(", ")], ["Paths", (w.paths || []).map((x: any) => x.path + " " + x.status).join(", ")]])}</table>`).join("");
+  const ssdp = fp.ssdp ? `<table>${rows([["Name", fp.ssdp.friendlyName], ["Maker", fp.ssdp.manufacturer], ["Model", fp.ssdp.modelName], ["Model number", fp.ssdp.modelNumber]])}</table>` : "";
+  const cves = (data.cves || []).flatMap((m: any) => (m.cves || []).map((c: any) => `<tr><td>${esc(m.product)} ${esc(m.version)}</td><td>${esc(c.id)}</td><td>${esc(c.cvss ?? "")}</td><td>${esc(c.summary)}</td></tr>`)).join("");
+  const dc = (data.default_creds || []).map((h: any) => `<li>${esc(h.service)}:${esc(h.port)} — ${esc(h.username)} / ${esc(h.password || "(blank)")}</li>`).join("");
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Investigation of ${esc(ip)}</title>
+<style>body{font:14px/1.5 system-ui,Segoe UI,Arial;margin:40px;color:#111;max-width:900px}h1{margin:0}h2{margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ddd;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f5f5f5;width:200px}.muted{color:#666}</style></head><body>
+<h1>NetworkTools report</h1><p class="muted">${esc(ip)} · generated ${esc(new Date().toLocaleString())}</p>
+${section("Identity", `<table>${rows([["IP", id.ip], ["Name", id.local_name || id.reverse_dns], ["NetBIOS", id.netbios?.name], ["Workgroup", id.netbios?.workgroup], ["Logged-on user", id.logged_on_user], ["MAC", id.mac], ["Maker", id.vendor], ["Likely OS", id.os_hint]])}</table>`)}
+${section("Open ports", ports ? `<p>${esc(ports)}</p>` : "")}
+${section("SSH", fp.ssh ? `<table>${rows([["Version", fp.ssh.banner], ["Host key", fp.ssh.host_key_type], ["Fingerprint", fp.ssh.fingerprint_sha256], ["Auth methods", (fp.ssh.auth_methods || []).join(", ")]])}</table>` : "")}
+${section("Windows / SMB", (fp.smb || fp.winrm) ? `<table>${rows([["SMB dialect", fp.smb?.dialect], ["SMB signing", fp.smb?.signing], ["SMBv1", fp.smb && ("smbv1" in fp.smb) ? (fp.smb.smbv1 ? "enabled" : "disabled") : ""], ["WinRM", fp.winrm ? "yes" : ""]])}</table>` : "")}
+${section("RDP", fp.rdp ? `<table>${rows([["Security", fp.rdp.security], ["NLA", fp.rdp.nla ? "required" : "not required"], ["Certificate", certText(fp.rdp.cert)]])}</table>` : "")}
+${section("UPnP device", ssdp)}
+${section("Web", web)}
+${section("Public-IP context", data.netinfo ? `<table>${rows([["ASN", data.netinfo.asn?.asn && ("AS" + data.netinfo.asn.asn + (data.netinfo.asn.as_name ? " " + data.netinfo.asn.as_name : ""))], ["Country", data.netinfo.whois?.country || data.netinfo.asn?.country], ["Organisation", data.netinfo.whois?.org], ["Range", data.netinfo.whois?.range]])}</table>` : "")}
+${section("Known CVEs", cves ? `<table><tr><th>Product</th><th>CVE</th><th>CVSS</th><th>Summary</th></tr>${cves}</table>` : "")}
+${section("Default logins found", dc ? `<ul>${dc}</ul>` : "")}
+${section("File shares", (data.shares || []).filter((s: any) => s.type === "Disk").length ? `<ul>${(data.shares).filter((s: any) => s.type === "Disk").map((s: any) => `<li>${esc(s.name)} ${esc(s.comment || "")}</li>`).join("")}</ul>` : "")}
+</body></html>`;
+  const blob = new Blob([html], { type: "text/html" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `networktools-${ip.replace(/[^\w.-]/g, "_")}.html`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

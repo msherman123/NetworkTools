@@ -1,0 +1,276 @@
+import { createContext, DragEvent, KeyboardEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { api, onEvent, Tool } from "./api";
+import { Icon } from "./icons";
+import { Palette } from "./palette";
+import { useAppearance } from "./theme";
+import { Shortcuts, Topbar, useActiveNetwork, useFavorites } from "./shell";
+import Overview from "./pages/Overview";
+import Devices from "./pages/Devices";
+import Connect from "./pages/Connect";
+import Investigate from "./pages/Investigate";
+import Connections from "./pages/Connections";
+import Monitor from "./pages/Monitor";
+import Tools, { SectionLanding } from "./pages/Tools";
+import Jobs from "./pages/Jobs";
+import Owned from "./pages/Owned";
+import Settings from "./pages/Settings";
+
+/** A section of the Tools area, as the engine describes it (GET /api/sections). */
+export interface Section {
+  id: string; name: string; icon: string; description: string; shared: string[]; hidden: boolean;
+  layout: "tabs" | "menu"; tools: Tool[];
+}
+
+interface Ctx {
+  go: (path: string) => void; toast: (msg: string, tone?: "ok" | "bad") => void; status: any; refreshStatus: () => void;
+  theme: string; setTheme: (t: string) => void; tools: Tool[]; layout: ReturnType<typeof useToolLayout>;
+  appearance: ReturnType<typeof useAppearance>; openPalette: (q?: string) => void;
+  runTool: (id: string, params: Record<string, any>, autorun?: boolean) => void;
+  favorites: ReturnType<typeof useFavorites>; network: ReturnType<typeof useActiveNetwork>;
+  setTrail: (label: string | null) => void; openShortcuts: () => void;
+}
+export const AppCtx = createContext<Ctx>(null as any);
+export const useApp = () => useContext(AppCtx);
+
+/** The places you go most. Everything else is a tool section, a footer link, or one Ctrl+K away. */
+export const MAIN_NAV: [string, string, string][] = [
+  ["overview", "Overview", "overview"], ["devices", "Devices", "devices"], ["connections", "Connections", "connections"],
+  ["investigate", "Investigate", "investigate"], ["monitor", "Monitor", "pulse"], ["connect", "Connect", "connect"],
+];
+export const FOOT_NAV: [string, string, string][] = [["jobs", "Run history", "jobs"], ["owned", "My networks", "shield"], ["settings", "Settings", "settings"]];
+export const TITLES: Record<string, string> = { overview: "Overview", devices: "Devices", connect: "Connect", investigate: "Investigate",
+  tools: "Tools", section: "Tools", connections: "Connections", monitor: "Monitor", jobs: "Run history", owned: "My networks", settings: "Settings" };
+
+/** The tab of a section you used last, or none (the section's landing page). */
+export const lastTab = (s: Section): string | null => {
+  const last = localStorage.getItem(`nt-suite-${s.id}`);
+  return last && s.tools.some((t) => t.id === last) ? last : null;
+};
+export const sectionHref = (s: Section) => { const t = lastTab(s); return t ? `#/tools/${t}` : `#/section/${s.id}`; };
+
+function route(): [string, string] {
+  const [page, ...rest] = location.hash.replace(/^#\/?/, "").split("/");
+  const arg = rest.join("/");
+  return [TITLES[page] ? page : "overview", arg ? decodeURIComponent(arg) : ""];
+}
+
+export function load<T>(key: string, fallback: T): T {
+  try { return JSON.parse(localStorage.getItem(key) || "") as T; } catch { return fallback; }
+}
+
+/** Sections from the engine, in the order the user arranged them (sections, and tabs within each). */
+export function useToolLayout(tools: Tool[], raw: any[]) {
+  const [order, setOrder] = useState<{ sections: string[]; tools: Record<string, string[]> }>(() =>
+    load("nt-sections", { sections: [], tools: {} }));
+  useEffect(() => { localStorage.setItem("nt-sections", JSON.stringify(order)); }, [order]);
+
+  const all: Section[] = useMemo(() => {
+    const byId = new Map(tools.map((t) => [t.id, t]));
+    const list = raw.map((s) => {
+      const saved = order.tools[s.id] || [];
+      const ids: string[] = [...s.tools].sort((a: string, b: string) =>
+        (saved.indexOf(a) + 1 || 900 + s.tools.indexOf(a)) - (saved.indexOf(b) + 1 || 900 + s.tools.indexOf(b)));
+      return { ...s, tools: ids.map((i) => byId.get(i)).filter(Boolean) as Tool[] };
+    }).filter((s) => s.tools.length > 0);
+    const rank = (id: string) => order.sections.indexOf(id) + 1 || 900 + raw.findIndex((x) => x.id === id);
+    return list.sort((a, b) => rank(a.id) - rank(b.id));
+  }, [tools, raw, order]);
+  const sections = all.filter((s) => !s.hidden);
+
+  const sectionOf = useCallback((toolId: string) => all.find((s) => s.tools.some((t) => t.id === toolId)), [all]);
+  const moveTool = (sec: string, id: string, toIndex: number) => {
+    const ids = all.find((s) => s.id === sec)!.tools.map((t) => t.id).filter((x) => x !== id);
+    ids.splice(Math.max(0, Math.min(toIndex, ids.length)), 0, id);
+    setOrder((o) => ({ ...o, tools: { ...o.tools, [sec]: ids } }));
+  };
+  const moveSection = (id: string, toIndex: number) => {
+    const ids = sections.map((s) => s.id).filter((n) => n !== id);
+    ids.splice(Math.max(0, Math.min(toIndex, ids.length)), 0, id);
+    setOrder((o) => ({ ...o, sections: ids }));
+  };
+  const reset = () => setOrder({ sections: [], tools: {} });
+  return { sections, all, sectionOf, moveTool, moveSection, reset };
+}
+
+export default function App() {
+  const [[page, arg], setRoute] = useState(route());
+  const appearance = useAppearance();
+  const [status, setStatus] = useState<any>(null);
+  const [tools, setTools] = useState<Tool[]>([]);
+  const [rawSections, setRawSections] = useState<any[]>([]);
+  const [running, setRunning] = useState(0);
+  const [counts, setCounts] = useState<{ devices: number; alerts: number }>({ devices: 0, alerts: 0 });
+  const [toastMsg, setToastMsg] = useState<{ msg: string; tone: string } | null>(null);
+  const [palette, setPalette] = useState<string | null>(null);
+  const [shortcuts, setShortcuts] = useState(false);
+  const [trail, setTrail] = useState<string | null>(null);
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
+  const layout = useToolLayout(tools, rawSections);
+  const favorites = useFavorites();
+  const network = useActiveNetwork(status);
+
+  useEffect(() => { const f = () => { setRoute(route()); setTrail(null); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+
+  const refreshStatus = useCallback(() => {
+    api("/api/status").then(setStatus).catch(() => {});
+    api<Tool[]>("/api/tools").then(setTools).catch(() => {});
+    api<any[]>("/api/sections").then(setRawSections).catch(() => {});
+  }, []);
+  const refreshCounts = useCallback(() => {
+    api("/api/overview").then((o) => { setRunning(o.running); setCounts({ devices: o.devices, alerts: o.alerts || 0 }); }).catch(() => {});
+  }, []);
+  // Startup check: read the tool list again once the engine has settled, and whenever the connection comes back,
+  // so the sidebar never stays on a partial list.
+  useEffect(() => {
+    refreshStatus(); refreshCounts();
+    const t1 = setTimeout(refreshStatus, 2500), t2 = setTimeout(refreshStatus, 8000);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [refreshStatus, refreshCounts]);
+  useEffect(() => onEvent((m) => {
+    if (m.type === "hello") { refreshStatus(); refreshCounts(); }
+    if (m.type === "job" || m.type === "devices_changed" || m.type === "alerts_changed") refreshCounts();
+    if (m.type === "alert") {
+      refreshCounts();
+      const a = m.alert;
+      setToastMsg({ msg: `${a.title}. ${a.detail}`, tone: a.level === "bad" ? "bad" : "ok" });
+      setTimeout(() => setToastMsg(null), 8000);
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+        try { new Notification(`NetworkTools: ${a.title}`, { body: a.detail, tag: `nt-${a.id}` }); } catch { /* not supported */ }
+      }
+    }
+  }), [refreshCounts, refreshStatus]);
+
+  const go = useCallback((p: string) => { location.hash = `#/${p}`; }, []);
+  const toast = useCallback((msg: string, tone: "ok" | "bad" = "ok") => {
+    setToastMsg({ msg, tone });
+    setTimeout(() => setToastMsg(null), 5000);
+  }, []);
+  /** Open a tool with some settings filled in, and optionally start it straight away. */
+  const runTool = useCallback((id: string, params: Record<string, any>, autorun = true) => {
+    sessionStorage.setItem("nt-pending-run", JSON.stringify({ tool: id, params, autorun }));
+    const target = `#/tools/${id}`;
+    if (location.hash === target) dispatchEvent(new Event("nt-pending-run")); else location.hash = target;
+  }, []);
+  const { update: updateAppearance } = appearance;
+  const setTheme = useCallback((t: string) => updateAppearance({ theme: t, followSystem: false }), [updateAppearance]);
+
+  // Keyboard: Ctrl+K palette, ? shortcut list, G then a letter to jump
+  const gPressed = useRef(0);
+  useEffect(() => {
+    const JUMP: Record<string, string> = { o: "overview", d: "devices", c: "connections", i: "investigate", m: "monitor", n: "connect",
+      t: "tools", h: "jobs", w: "owned", s: "settings" };
+    const f = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => (p === null ? "" : null)); return; }
+      const el = e.target as HTMLElement;
+      if (e.ctrlKey || e.metaKey || e.altKey || el.closest?.("input, textarea, select, [contenteditable=true], .xterm")) return;
+      if (e.key === "?") { e.preventDefault(); setShortcuts((s) => !s); return; }
+      if (e.key === "Escape") { setShortcuts(false); return; }
+      if (e.key.toLowerCase() === "g") { gPressed.current = Date.now(); return; }
+      if (Date.now() - gPressed.current < 1200 && JUMP[e.key.toLowerCase()]) { gPressed.current = 0; e.preventDefault(); go(JUMP[e.key.toLowerCase()]); }
+    };
+    addEventListener("keydown", f);
+    return () => removeEventListener("keydown", f);
+  }, [go]);
+
+  const activeSection = page === "tools" ? layout.sectionOf(arg) : page === "section" ? layout.all.find((s) => s.id === arg) : undefined;
+  const Page = { overview: Overview, devices: Devices, connect: Connect, investigate: Investigate, connections: Connections, monitor: Monitor,
+    tools: Tools, section: SectionLanding, jobs: Jobs, owned: Owned, settings: Settings }[page]!;
+
+  // Breadcrumbs: Tools / DNS / Propagation, Devices / Archer GE650 …
+  const crumbs: { label: string; href?: string }[] = [];
+  if (page === "tools" || page === "section") {
+    if (page === "tools" && !arg) crumbs.push({ label: "All tools" });
+    else crumbs.push({ label: "Tools", href: "#/tools" });
+    if (activeSection) crumbs.push({ label: activeSection.name, href: page === "tools" ? `#/section/${activeSection.id}` : undefined });
+    const t = tools.find((x) => x.id === arg);
+    if (page === "tools" && t) crumbs.push({ label: t.tab || t.name });
+  } else {
+    crumbs.push({ label: TITLES[page], href: trail ? `#/${page}` : undefined });
+    if (trail) crumbs.push({ label: trail });
+  }
+  const crumbText = crumbs[crumbs.length - 1].label;
+  useEffect(() => { document.title = `${crumbText} · NetworkTools`; }, [crumbText]);
+
+  const dropProps = (id: string, onDrop: (after: boolean) => void) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!drag) return;
+      e.preventDefault();
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setOver({ id, after: e.clientY > r.top + r.height / 2 });
+    },
+    onDragLeave: () => setOver((o) => (o?.id === id ? null : o)),
+    onDrop: (e: DragEvent) => { e.preventDefault(); if (drag) onDrop(over?.after ?? false); setDrag(null); setOver(null); },
+  });
+  const dropCls = (id: string) => (over?.id === id ? (over.after ? "drop-after" : "drop-before") : "");
+
+  const navLink = ([id, label, icon]: [string, string, string]) => (
+    <a key={id} href={`#/${id}`} title={label} className={page === id ? "active" : ""} aria-current={page === id ? "page" : undefined}>
+      <Icon name={icon} size={18} color={page === id ? "var(--accent)" : "currentColor"} /><span className="lbl">{label}</span>
+      {id === "devices" && counts.devices > 0 && <span className="count lbl">{counts.devices}</span>}
+      {id === "monitor" && counts.alerts > 0 && <span className="pill warn" title="New alerts">{counts.alerts}</span>}
+    </a>
+  );
+  const favTools = favorites.ids.map((id) => tools.find((t) => t.id === id)).filter(Boolean) as Tool[];
+
+  return (
+    <AppCtx.Provider value={{ go, toast, status, refreshStatus, theme: appearance.active, setTheme, tools, layout, appearance,
+      openPalette: (q = "") => setPalette(q), runTool, favorites, network, setTrail, openShortcuts: () => setShortcuts(true) }}>
+      <div className="app">
+        <nav className="sidebar" aria-label="Main">
+          <a className="brand" href="#/overview" title="NetworkTools">
+            <span className="brand-mark"><Icon name="connections" size={16} stroke={2.2} color="#fff" /></span><span className="lbl">NetworkTools</span>
+          </a>
+          <button type="button" className="cmdk" onClick={() => setPalette("")} title="Search or run a tool (Ctrl+K)" aria-label="Search or run a tool">
+            <Icon name="search" size={15} /><span className="lbl">Search or run a tool</span><span className="kbd lbl">Ctrl K</span>
+          </button>
+
+          {MAIN_NAV.map(navLink)}
+
+          {favTools.length > 0 && <>
+            <div className="nav-head"><span className="lbl">Favorites</span></div>
+            {favTools.map((t) => {
+              const on = page === "tools" && arg === t.id;
+              return (
+                <a key={t.id} href={`#/tools/${t.id}`} title={t.name} className={on ? "active" : ""} aria-current={on ? "page" : undefined}>
+                  <Icon name={t.icon} size={17} color={on ? "var(--accent)" : "currentColor"} /><span className="lbl ellipsis">{t.name}</span>
+                </a>
+              );
+            })}
+          </>}
+
+          <div className="nav-head"><span className="lbl">Tools</span><a className="all lbl" href="#/tools">All tools</a></div>
+          {layout.sections.map((s, si) => {
+            const on = activeSection?.id === s.id;
+            const notReady = s.tools.filter((t) => !t.ready).length;
+            return (
+              <a key={s.id} href={sectionHref(s)} draggable title={`${s.name}. Drag to reorder; Alt+Up or Alt+Down also moves it.`}
+                className={`${on ? "active" : ""} ${dropCls(s.id)} ${drag === s.id ? "dragging" : ""}`} aria-current={on ? "page" : undefined}
+                onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDrag(s.id); }}
+                onDragEnd={() => { setDrag(null); setOver(null); }}
+                onKeyDown={(e: KeyboardEvent) => { if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); layout.moveSection(s.id, si + (e.key === "ArrowUp" ? -1 : 1)); } }}
+                {...dropProps(s.id, (after) => layout.moveSection(drag!, si + (after ? 1 : 0) - (layout.sections.findIndex((x) => x.id === drag) < si ? 1 : 0)))}>
+                <Icon name={s.icon} size={18} color={on ? "var(--accent)" : "currentColor"} /><span className="lbl">{s.name}</span>
+                {notReady > 0 && <span className="tooldot lbl" title={notReady === 1 ? "1 tool needs setup" : `${notReady} tools need setup`} aria-label={notReady === 1 ? "1 tool needs setup" : `${notReady} tools need setup`} />}
+                <span className="count lbl">{s.tools.length}</span>
+              </a>
+            );
+          })}
+
+          <div className="nav-foot">
+            {FOOT_NAV.map(navLink)}
+          </div>
+        </nav>
+        <div className="main-col">
+          <Topbar crumbs={crumbs} running={running} alerts={counts.alerts} />
+          <main className="main">
+            <Page arg={arg} />
+          </main>
+        </div>
+      </div>
+      {palette !== null && <Palette initial={palette} onClose={() => setPalette(null)} />}
+      {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
+      {toastMsg && <div className="toast" role="status" style={{ borderColor: toastMsg.tone === "bad" ? "var(--bad)" : "var(--border2)" }}>{toastMsg.msg}</div>}
+    </AppCtx.Provider>
+  );
+}

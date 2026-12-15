@@ -1,0 +1,167 @@
+import { useState } from "react";
+import { del, post } from "../api";
+import { useApp } from "../App";
+import { Icon } from "../icons";
+import { THEMES } from "../theme";
+import { Btn, Chip, PageHead, Segmented, Tabs } from "../ui";
+import { ADDON_LABEL } from "./Tools";
+
+const TABS = [{ id: "general", label: "General", icon: "settings" }, { id: "appearance", label: "Appearance", icon: "palette" },
+  { id: "addons", label: "Add-ons", icon: "install" }, { id: "data", label: "Data and privacy", icon: "lock" }];
+
+export default function Settings({ arg }: { arg?: string }) {
+  const { status, go, refreshStatus, toast, appearance, network, layout, favorites, tools, openShortcuts, runTool } = useApp();
+  // the installer itself is not a tool that "needs setup"
+  const needSetup = tools.filter((t) => !t.ready && t.id !== "install_component");
+  const tab = arg === "tools" ? "addons" : TABS.some((t) => t.id === arg) ? arg! : "general"; // "tools" was the old name
+  const { prefs, update, active, systemDark } = appearance;
+  const [busy, setBusy] = useState("");
+  const install = async (item: string) => {
+    setBusy(item);
+    try { const r = await post("/api/jobs", { tool: "install_component", params: { item } }); go(`jobs/${r.id}`); }
+    catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
+  };
+  const yes = (ok: any, good: string, bad: string) => ok ? <Chip tone="ok" icon="check">{good}</Chip> : <Chip tone="warn">{bad}</Chip>;
+
+  return (
+    <div className="page">
+      <PageHead title="Settings" sub="How NetworkTools looks and behaves, its add-ons, and the data it keeps."
+        tabs={<Tabs label="Settings" value={tab} items={TABS.map((t) => ({ ...t, href: `#/settings/${t.id}` }))} />} />
+      {tab === "general" && <div className="grid g2">
+        <section className="card">
+          <div className="card-head"><h2>Active network</h2></div>
+          <p className="dim" style={{ marginTop: 0 }}>Tools and Overview use this network as their default target. You can also change it in the top bar.</p>
+          {network.options.length ? (
+            <select className="input" value={network.value} onChange={(e) => network.set(e.target.value)} aria-label="Active network">
+              {network.options.map((o) => <option key={o.value} value={o.value}>{o.value} · {o.label}</option>)}
+            </select>
+          ) : <div className="muted">No networks yet.</div>}
+          <div style={{ marginTop: 12 }}><a href="#/owned">Manage my networks</a></div>
+        </section>
+        <section className="card">
+          <div className="card-head"><h2>Sidebar</h2></div>
+          <p className="dim" style={{ marginTop: 0 }}>Drag sections in the sidebar, or tabs inside a section, to reorder them. Star a tool to pin it under Favorites.</p>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {favorites.ids.length > 0 ? favorites.ids.map((id) => <Chip key={id} icon="star">{tools.find((t) => t.id === id)?.name || id}</Chip>) : <span className="muted">No favorites yet.</span>}
+          </div>
+          <div className="row wrap" style={{ gap: 8, marginTop: 14 }}>
+            <Btn icon="refresh" onClick={() => { layout.reset(); toast("Sidebar order reset"); }}>Reset order</Btn>
+            <Btn icon="keyboard" onClick={openShortcuts}>Keyboard shortcuts</Btn>
+          </div>
+        </section>
+        <section className="card">
+          <div className="card-head"><h2>Shortcut</h2></div>
+          <p className="dim" style={{ marginTop: 0 }}>Put a NetworkTools icon on your desktop so you can start it with a double-click.</p>
+          <Btn icon="plus" onClick={async () => { try { const r = await post("/api/setup/shortcut", {}); toast(`Created ${r.path}`); } catch (e: any) { toast(e.message, "bad"); } }}>Create desktop shortcut</Btn>
+        </section>
+      </div>}
+      {tab === "appearance" && <div className="grid g2">
+        <section className="card" style={{ gridColumn: "1 / -1" }}>
+          <div className="card-head"><h2>Theme</h2>{prefs.followSystem && <span className="muted" style={{ fontSize: 13 }}>Windows is in {systemDark ? "dark" : "light"} mode</span>}</div>
+          <div className="themes" role="radiogroup" aria-label="Theme">
+            {THEMES.map((t) => {
+              const on = active === t.id;
+              const w = t.sw;
+              return (
+                <button key={t.id} type="button" role="radio" aria-checked={on} className={`theme-card ${on ? "on" : ""}`}
+                  onClick={() => update(prefs.followSystem ? (t.dark ? { darkTheme: t.id } : { lightTheme: t.id }) : { theme: t.id })}>
+                  <span className="theme-prev" aria-hidden="true" style={{ background: w.bg, borderColor: w.border }}>
+                    <span style={{ width: "30%", background: w.panel, borderRight: `1px solid ${w.border}`, padding: "10px 8px", display: "flex", flexDirection: "column", gap: 6 }}>
+                      <i style={{ width: "70%", background: w.accent }} /><i style={{ width: "85%", background: w.surface2 }} /><i style={{ width: "60%", background: w.surface2 }} />
+                    </span>
+                    <span style={{ flex: 1, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+                      <i style={{ width: "50%", height: 8, background: w.text, opacity: 0.85 }} />
+                      <span style={{ flex: 1, borderRadius: 6, background: w.surface, border: `1px solid ${w.border}` }} />
+                      <i style={{ width: "40%", height: 14, borderRadius: 4, background: w.btn }} />
+                    </span>
+                  </span>
+                  <span className="row" style={{ gap: 8 }}>
+                    <span style={{ minWidth: 0 }}><b style={{ display: "block" }}>{t.name}</b><small className="muted">{t.sub}</small></span>
+                    {on && <span style={{ marginLeft: "auto", color: "var(--accent)" }}><Icon name="check" size={18} /></span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="setting-row">
+            <label className="check" style={{ alignItems: "flex-start" }}>
+              <input type="checkbox" checked={prefs.followSystem} onChange={(e) => update({ followSystem: e.target.checked })} style={{ marginTop: 3 }} />
+              <span><b>Follow Windows light and dark mode</b><br /><small className="muted">Switches with Windows. Pick which dark and light theme it uses below.</small></span>
+            </label>
+          </div>
+          {prefs.followSystem && (
+            <div className="setting-row row wrap" style={{ gap: 24 }}>
+              <label className="field" style={{ minWidth: 200 }}><span>When Windows is dark</span>
+                <select className="input" value={prefs.darkTheme} onChange={(e) => update({ darkTheme: e.target.value })}>
+                  {THEMES.filter((t) => t.dark).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+              <label className="field" style={{ minWidth: 200 }}><span>When Windows is light</span>
+                <select className="input" value={prefs.lightTheme} onChange={(e) => update({ lightTheme: e.target.value })}>
+                  {THEMES.filter((t) => !t.dark).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+            </div>
+          )}
+          <div className="setting-row row wrap" style={{ gap: 16 }}>
+            <span><b>Density</b><br /><small className="muted">Compact fits more rows in tables and lists</small></span>
+            <span style={{ marginLeft: "auto" }}><Segmented value={prefs.density} onChange={(v) => update({ density: v as any })}
+              items={[{ value: "comfortable", label: "Comfortable" }, { value: "compact", label: "Compact" }]} /></span>
+          </div>
+        </section>
+      </div>}
+      {tab === "addons" && <div className="grid g2">
+        <section className="card" style={{ gridColumn: "1 / -1" }}>
+          <div className="card-head"><h2>This PC and add-ons</h2><span className="row" style={{ gap: 8 }}>
+            <Btn sm icon="refresh" onClick={() => { refreshStatus(); toast("Checked again"); }} title="Check again for installed add-ons">Check again</Btn>
+            <Btn sm icon="install" onClick={() => go("tools/install_component")}>Install add-ons</Btn></span></div>
+          {!status ? <div className="muted">Connecting…</div> : (
+            <dl className="kv" style={{ gridTemplateColumns: "140px minmax(0,1fr)" }}>
+              <dt>Version</dt><dd>{status.version}</dd>
+              <dt>System</dt><dd>{status.platform}</dd>
+              <dt>Privileges</dt><dd>{yes(status.admin, "Administrator", "Standard user")}</dd>
+              <dt>Nmap</dt><dd>{status.nmap ? <span className="mono" style={{ fontSize: 12 }}>{status.nmap}</span> : <span className="row"><Chip tone="warn">Not installed</Chip>{status.winget && <Btn sm icon="install" disabled={busy === "nmap"} onClick={() => install("nmap")}>Install Nmap</Btn>}</span>}</dd>
+              <dt>Npcap</dt><dd>{status.npcap === null ? "—" : status.npcap ? <Chip tone="ok" icon="check">Installed</Chip> : <span className="row"><Chip tone="warn">Not installed</Chip>{status.winget && <Btn sm icon="install" disabled={busy === "npcap"} onClick={() => install("npcap")}>Install Npcap</Btn>}</span>}</dd>
+              <dt>Vendor lists</dt><dd>{status.oui && status.bt_names ? <Chip tone="ok" icon="check">Downloaded</Chip> : <Btn sm icon="install" onClick={async () => { const r = await post("/api/jobs", { tool: "mac_vendor", params: { update: true } }); go(`jobs/${r.id}`); }}>Download now</Btn>}</dd>
+              <dt>Interfaces</dt><dd>{(status.interfaces || []).map((i: any) => <div key={i.name + i.ip}>{i.name} <span className="mono muted">{i.ip}{i.subnet ? ` (${i.subnet})` : ""}</span></div>)}</dd>
+            </dl>
+          )}
+        </section>
+        <section className="card" style={{ gridColumn: "1 / -1" }}>
+          <div className="card-head"><h2>Tools needing setup</h2></div>
+          {needSetup.length === 0 ? <div className="muted">Every tool is ready.</div> :
+            needSetup.map((t) => (
+              <div key={t.id} className="list-row"><Icon name={t.icon} size={16} /><span className="grow"><b>{t.name}</b><br /><small className="muted">{t.status}</small></span>
+                {t.addon && <Btn sm kind="primary" icon="download" onClick={() => runTool("install_component", { item: t.addon }, true)}>Install {ADDON_LABEL[t.addon] || t.addon}</Btn>}
+                <Btn sm onClick={() => go(`tools/${t.id}`)}>Open</Btn></div>))}
+        </section>
+      </div>}
+      {tab === "data" && <div className="grid g2">
+        <section className="card">
+          <div className="card-head"><h2>Where data is kept</h2></div>
+          <p className="dim" style={{ marginTop: 0 }}>Everything stays on this PC: devices, run history, captures and alerts are in the data folder.</p>
+          <div className="mono" style={{ fontSize: 12, wordBreak: "break-all" }}>{status?.data_dir || "—"}</div>
+        </section>
+        <section className="card">
+          <div className="card-head"><h2>Online lookups</h2></div>
+          <ul className="dim" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
+            <li>Owner lookups (Traceroute, Investigate, DNS leak test) ask Team Cymru's public DNS service, for public addresses only.</li>
+            <li>CVE checks in Investigate ask the NIST NVD service, only when you tick that option.</li>
+            <li>The DNS tools query the public resolvers they list.</li>
+          </ul>
+        </section>
+        <section className="card" style={{ gridColumn: "1 / -1" }}>
+          <div className="card-head"><h2>Clear data</h2></div>
+          <div className="setting-row row wrap" style={{ gap: 16 }}>
+            <span className="grow"><b>Run history</b><br /><small className="muted">Every tool run, its commands and results</small></span>
+            <Btn icon="trash" onClick={async () => { const r = await del("/api/jobs"); toast(`Removed ${r.removed} runs`); }}>Clear run history</Btn>
+          </div>
+          <div className="setting-row row wrap" style={{ gap: 16 }}>
+            <span className="grow"><b>Alerts</b><br /><small className="muted">Monitor and Network watch alerts</small></span>
+            <Btn icon="trash" onClick={async () => { await del("/api/alerts"); toast("Alerts cleared"); }}>Clear alerts</Btn>
+          </div>
+          <div className="setting-row row wrap" style={{ gap: 16 }}>
+            <span className="grow"><b>Saved tool settings</b><br /><small className="muted">The last values you entered in each tool, kept in this browser</small></span>
+            <Btn icon="trash" onClick={() => { Object.keys(localStorage).filter((k) => k.startsWith("nt-params-")).forEach((k) => localStorage.removeItem(k)); toast("Saved tool settings cleared"); }}>Clear saved settings</Btn>
+          </div>
+        </section>
+      </div>}
+    </div>
+  );
+}

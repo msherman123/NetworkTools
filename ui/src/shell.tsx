@@ -1,0 +1,174 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ago, api, Job, onEvent } from "./api";
+import { load, useApp } from "./App";
+import { Icon } from "./icons";
+import { useDialog } from "./ui";
+import { statusChip } from "./jobview";
+
+/** Starred tools: shown at the top of the sidebar and in Ctrl+K. */
+export function useFavorites() {
+  const [ids, setIds] = useState<string[]>(() => load("nt-fav-tools", []));
+  useEffect(() => { localStorage.setItem("nt-fav-tools", JSON.stringify(ids)); }, [ids]);
+  const toggle = useCallback((id: string) => setIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id])), []);
+  return { ids, has: (id: string) => ids.includes(id), toggle };
+}
+
+/** Tools opened most recently, newest first. */
+export const recentTools = (): string[] => load("nt-recent-tools", []);
+export function noteRecentTool(id: string) {
+  localStorage.setItem("nt-recent-tools", JSON.stringify([id, ...recentTools().filter((x) => x !== id)].slice(0, 6)));
+}
+
+export interface NetOption { value: string; label: string }
+
+/** The network tools use as their default target, chosen once in the top bar (like Grafana's data source picker). */
+export function useActiveNetwork(status: any) {
+  const [saved, setSaved] = useState<NetOption[]>([]);
+  const [value, setValue] = useState<string>(() => localStorage.getItem("nt-active-net") || "");
+  const loadNets = useCallback(() => {
+    api("/api/networks").then((d) => setSaved(d.networks.filter((n: any) => n.kind === "subnet")
+      .map((n: any) => ({ value: n.value, label: n.label || "Saved network" })))).catch(() => {});
+  }, []);
+  useEffect(() => { loadNets(); return onEvent((m) => { if (m.type === "hello" || m.type === "networks_changed") loadNets(); }); }, [loadNets]);
+  const pc: NetOption[] = (status?.interfaces || []).filter((i: any) => i.subnet && !String(i.ip).startsWith("127."))
+    .map((i: any) => ({ value: i.subnet, label: `This PC · ${i.name}` }));
+  const options = [...saved, ...pc.filter((p) => !saved.some((s) => s.value === p.value))];
+  // until you pick one, the default is the network this PC is on (not the first saved one)
+  const active = options.find((o) => o.value === value) ? value : pc[0]?.value || options[0]?.value || "";
+  const set = (v: string) => { setValue(v); localStorage.setItem("nt-active-net", v); };
+  return { value: active, options, set, reload: loadNets };
+}
+
+/** Slim bar above every page: where you are, the active network, activity, and engine state. */
+export function Topbar({ crumbs, running, alerts }: { crumbs: { label: string; href?: string }[]; running: number; alerts: number }) {
+  const { network, status, openShortcuts, go } = useApp();
+  const [open, setOpen] = useState(false);
+  const iface = (status?.interfaces || []).find((i: any) => i.ip && !i.ip.startsWith("127.")) || status?.interfaces?.[0];
+  return (
+    <header className="topbar">
+      <nav className="crumbs" aria-label="Breadcrumb">
+        {crumbs.map((c, i) => (
+          <span key={i} className="crumb">
+            {i > 0 && <span className="sep" aria-hidden="true">/</span>}
+            {c.href ? <a href={c.href}>{c.label}</a> : <span aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.label}</span>}
+          </span>
+        ))}
+      </nav>
+      <div className="topbar-right">
+        <label className="netpick" title="The network tools use by default">
+          <Icon name="lan" size={15} />
+          {network.options.length ? (
+            <span className="netpick-text" aria-hidden="true">
+              <span className="mono">{network.value}</span>
+              <span className="netpick-lbl"> · {network.options.find((o) => o.value === network.value)?.label}</span>
+              <Icon name="down" size={14} />
+            </span>
+          ) : null}
+          {network.options.length ? (
+            <select value={network.value} onChange={(e) => { if (e.target.value === "__manage") go("owned"); else network.set(e.target.value); }} aria-label="Active network">
+              {network.options.map((o) => <option key={o.value} value={o.value}>{o.value} · {o.label}</option>)}
+              <option value="__manage">Manage networks…</option>
+            </select>
+          ) : <a href="#/owned">Add a network</a>}
+        </label>
+        <div className="activity-wrap">
+          <button type="button" className={`iconbtn bell ${open ? "on" : ""}`} aria-label="Activity" aria-expanded={open} onClick={() => setOpen(!open)}
+            title={running ? `${running} running` : "Activity"}>
+            <Icon name="bell" size={17} />
+            {running + alerts > 0 && <span className={`badge ${alerts ? "warn" : ""}`}>{running + alerts}</span>}
+          </button>
+          {open && <Activity onClose={() => setOpen(false)} />}
+        </div>
+        <button type="button" className="iconbtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={openShortcuts}><Icon name="keyboard" size={17} /></button>
+        <span className="engine-dot" role="status" aria-label={status ? "Engine connected" : "Connecting to engine"} title={status ? `Engine running${iface?.ip ? ` · ${iface.ip}` : ""}${status.admin ? " · admin" : " · standard user"} · v${status.version}` : "Connecting to engine"}>
+          <span className="led" style={{ background: status ? "var(--ok)" : "var(--warn)" }} />
+        </span>
+      </div>
+    </header>
+  );
+}
+
+/** The activity center: runs in progress, recent results, and new alerts, each linking to its details. */
+function Activity({ onClose }: { onClose: () => void }) {
+  const { tools } = useApp();
+  const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const ref = useRef<HTMLDivElement>(null);
+  const loadAll = useCallback(() => {
+    api<Job[]>("/api/jobs").then(setJobs).catch(() => setJobs([]));
+    api("/api/alerts").then((r) => setAlerts(r.alerts.slice(0, 5))).catch(() => {});
+  }, []);
+  useEffect(() => { loadAll(); return onEvent((m) => { if (m.type === "job" || m.type === "alert" || m.type === "jobs_cleared") loadAll(); }); }, [loadAll]);
+  useEffect(() => {
+    const f = (e: MouseEvent) => { if (ref.current && !ref.current.parentElement!.contains(e.target as Node)) onClose(); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    addEventListener("mousedown", f); addEventListener("keydown", k);
+    return () => { removeEventListener("mousedown", f); removeEventListener("keydown", k); };
+  }, [onClose]);
+  const name = (id: string) => tools.find((t) => t.id === id)?.name || id;
+  const live = (jobs || []).filter((j) => j.running || j.status === "running");
+  const done = (jobs || []).filter((j) => !(j.running || j.status === "running")).slice(0, 6);
+  const target = (j: Job) => String(Object.values(j.params || {}).find((v) => typeof v === "string" && v) || "");
+  const row = (j: Job) => (
+    <a key={j.id} className="act-row" href={`#/jobs/${j.id}`} onClick={onClose}>
+      <span className="grow"><b>{name(j.tool)}</b>{target(j) && <span className="mono muted"> {target(j)}</span>}
+        <small className="ellipsis">{j.summary || j.error || "Working…"} · {ago(j.started)}</small></span>
+      {statusChip(j.status, j.running)}
+    </a>
+  );
+  return (
+    <div className="popover activity" ref={ref} role="dialog" aria-label="Activity">
+      {jobs === null && <div className="skeleton-list"><span className="skel" /><span className="skel" /><span className="skel" /></div>}
+      {jobs && <>
+        <div className="pop-head">Running <span className="muted">{live.length}</span></div>
+        {live.length === 0 && <div className="muted pop-empty">Nothing running.</div>}
+        {live.map(row)}
+        {alerts.length > 0 && <>
+          <div className="pop-head">Alerts <a href="#/monitor/alerts" onClick={onClose}>See all</a></div>
+          {alerts.map((a) => (
+            <a key={a.id} className="act-row" href="#/monitor/alerts" onClick={onClose}>
+              <span className={`led ${a.level === "bad" ? "bad" : "warn"}`} />
+              <span className="grow"><b>{a.title}</b><small className="ellipsis">{a.detail} · {ago(a.ts)}</small></span>
+              {!a.seen && <span className="chip warn sm">New</span>}
+            </a>
+          ))}
+        </>}
+        <div className="pop-head">Recent <a href="#/jobs" onClick={onClose}>Run history</a></div>
+        {done.length === 0 && <div className="muted pop-empty">No runs yet.</div>}
+        {done.map(row)}
+      </>}
+    </div>
+  );
+}
+
+const KEYS: [string, string][] = [
+  ["Ctrl K", "Search, open a tool, or run one on an address"], ["?", "Show this list"],
+  ["G then O", "Overview"], ["G then D", "Devices"], ["G then C", "Connections"], ["G then I", "Investigate"],
+  ["G then M", "Monitor"], ["G then N", "Connect"], ["G then T", "All tools"], ["G then H", "Run history"],
+  ["G then W", "My networks"], ["G then S", "Settings"], ["Alt + Up / Down", "Move the focused sidebar section or tab"], ["Esc", "Close a dialog"],
+];
+
+export function Shortcuts({ onClose }: { onClose: () => void }) {
+  const ref = useDialog(onClose);
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" ref={ref} tabIndex={-1} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="card-head"><h2>Keyboard shortcuts</h2><button className="iconbtn" aria-label="Close" onClick={onClose}><Icon name="x" size={16} /></button></div>
+        <table className="t keys"><tbody>
+          {KEYS.map(([k, d]) => <tr key={k}><td className="nowrap">{k.split(" ").map((p, i) => p === "then" || p === "+" || p === "/" ? <span key={i} className="muted"> {p} </span> : <kbd key={i}>{p}</kbd>)}</td><td>{d}</td></tr>)}
+        </tbody></table>
+      </div>
+    </div>
+  );
+}
+
+/** Grey blocks shaped like the content, shown while a page loads. */
+export function Skeleton({ rows = 3, cards = 0 }: { rows?: number; cards?: number }) {
+  return (
+    <div className="page" aria-busy="true" aria-label="Loading">
+      <div className="skel title" />
+      {cards > 0 && <div className="grid g4">{Array.from({ length: cards }, (_, i) => <div key={i} className="skel card" />)}</div>}
+      <div className="skeleton-list">{Array.from({ length: rows }, (_, i) => <span key={i} className="skel" />)}</div>
+    </div>
+  );
+}

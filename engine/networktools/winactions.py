@@ -1,0 +1,349 @@
+"""Windows actions the app performs for you: open RDP, SSH and web sessions, list and mount SMB shares,
+install optional components and create a desktop shortcut. Nothing here goes through a shell."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import string
+import subprocess
+import threading
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+from . import config
+
+HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9\-.:]{0,252})$")
+USER_RE = re.compile(r"^[A-Za-z0-9._@\\ -]{1,104}$")
+SHARE_RE = re.compile(r"^[^\\/:*?\"<>|\x00-\x1f]{1,80}$")
+
+
+class ActionError(Exception):
+    pass
+
+
+def _host(h: str) -> str:
+    h = (h or "").strip()
+    if not HOST_RE.match(h):
+        raise ActionError(f"'{h}' is not a valid host name or IP address")
+    return h
+
+
+def _user(u: str) -> str:
+    u = (u or "").strip()
+    if u and not USER_RE.match(u):
+        raise ActionError("User names may contain letters, digits, dot, dash, underscore, @ and \\ only")
+    return u
+
+
+def _run(argv: list[str], timeout: float = 30) -> tuple[int, str]:
+    kwargs: dict[str, Any] = {}
+    if config.IS_WINDOWS:
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+    try:
+        p = subprocess.run(argv, capture_output=True, timeout=timeout, **kwargs)
+    except FileNotFoundError:
+        raise ActionError(f"Could not find the program '{argv[0]}'") from None
+    except subprocess.TimeoutExpired:
+        raise ActionError(f"'{argv[0]}' did not finish in {int(timeout)} seconds") from None
+    enc = "oem" if config.IS_WINDOWS else "utf-8"
+    out = (p.stdout + p.stderr).decode(enc, errors="replace")
+    return p.returncode, out
+
+
+def _need_windows(what: str) -> None:
+    if not config.IS_WINDOWS:
+        raise ActionError(f"{what} is only available on Windows")
+
+
+def _start(argv: list[str]) -> None:
+    """Start a program in its own window and don't wait for it."""
+    kwargs: dict[str, Any] = {}
+    if config.IS_WINDOWS:
+        kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+    subprocess.Popen(argv, **kwargs)
+
+
+# ---- connections -----------------------------------------------------------------
+def open_web(host: str, port: int, scheme: str) -> str:
+    host = _host(host)
+    if scheme not in ("http", "https"):
+        raise ActionError("Scheme must be http or https")
+    default = (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+    shown = f"[{host}]" if ":" in host else host
+    url = f"{scheme}://{shown}{'' if default else f':{port}'}/"
+    webbrowser.open(url)
+    return url
+
+
+def open_ssh_window(host: str, port: int, user: str, key_path: str | None, ciphers: list[str] | None,
+                    kex: list[str] | None) -> str:
+    _need_windows("Opening an SSH window")
+    host, user = _host(host), _user(user)
+    argv = ["ssh", "-p", str(port)]
+    if key_path:
+        argv += ["-i", key_path]
+    if ciphers:
+        argv += ["-c", ",".join(c for c in ciphers if re.match(r"^[a-z0-9@.\-]+$", c))]
+    if kex:
+        argv += ["-o", "KexAlgorithms=" + ",".join(k for k in kex if re.match(r"^[a-z0-9@.\-]+$", k))]
+    argv.append(f"{user}@{host}" if user else host)
+    _start(argv)
+    return subprocess.list2cmdline(argv)
+
+
+def open_rdp(host: str, port: int, user: str, password: str, fullscreen: bool, admin: bool, remember: bool) -> str:
+    _need_windows("Remote Desktop")
+    host, user = _host(host), _user(user)
+    target = f"TERMSRV/{host}"
+    if user and password:
+        code, out = _run(["cmdkey", f"/generic:{target}", f"/user:{user}", f"/pass:{password}"])
+        if code != 0:
+            raise ActionError(f"Could not store the credentials for Remote Desktop: {out.strip()}")
+    argv = ["mstsc", f"/v:{host}:{port}" if port != 3389 else f"/v:{host}"]
+    if fullscreen:
+        argv.append("/f")
+    if admin:
+        argv.append("/admin")
+    _start(argv)
+    if user and password and not remember:
+        # mstsc reads the saved credential as it starts; remove it shortly after
+        threading.Timer(20, lambda: _run(["cmdkey", f"/delete:{target}"])).start()
+    return subprocess.list2cmdline(argv)
+
+
+def open_explorer(path: str) -> None:
+    _need_windows("Opening File Explorer")
+    subprocess.Popen(["explorer.exe", path])
+
+
+def open_capture(path: str, how: str = "folder") -> None:
+    """Show a saved capture in File Explorer, or open it in Wireshark."""
+    _need_windows("Opening a capture")
+    if how == "wireshark":
+        from .capture import find_wireshark
+
+        ws = find_wireshark()
+        if not ws:
+            raise ActionError("Wireshark is not installed. Install it from Settings > Add-ons.")
+        subprocess.Popen([ws, path])
+    else:
+        subprocess.Popen(["explorer.exe", "/select,", path])
+
+
+def reveal(path: str) -> None:
+    """Show a file in File Explorer, selected."""
+    _need_windows("Showing a file")
+    if not os.path.exists(path):
+        raise ActionError(f"{path} doesn't exist (any more).")
+    subprocess.Popen(["explorer.exe", "/select,", path])
+
+
+# ---- SMB -------------------------------------------------------------------------
+def _ipc_login(host: str, user: str, password: str) -> bool:
+    if not user:
+        return False
+    code, out = _run(["net", "use", f"\\\\{host}\\IPC$", password, f"/user:{user}"], timeout=30)
+    if code != 0:
+        raise ActionError(f"Windows refused the sign-in to {host}: {_net_error(out)}")
+    return True
+
+
+def _net_error(out: str) -> str:
+    m = re.search(r"System error \d+ has occurred\.\s*(.+)", out, re.S)
+    text = (m.group(1) if m else out).strip().splitlines()
+    return text[0] if text else "unknown error"
+
+
+def parse_net_view(out: str) -> list[dict[str, str]]:
+    shares = []
+    started = False
+    for line in out.splitlines():
+        if re.match(r"^-{10,}", line.strip()):
+            started = True
+            continue
+        if not started or not line.strip():
+            continue
+        if line.lower().startswith("the command completed"):
+            break
+        m = re.match(r"^(.+?)\s{2,}(Disk|Print|IPC|Device)\b\s*(.*)$", line.rstrip())
+        if m:
+            rest = m.group(3).strip()
+            used = ""
+            um = re.match(r"^([A-Z]:)\s{2,}(.*)$", rest) or re.match(r"^([A-Z]:)$", rest)
+            if um:
+                used = um.group(1)
+                rest = um.group(2) if um.lastindex and um.lastindex > 1 else ""
+            shares.append({"name": m.group(1).strip(), "type": m.group(2), "mounted_as": used, "comment": rest.strip()})
+    return shares
+
+
+def list_shares(host: str, user: str = "", password: str = "") -> list[dict[str, str]]:
+    _need_windows("Listing shares")
+    host, user = _host(host), _user(user)
+    logged_in = _ipc_login(host, user, password)
+    try:
+        code, out = _run(["net", "view", f"\\\\{host}", "/all"], timeout=45)
+    finally:
+        if logged_in:
+            _run(["net", "use", f"\\\\{host}\\IPC$", "/delete", "/y"])
+    if code != 0:
+        err = _net_error(out)
+        if "5" in re.findall(r"System error (\d+)", out):
+            err = "Access is denied. Enter a user name and password for this device and try again."
+        raise ActionError(f"Could not list shares on {host}: {err}")
+    return parse_net_view(out)
+
+
+# ---- null-session enumeration (anonymous IPC$) -----------------------------------
+def parse_rpc_users(out: str) -> list[str]:
+    return re.findall(r"user:\[([^\]]+)\]", out)
+
+
+def parse_rpc_groups(out: str) -> list[str]:
+    return re.findall(r"group:\[([^\]]+)\]", out)
+
+
+def parse_rpc_pwinfo(out: str) -> dict[str, Any]:
+    info: dict[str, Any] = {}
+    m = re.search(r"min_password_length:\s*(\d+)", out)
+    if m:
+        info["min_password_length"] = int(m.group(1))
+    m = re.search(r"password_properties:\s*(.+)", out)
+    if m:
+        info["password_properties"] = m.group(1).strip()
+    return info
+
+
+def parse_rpc_dominfo(out: str) -> dict[str, Any]:
+    info: dict[str, Any] = {}
+    for key, label in (("Domain", "domain"), ("Server", "server"), ("Total Users", "total_users"),
+                       ("Total Groups", "total_groups")):
+        m = re.search(fr"{key}:\s*(.+)", out)
+        if m:
+            info[label] = m.group(1).strip()
+    return info
+
+
+def null_session_enum(host: str) -> dict[str, Any]:
+    """Anonymously enumerate what a host leaks over a null IPC$ session: shares, and (if rpcclient is present)
+    users, groups and the password policy. A locked-down host simply returns little or refuses."""
+    import shutil
+
+    _need_windows("Null-session enumeration")
+    host = _host(host)
+    out: dict[str, Any] = {}
+    # anonymous IPC$ session for share listing
+    code, msg = _run(["net", "use", f"\\\\{host}\\IPC$", "", "/user:"], timeout=30)
+    anon = code == 0
+    try:
+        code, text = _run(["net", "view", f"\\\\{host}", "/all"], timeout=45)
+        if code == 0:
+            out["shares"] = parse_net_view(text)
+    finally:
+        if anon:
+            _run(["net", "use", f"\\\\{host}\\IPC$", "/delete", "/y"])
+    out["anonymous"] = anon
+
+    rpcclient = shutil.which("rpcclient")
+    if not rpcclient:
+        out["note"] = "Install Samba's rpcclient to enumerate users, groups and the password policy over a null session."
+        return out
+    base = [rpcclient, "-U", "%", "-N", host, "-c"]
+    _, users = _run(base + ["enumdomusers"], timeout=30)
+    _, groups = _run(base + ["enumdomgroups"], timeout=30)
+    _, pw = _run(base + ["getdompwinfo"], timeout=30)
+    _, dom = _run(base + ["querydominfo"], timeout=30)
+    out["users"] = parse_rpc_users(users)
+    out["groups"] = parse_rpc_groups(groups)
+    out["password_policy"] = parse_rpc_pwinfo(pw)
+    out["domain_info"] = parse_rpc_dominfo(dom)
+    return out
+
+
+def free_letter() -> str:
+    for letter in reversed(string.ascii_uppercase[3:]):  # Z down to D
+        if not os.path.exists(f"{letter}:\\"):
+            return letter
+    raise ActionError("No free drive letter")
+
+
+def mount(host: str, share: str, user: str, password: str, letter: str | None, open_after: bool) -> dict[str, str]:
+    _need_windows("Mounting shares")
+    host, user = _host(host), _user(user)
+    if not SHARE_RE.match(share or ""):
+        raise ActionError("That share name is not valid")
+    letter = (letter or free_letter()).rstrip(":").upper()
+    if letter not in string.ascii_uppercase:
+        raise ActionError("Pick a drive letter")
+    argv = ["net", "use", f"{letter}:", f"\\\\{host}\\{share}"]
+    if user:
+        argv += [password, f"/user:{user}"]
+    argv.append("/persistent:no")
+    code, out = _run(argv, timeout=45)
+    if code != 0:
+        raise ActionError(f"Could not mount \\\\{host}\\{share}: {_net_error(out)}")
+    if open_after:
+        open_explorer(f"{letter}:\\")
+    return {"letter": f"{letter}:", "remote": f"\\\\{host}\\{share}"}
+
+
+def unmount(letter: str) -> None:
+    _need_windows("Unmounting shares")
+    letter = letter.rstrip(":").upper()
+    if letter not in string.ascii_uppercase:
+        raise ActionError("Not a drive letter")
+    code, out = _run(["net", "use", f"{letter}:", "/delete", "/y"])
+    if code != 0:
+        raise ActionError(f"Could not disconnect {letter}: {_net_error(out)}")
+
+
+def mounts() -> list[dict[str, str]]:
+    if not config.IS_WINDOWS:
+        return []
+    code, out = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                      "Get-SmbMapping | Select-Object LocalPath,RemotePath,Status | ConvertTo-Json -Compress"])
+    if code != 0 or not out.strip():
+        return []
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return []
+    rows = data if isinstance(data, list) else [data]
+    return [{"letter": r.get("LocalPath") or "", "remote": r.get("RemotePath") or "",
+             "status": {0: "OK", 1: "Paused", 2: "Disconnected", 7: "Unavailable"}.get(r.get("Status"), str(r.get("Status")))}
+            for r in rows]
+
+
+# ---- setup helpers ---------------------------------------------------------------
+WINGET_IDS = {"nmap": "Insecure.Nmap", "npcap": "Insecure.Npcap", "wireshark": "WiresharkFoundation.Wireshark"}
+
+
+def winget_install_argv(item: str) -> list[str]:
+    if item not in WINGET_IDS:
+        raise ActionError("Unknown component")
+    # --interactive: these installers show their own setup window (Nmap's free installer has no silent mode)
+    return ["winget", "install", "--id", WINGET_IDS[item], "--exact", "--interactive", "--accept-package-agreements",
+            "--accept-source-agreements"]
+
+
+def create_shortcut() -> str:
+    """A desktop shortcut that starts NetworkTools (start.ps1 in the project folder)."""
+    _need_windows("Creating a shortcut")
+    root = Path(__file__).resolve().parents[2]
+    script = root / "start.ps1"
+    if not script.exists():
+        raise ActionError(f"Could not find {script}")
+    desktop = Path(os.environ.get("USERPROFILE", str(Path.home()))) / "Desktop"
+    code, out = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                      "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell)"
+                      ".CreateShortcut((Join-Path $d 'NetworkTools.lnk'));"
+                      "$s.TargetPath='powershell.exe';"
+                      f"$s.Arguments='-NoProfile -ExecutionPolicy Bypass -File \"{script}\"';"
+                      f"$s.WorkingDirectory='{root}'; $s.IconLocation='shell32.dll,18'; $s.Save(); $d"])
+    if code != 0:
+        raise ActionError(f"Could not create the shortcut: {out.strip()[:300]}")
+    return str(Path(out.strip().splitlines()[-1] if out.strip() else desktop) / "NetworkTools.lnk")
+

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+node_modules/
+ui/dist/
+*.egg-info/
+data/
+_to_delete/
+_review/

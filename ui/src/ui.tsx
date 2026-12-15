@@ -1,0 +1,216 @@
+import { ReactNode, RefObject, useEffect, useRef, useState } from "react";
+import { Icon } from "./icons";
+
+export type Tone = "neutral" | "accent" | "ok" | "warn" | "bad";
+
+export function Tile({ icon, size = 32, tone = "neutral" }: { icon: string; size?: number; tone?: Tone }) {
+  return (
+    <span className={`tile ${tone}`} style={{ width: size, height: size, borderRadius: size >= 40 ? 12 : 8 }}>
+      <Icon name={icon} size={Math.round(size * 0.5)} />
+    </span>
+  );
+}
+
+export function Chip({ children, tone = "neutral", icon, sm, title }: { children: ReactNode; tone?: Tone; icon?: string; sm?: boolean; title?: string }) {
+  return <span className={`chip ${tone === "neutral" ? "" : tone} ${sm ? "sm" : ""}`} title={title}>{icon && <Icon name={icon} size={12} />}{children}</span>;
+}
+
+export function Btn({ children, kind = "secondary", icon, onClick, disabled, sm, title, type = "button" }: {
+  children?: ReactNode; kind?: "primary" | "secondary" | "danger" | "dangerfill" | "ghost"; icon?: string; onClick?: () => void;
+  disabled?: boolean; sm?: boolean; title?: string; type?: "button" | "submit" }) {
+  return (
+    <button type={type} className={`btn ${kind === "secondary" ? "" : kind} ${sm ? "sm" : ""}`} onClick={onClick} disabled={disabled} title={title}>
+      {icon && <Icon name={icon} size={15} />}{children}
+    </button>
+  );
+}
+
+/** A small (i) button that shows a short explanation on hover, focus or click. */
+export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="infotip" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button type="button" className="iconbtn xs" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
+        <Icon name="info" size={15} />
+      </button>
+      {open && <span className="popover infotip-pop" role="tooltip">{children}</span>}
+    </span>
+  );
+}
+
+export interface TabItem { id: string; label: ReactNode; icon?: string; count?: number | string; dot?: string; href?: string }
+
+/** Standard page tabs, under the title. Tabs with href are links; otherwise onChange is called. */
+export function Tabs({ items, value, onChange, label, dragProps }: { items: TabItem[]; value: string; onChange?: (id: string) => void;
+  label?: string; dragProps?: (id: string, index: number) => Record<string, any> }) {
+  return (
+    <div className="tabs page-tabs" role="tablist" aria-label={label}>
+      {items.map((t, i) => {
+        const inner = <>{t.icon && <Icon name={t.icon} size={15} />}{t.label}{t.count !== undefined && <span className="muted">{t.count}</span>}
+          {t.dot && <span className="tooldot" title={t.dot} />}</>;
+        const common = { key: t.id, role: "tab", "aria-selected": t.id === value, className: t.id === value ? "on" : "", ...(dragProps ? dragProps(t.id, i) : {}) };
+        return t.href ? <a {...common} href={t.href}>{inner}</a> : <button type="button" {...common} onClick={() => onChange?.(t.id)}>{inner}</button>;
+      })}
+    </div>
+  );
+}
+
+/** The page template: title and one-line subtitle on the left, a command bar on the right, tabs underneath. */
+export function PageHead({ title, sub, children, icon, tabs, badges }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; icon?: string;
+  tabs?: ReactNode; badges?: ReactNode }) {
+  return (
+    <div className="pagehead-wrap">
+      <div className="pagehead">
+        {icon && <Tile icon={icon} size={40} tone="accent" />}
+        <div className="ph-text"><div className="row wrap" style={{ gap: 10 }}><h1>{title}</h1>{badges}</div>{sub && <p>{sub}</p>}</div>
+        <div className="actions">{children}</div>
+      </div>
+      {tabs}
+    </div>
+  );
+}
+
+const RANGES = [{ value: "3600", label: "1 hour" }, { value: "21600", label: "6 hours" }, { value: "86400", label: "24 hours" }, { value: "604800", label: "7 days" }];
+/** One time range shared by every history view, remembered between visits. */
+export function useTimeRange(): [string, (v: string) => void] {
+  const [v, setV] = useState(() => localStorage.getItem("nt-time-range") || "3600");
+  useEffect(() => {
+    const f = () => setV(localStorage.getItem("nt-time-range") || "3600");
+    addEventListener("nt-time-range", f);
+    return () => removeEventListener("nt-time-range", f);
+  }, []);
+  return [v, (x: string) => { localStorage.setItem("nt-time-range", x); dispatchEvent(new Event("nt-time-range")); }];
+}
+export function TimeRange() {
+  const [v, set] = useTimeRange();
+  return (
+    <label className="timerange" title="Time range for every chart">
+      <Icon name="history" size={15} />
+      <select value={v} onChange={(e) => set(e.target.value)} aria-label="Time range">
+        {RANGES.map((r) => <option key={r.value} value={r.value}>Last {r.label}</option>)}
+      </select>
+    </label>
+  );
+}
+
+export function Segmented({ items, value, onChange }: { items: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="seg" role="tablist">
+      {items.map((i) => (
+        <button key={i.value} role="tab" aria-selected={i.value === value} className={i.value === value ? "on" : ""} onClick={() => onChange(i.value)}>
+          {i.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function FilterChip({ label, on, icon, count, onClick }: { label: string; on?: boolean; icon?: string; count?: number; onClick?: () => void }) {
+  return (
+    <button type="button" className={`fchip ${on ? "on" : ""}`} onClick={onClick} aria-pressed={!!on}>
+      {icon && <Icon name={icon} size={14} />}{label}{count !== undefined && <span className={on ? "" : "muted"}>{count}</span>}
+    </button>
+  );
+}
+
+export function Bars({ rssi }: { rssi: number | null }) {
+  if (rssi === null || rssi === undefined) return <span className="muted">—</span>;
+  const n = rssi >= -50 ? 4 : rssi >= -60 ? 3 : rssi >= -70 ? 2 : 1;
+  return (
+    <span className="row nowrap" style={{ gap: 8, flexWrap: "nowrap" }}>
+      <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 2, height: 14 }} aria-hidden="true">
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} style={{ width: 3, height: 5 + i * 3, borderRadius: 1, background: i < n ? "var(--accent)" : "var(--border2)" }} />
+        ))}
+      </span>
+      <span className="mono nowrap">{`−${Math.abs(rssi)}\u00a0dBm`}</span>
+    </span>
+  );
+}
+
+export function Empty({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <Tile icon={icon} size={44} tone="accent" />
+      <h3>{title}</h3>
+      <div>{children}</div>
+    </div>
+  );
+}
+
+export function Search({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+  return (
+    <label className="filter">
+      <Icon name="search" size={14} />
+      <input type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+export function deviceIcon(d: { kind: string | null; mediums: string[]; vendor: string | null; extra?: any }): string {
+  const k = (d.kind || "").toLowerCase();
+  const v = (d.vendor || "").toLowerCase();
+  if (k.includes("wi-fi")) return "wifi";
+  if (k.includes("bluetooth") || d.mediums.some((m) => m.startsWith("Bluetooth"))) return "bluetooth";
+  const ann = JSON.stringify(d.extra?.announced || []).toLowerCase();
+  if (ann.includes("printer")) return "printer";
+  if (v.includes("synology") || v.includes("qnap")) return "nas";
+  if (v.includes("raspberry") || v.includes("espressif")) return "chip";
+  if (v.includes("ubiquiti") || v.includes("netgear") || v.includes("tp-link")) return "router";
+  return "devices";
+}
+
+/** The device's own name (given, host name or Bluetooth product), or null when only an address is known. */
+export function realName(d: { name: string | null; hostname: string | null; bt_address: string | null; kind?: string | null; extra?: any }): string | null {
+  const product = d.bt_address && d.kind && d.kind !== "Bluetooth LE device" ? d.kind : null;
+  return d.name || d.hostname || product || upnpName(d.extra?.fingerprint?.ssdp) || null;
+}
+
+/** The name a device gives itself over UPnP (found by Investigate): its friendly name, else maker and model. */
+export function upnpName(u: any): string | null {
+  if (!u) return null;
+  if (u.friendlyName) return String(u.friendlyName);
+  if (!u.modelName) return null;
+  const maker = String(u.manufacturer || "").split(" ")[0];
+  return !maker || String(u.modelName).toLowerCase().startsWith(maker.toLowerCase()) ? String(u.modelName) : `${maker} ${u.modelName}`;
+}
+
+/** Whether an IPv4 address is inside a network written as a.b.c.d/nn. */
+export function inCidr(ip: string | null | undefined, cidr: string | null | undefined): boolean {
+  if (!ip || !cidr || !cidr.includes("/")) return false;
+  const n = (a: string) => a.split(".").reduce((s, x) => s * 256 + (+x >>> 0), 0);
+  const [base, bits] = cidr.split("/");
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip) || !/^\d+\.\d+\.\d+\.\d+$/.test(base)) return false;
+  const size = 2 ** (32 - Math.max(0, Math.min(32, +bits)));
+  return Math.floor(n(ip) / size) === Math.floor(n(base) / size);
+}
+
+export function deviceName(d: { name: string | null; hostname: string | null; ip: string | null; bt_address: string | null; bssid: string | null; kind?: string | null; extra?: any }) {
+  return realName(d) || d.ip || d.bt_address || d.bssid || "Unnamed device";
+}
+
+/** Dialog focus: move focus inside when it opens, keep Tab inside, close on Escape, and give focus back when it closes. */
+export function useDialog(onClose: () => void, canClose = true): RefObject<HTMLDivElement> {
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose); close.current = onClose;
+  const ok = useRef(canClose); ok.current = canClose;
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const focusables = () => [...(ref.current?.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])") || [])]
+      .filter((el) => !(el as any).disabled);
+    setTimeout(() => (focusables()[0] || ref.current)?.focus(), 0);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && ok.current) { e.stopPropagation(); close.current(); return; }
+      if (e.key !== "Tab") return;
+      const f = focusables();
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    };
+    addEventListener("keydown", key, true);
+    return () => { removeEventListener("keydown", key, true); before?.focus?.(); };
+  }, []);
+  return ref;
+}

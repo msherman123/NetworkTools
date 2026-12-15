@@ -1,0 +1,193 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ago, api, del, Device, onEvent, patch, post } from "../api";
+import { useApp } from "../App";
+import { Icon } from "../icons";
+import { Skeleton } from "../shell";
+import { AddrMenu, DataGrid } from "../grid";
+import { Bars, Btn, Chip, deviceIcon, deviceName, Empty, FilterChip, PageHead, realName, Search, Tile } from "../ui";
+
+const MEDIUMS = ["LAN", "Wi-Fi", "Bluetooth LE", "mDNS", "SSDP"];
+
+export function openPorts(d: Device): { port: number; protocol: string; service: string; product: string }[] {
+  const s = d.extra?.services;
+  return Array.isArray(s) ? s.filter((p: any) => p && typeof p === "object" && typeof p.port === "number") : [];
+}
+
+const WEB_PORTS = [443, 80, 8443, 8080, 5000, 5001, 8006, 9443];
+export function webPort(d: Device): { port: number; scheme: "http" | "https" } | null {
+  const ports = openPorts(d).map((p) => p.port);
+  const hit = WEB_PORTS.find((p) => ports.includes(p));
+  if (!hit) return null;
+  return { port: hit, scheme: [80, 8080, 5000].includes(hit) ? "http" : "https" };
+}
+
+export default function Devices({ arg }: { arg?: string }) {
+  const { go, toast, setTrail } = useApp();
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const [q, setQ] = useState(arg || "");
+  const [medium, setMedium] = useState<string>("");
+  const [only, setOnly] = useState<"" | "owned" | "new">("");
+  const [selId, setSelId] = useState<number | null>(null);
+
+  const load = useCallback(() => { api<Device[]>("/api/devices").then(setDevices).catch(() => setDevices([])); }, []);
+  useEffect(() => { load(); return onEvent((m) => { if (m.type === "devices_changed") load(); }); }, [load]);
+  useEffect(() => { setQ(arg || ""); }, [arg]);
+
+  const list = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return (devices || []).filter((d) => {
+      if (medium && !d.mediums.includes(medium)) return false;
+      if (only === "owned" && !d.owned) return false;
+      if (only === "new" && !d.is_new) return false;
+      if (!needle) return true;
+      return [d.name, d.hostname, d.ip, d.mac, d.vendor, d.bt_address, d.bssid, d.kind].some((v) => v && v.toLowerCase().includes(needle));
+    });
+  }, [devices, q, medium, only]);
+
+  const sel = list.find((d) => d.id === selId) || null;
+  const selName = sel ? deviceName(sel) : null;
+  useEffect(() => { setTrail(selName); }, [selName]); // eslint-disable-line react-hooks/exhaustive-deps
+  const count = (m: string) => (devices || []).filter((d) => d.mediums.includes(m)).length;
+
+  if (devices === null) return <Skeleton rows={8} />;
+
+  return (
+    <div className="page">
+      <PageHead title="Devices" sub="Everything seen on your network and nearby. Select one for details and actions.">
+        <Btn icon="discover" kind="primary" onClick={() => go("tools/lan_discovery")}>Discover</Btn>
+        <Btn kind="ghost" icon="wifi" onClick={() => go("tools/wifi_scan")}>Wi-Fi scan</Btn>
+        <Btn kind="ghost" icon="bluetooth" onClick={() => go("tools/ble_scan")}>Bluetooth scan</Btn>
+      </PageHead>
+
+      {devices.length === 0 ? (
+        <div className="card">
+          <Empty icon="discover" title="No devices yet">
+            Run a discovery on a subnet, or a Wi-Fi or Bluetooth scan, and devices will appear here.
+            <div className="row" style={{ justifyContent: "center", marginTop: 16 }}>
+              <Btn icon="discover" onClick={() => go("tools/lan_discovery")}>Run discovery</Btn>
+            </div>
+          </Empty>
+        </div>
+      ) : (
+        <div className="split">
+          <div className="grow" style={{ minWidth: 0 }}>
+            <DataGrid<Device> id="devices" rows={list} rowKey={(d) => d.id} selected={(d) => d.id === selId}
+              onRowClick={(d) => setSelId(d.id === selId ? null : d.id)} empty="No devices match these filters."
+              noun={["device", "devices"]}
+              title={<span className="row wrap" style={{ gap: 6 }}>
+                <FilterChip label="All" on={!medium && !only} count={devices.length} onClick={() => { setMedium(""); setOnly(""); }} />
+                {MEDIUMS.filter((m) => count(m) > 0).map((m) => (
+                  <FilterChip key={m} label={m} on={medium === m} count={count(m)} onClick={() => setMedium(medium === m ? "" : m)} />
+                ))}
+                <FilterChip label="Mine" icon="shield" on={only === "owned"} count={devices.filter((d) => d.owned).length} onClick={() => setOnly(only === "owned" ? "" : "owned")} />
+                <FilterChip label="New" on={only === "new"} count={devices.filter((d) => d.is_new).length} onClick={() => setOnly(only === "new" ? "" : "new")} />
+              </span>}
+              toolbar={<Search value={q} onChange={setQ} placeholder="Filter devices" />}
+              cols={[
+                { key: "name", label: "Device", value: (d) => deviceName(d), render: (d) => (
+                  <span className="row" style={{ gap: 12 }}>
+                    <Tile icon={deviceIcon(d)} size={32} tone={d.owned ? "accent" : "neutral"} />
+                    {realName(d)
+                      ? <span className="stack nowrap"><b style={{ fontWeight: 600 }}>{realName(d)}</b><small>{d.kind && d.kind !== realName(d) ? d.kind : d.hostname && d.hostname !== realName(d) ? d.hostname : ""}</small></span>
+                      : <span className="stack nowrap"><span className="unnamed">{d.vendor ? `${d.vendor} device` : d.kind || "Unnamed device"}</span><small>No name found</small></span>}
+                  </span>), addr: false },
+                { key: "ip", label: "Address", value: (d) => d.ip || d.bt_address || d.bssid || "", addr: false, render: (d) => (
+                  <span className="addrcell"><span className="stack mono"><span>{d.ip || d.bt_address || d.bssid || "—"}</span><small>{d.ip ? d.mac || "" : ""}</small></span>
+                    {d.ip && <AddrMenu value={d.ip} kind="ip" />}</span>) },
+                { key: "mac", label: "MAC", hidden: true, mono: true, value: (d) => d.mac || "" },
+                { key: "hostname", label: "Host name", hidden: true, value: (d) => d.hostname || "" },
+                { key: "vendor", label: "Vendor", value: (d) => d.vendor || "", render: (d) => d.vendor || <span className="muted">{d.mac && /^.[26AEae]/.test(d.mac) ? "Random address" : "—"}</span> },
+                { key: "mediums", label: "Seen via", value: (d) => d.mediums.join(", ") },
+                { key: "rssi", label: "Signal", value: (d) => d.rssi ?? "", render: (d) => <Bars rssi={d.rssi} /> },
+                { key: "last_seen", label: "Last seen", value: (d) => d.last_seen, render: (d) => <span className="muted nowrap">{ago(d.last_seen)}</span> },
+                { key: "first_seen", label: "First seen", hidden: true, value: (d) => d.first_seen, render: (d) => <span className="muted nowrap">{ago(d.first_seen)}</span> },
+                { key: "status", label: "Status", value: (d) => (d.owned ? "Mine" : d.is_new ? "New" : ""),
+                  render: (d) => d.owned ? <Chip tone="accent" icon="shield">Mine</Chip> : d.is_new ? <Chip tone="warn" title="Joined in the last hour, after the first discovery">New</Chip> : <span className="muted">—</span> },
+              ]} />
+          </div>
+          {sel && <Inspector key={sel.id} d={sel} onChanged={load} onClose={() => setSelId(null)} toast={toast} go={go} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Inspector({ d, onChanged, onClose, toast, go }: { d: Device; onChanged: () => void; onClose: () => void;
+  toast: (m: string, t?: "ok" | "bad") => void; go: (p: string) => void }) {
+  const [name, setName] = useState(d.name || "");
+  const ports = openPorts(d);
+  const announced: string[] = Array.isArray(d.extra?.announced) ? d.extra.announced : [];
+  const web = webPort(d);
+  const saveName = () => { if (name.trim() !== (d.name || "")) act(() => patch(`/api/devices/${d.id}`, { name: name.trim() }), name.trim() ? "Name saved" : "Name removed"); };
+
+  const act = async (fn: () => Promise<any>, ok?: string) => {
+    try { const r = await fn(); if (ok) toast(ok); onChanged(); return r; } catch (e: any) { toast(e.message, "bad"); }
+  };
+  const scan = async () => {
+    const r = await act(() => post("/api/jobs", { tool: "port_scan", params: { target: d.ip } }));
+    if (r?.id) go(`jobs/${r.id}`);
+  };
+
+  return (
+    <aside className="side card" aria-label="Device details" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
+        <Tile icon={deviceIcon(d)} size={44} tone={d.owned ? "accent" : "neutral"} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <input className="title-input" aria-label="Device name" value={name} placeholder={deviceName(d)} title="Click to rename"
+            onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setName(d.name || ""); }} />
+          <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{[d.vendor, d.kind].filter(Boolean).join(" · ") || "Unknown type"}</div>
+        </div>
+        <button className="iconbtn" aria-label="Close details" title="Close" onClick={onClose}><Icon name="x" size={16} /></button>
+      </div>
+
+      <label className="check" title="A label for your own filtering; it changes nothing else">
+        <input type="checkbox" checked={d.owned} onChange={(e) => act(() => patch(`/api/devices/${d.id}`, { owned: e.target.checked }), e.target.checked ? "Labelled as mine" : "Label removed")} />
+        <span>Mine</span>
+      </label>
+
+      {d.ip && (
+        <div className="btngrid">
+          <Btn kind="primary" icon="connect" onClick={() => go(`connect/${encodeURIComponent(d.ip!)}`)}>Connect</Btn>
+          <Btn icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(d.ip!)}`)}>Investigate</Btn>
+          <Btn icon="scan" onClick={scan}>Scan ports</Btn>
+          {web && <Btn icon="external" onClick={() => act(() => post("/api/connect", { kind: "web", host: d.ip, port: web.port, scheme: web.scheme }), "Opened the web UI in your browser")}>Web UI :{web.port}</Btn>}
+        </div>
+      )}
+
+      <div>
+        <div className="label">Details</div>
+        <dl className="kv">
+          {d.ip && <><dt>IP address</dt><dd className="mono">{d.ip}</dd></>}
+          {d.mac && <><dt>MAC</dt><dd className="mono">{d.mac}</dd></>}
+          {d.hostname && <><dt>Hostname</dt><dd>{d.hostname}</dd></>}
+          {d.bt_address && <><dt>Bluetooth</dt><dd className="mono">{d.bt_address}</dd></>}
+          {d.bssid && <><dt>BSSID</dt><dd className="mono">{d.bssid}</dd></>}
+          {d.extra?.auth && <><dt>Security</dt><dd>{d.extra.auth} · {d.extra.encryption}</dd></>}
+          {d.extra?.channel && <><dt>Channel</dt><dd>{d.extra.channel} · {d.extra.band}</dd></>}
+          {d.extra?.netbios?.workgroup && <><dt>Workgroup</dt><dd>{d.extra.netbios.workgroup}</dd></>}
+          {d.extra?.lan_ip && <><dt>Also on LAN</dt><dd className="mono">{d.extra.lan_ip}</dd></>}
+          {d.extra?.snmp?.description && <><dt>SNMP</dt><dd>{d.extra.snmp.description}</dd></>}
+          <dt>Seen via</dt><dd>{d.mediums.join(", ")}</dd>
+          <dt>First seen</dt><dd>{new Date(d.first_seen * 1000).toLocaleString()}</dd>
+          <dt>Last seen</dt><dd>{new Date(d.last_seen * 1000).toLocaleString()}</dd>
+        </dl>
+      </div>
+
+      {(ports.length > 0 || announced.length > 0) && (
+        <div>
+          <div className="label">Services</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {ports.map((p) => (
+              <div key={`${p.protocol}${p.port}`} className="row"><span className="mono" style={{ width: 70 }}>{p.port}/{p.protocol}</span><span>{p.service}</span><span className="muted" style={{ fontSize: 12 }}>{p.product}</span></div>
+            ))}
+            {announced.map((s) => <div key={s} className="muted">{s}</div>)}
+          </div>
+        </div>
+      )}
+
+      <div className="row" style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+        <Btn kind="danger" icon="trash" sm onClick={() => act(() => del(`/api/devices/${d.id}`), "Device removed").then(onClose)}>Forget device</Btn>
+      </div>
+    </aside>
+  );
+}

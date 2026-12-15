@@ -1,0 +1,187 @@
+import { ArtifactsView, AutorunsView } from "./artifacts";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { api, Job, JobEvent, onEvent, post } from "./api";
+import { useApp } from "./App";
+import { CaptureLive, CaptureView } from "./capture";
+import { RouteView } from "./route";
+import { DnsLeakView, DnsView } from "./dns";
+import { WifiView } from "./wifi";
+import { NeighborsView, SnmpView } from "./infra";
+import { Btn, Chip } from "./ui";
+import { DataGrid, download, toCsv } from "./grid";
+import { Icon } from "./icons";
+
+/** Custom result views for tools that draw more than tables. Key = data key the tool emits. */
+export const VIEWS: Record<string, (props: { value: any; jobId: string; running: boolean }) => JSX.Element | null> = {
+  capture: ({ value, jobId }) => <CaptureView r={value} jobId={jobId} />,
+  capture_live: ({ value, running }) => (running ? <CaptureLive live={value} /> : null),
+  route: ({ value }) => <RouteView r={value} />,
+  dns: ({ value }) => <DnsView d={value} />,
+  dnsleak: ({ value }) => <DnsLeakView d={value} />,
+  wifi: ({ value }) => <WifiView r={value} />,
+  snmp: ({ value }) => <SnmpView d={value} />,
+  neighbors: ({ value }) => <NeighborsView d={value} />,
+  artifacts: ({ value }) => <ArtifactsView d={value} />,
+  autoruns: ({ value }) => <AutorunsView r={value} />,
+};
+
+export function statusChip(status: string, running?: boolean) {
+  if (running || status === "running") return <Chip tone="accent">Running</Chip>;
+  if (status === "done") return <Chip tone="ok" icon="check">Done</Chip>;
+  if (status === "failed") return <Chip tone="bad">Failed</Chip>;
+  return <Chip>{status[0].toUpperCase() + status.slice(1)}</Chip>;
+}
+
+/** Live view of one job: progress, console and result tables. */
+export function JobView({ jobId }: { jobId: string }) {
+  const [job, setJob] = useState<Job | null>(null);
+  const [events, setEvents] = useState<JobEvent[]>([]);
+  const [rawPref, setRawPref] = useState<boolean | null>(null);
+  const consoleRef = useRef<HTMLPreElement>(null);
+  const { tools } = useApp();
+
+  useEffect(() => {
+    let alive = true;
+    setJob(null); setEvents([]); setRawPref(null);
+    // Live events can arrive while the first load is in flight; merge so neither side overwrites the other.
+    let latest: Partial<Job> | null = null;
+    api<Job>(`/api/jobs/${jobId}`).then((j) => {
+      if (!alive) return;
+      setJob((cur) => ({ ...j, ...(latest || {}), ...(cur && cur.id === jobId ? cur : {}) } as Job));
+      setEvents((ev) => { const ids = new Set((j.events || []).map((e) => e.id)); return [...(j.events || []), ...ev.filter((e) => !ids.has(e.id))].sort((a, b) => a.id - b.id); });
+    });
+    const off = onEvent((m) => {
+      if (m.type === "event" && m.event.job_id === jobId) setEvents((ev) => ev.some((e) => e.id === m.event.id) ? ev : [...ev, m.event]);
+      if (m.type === "job" && m.job.id === jobId) { latest = { ...(latest || {}), ...m.job }; setJob((j) => (j ? { ...j, ...m.job } : j)); }
+    });
+    return () => { alive = false; off(); };
+  }, [jobId]);
+
+  useEffect(() => { consoleRef.current?.scrollTo(0, consoleRef.current.scrollHeight); }, [events.length, rawPref]);
+
+  if (!job) return <div className="skeleton-list" aria-busy="true"><span className="skel" /><span className="skel" /><span className="skel" /></div>;
+  const running = job.status === "running";
+  const progress = [...events].reverse().find((e) => e.kind === "progress")?.data;
+  const lines = events.filter((e) => ["log", "command", "error"].includes(e.kind));
+  // a tool sends a table again as rows arrive; show only the newest copy of each title, in first-seen order
+  const byTitle = new Map<string, JobEvent>();
+  events.forEach((e) => { if (e.kind === "table") byTitle.set(String(e.data.title), e); });
+  const tables = [...byTitle.values()];
+  const tool = tools.find((t) => t.id === job.tool);
+  // newest value of each custom-view data key; a finished view hides its live one
+  const views = new Map<string, any>();
+  events.forEach((e) => { if (e.kind === "data" && VIEWS[e.data.key]) views.set(e.data.key, e.data.value); });
+  if (views.has("capture")) views.delete("capture_live");
+  // Raw output folds away when the results are shown as tables or a view; it stays open for tools whose
+  // output is the result, and opens by itself when a run fails without results.
+  const hasResults = views.size > 0 || tables.length > 0;
+  // a failure whose output is only the error message (already shown above) keeps the fold closed
+  const realOutput = lines.some((e) => e.kind === "log");
+  const rawOpen = rawPref ?? (!!tool?.raw_open || (!running && !hasResults && realOutput && (job.status === "failed" || !tool?.view)));
+  const lastLine = [...lines].reverse().find((e) => e.kind !== "command");
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div className="row wrap">
+        {statusChip(job.status)}
+        <span className="dim">{job.summary || job.error || (running ? "Working…" : "")}</span>
+        {running && <span style={{ marginLeft: "auto" }} className="row">
+          {tool?.stoppable && <Btn sm icon="stop" onClick={() => post(`/api/jobs/${jobId}/stop`, {})} title="Finish now and keep the results">Stop</Btn>}
+          <Btn sm kind="danger" icon="x" onClick={() => post(`/api/jobs/${jobId}/cancel`, {})} title="Abandon this run">Cancel</Btn></span>}
+      </div>
+      {running && progress && (
+        <div>
+          {progress.total > 0 && <div className="bar"><div style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%` }} /></div>}
+          <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>{progress.total ? `${progress.done} of ${progress.total} · ` : ""}{progress.text}</div>
+        </div>
+      )}
+      {[...views.entries()].map(([key, value]) => { const V = VIEWS[key]; return <V key={key} value={value} jobId={jobId} running={running} />; })}
+      {tables.map((t) => isKeyValue(t.data) ? (
+        <KeyValue key={String(t.data.title)} title={String(t.data.title)} rows={t.data.rows} cols={t.data.columns} />
+      ) : (
+        <DataGrid key={String(t.data.title)} id={`${job.tool}-${String(t.data.title).replace(/ on .*| in .*/, "")}`} title={String(t.data.title)}
+          live={t.data.live && running} search={t.data.rows.length > 12}
+          cols={t.data.columns.map((c: any) => ({ key: c.key, label: c.label, mono: /ip|mac|bssid|address|port|value/.test(c.key) }))}
+          rows={t.data.rows} />
+      ))}
+      {lines.length > 0 && (
+        <div className="fold raw">
+          <button type="button" className="fold-btn" aria-expanded={rawOpen} onClick={() => setRawPref(!rawOpen)}>
+            <span className={`chev ${rawOpen ? "open" : ""}`}><Icon name="chev" size={14} /></span>
+            <b>Raw output</b><span className="muted">{lines.length.toLocaleString()} {lines.length === 1 ? "line" : "lines"}</span>
+            {!rawOpen && running && lastLine && <span className="mono raw-tail">{String(lastLine.data).split("\n")[0]}</span>}
+          </button>
+          {rawOpen && <div className="fold-body">
+            <pre className="console mono" ref={consoleRef}>
+              {lines.map((e) => (
+                <div key={e.id} className={e.kind === "command" ? "cmd" : e.kind === "error" ? "err" : ""}>
+                  {e.kind === "command" ? `> ${e.data}` : String(e.data)}
+                </div>
+              ))}
+            </pre>
+            {job.command && <div><Btn sm icon="copy" onClick={() => navigator.clipboard.writeText(job.command)}>Copy command</Btn></div>}
+          </div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A two-column Field/Value table (a subnet's details, say) reads better as a plain list than as a grid. */
+const isKeyValue = (t: any) => t.columns?.length === 2 && t.columns[1].key === "value" && t.rows.length <= 40;
+function KeyValue({ title, rows, cols }: { title: string; rows: any[]; cols: any[] }) {
+  const k = cols[0].key;
+  return (
+    <section className="kv-block" aria-label={title}>
+      <dl className="kv">{rows.map((r, i) => <Fragment key={i}><dt>{String(r[k] ?? "")}</dt><dd className="mono">{String(r.value ?? "—")}</dd></Fragment>)}</dl>
+    </section>
+  );
+}
+
+/** Export, copy and run again, the same on every tool's results. */
+export function ResultsToolbar({ jobId, tool, onRunAgain }: { jobId: string; tool: { id: string; name: string }; onRunAgain?: () => void }) {
+  const { toast } = useApp();
+  const [menu, setMenu] = useState(false);
+  const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+  const fetchJob = () => api<Job>(`/api/jobs/${jobId}`);
+  const tablesOf = (j: Job) => {
+    const m = new Map<string, any>();
+    (j.events || []).forEach((e) => { if (e.kind === "table") m.set(String(e.data.title), e.data); });
+    return [...m.values()];
+  };
+  const asJson = async () => {
+    const j = await fetchJob();
+    const data: Record<string, any> = {};
+    (j.events || []).forEach((e) => { if (e.kind === "data") data[e.data.key] = e.data.value; });
+    const out = { tool: j.tool, params: j.params, status: j.status, started: new Date(j.started * 1000).toISOString(), summary: j.summary,
+      command: j.command, tables: tablesOf(j).map((t) => ({ title: t.title, rows: t.rows })), results: data };
+    download(`${tool.id}-${stamp()}.json`, JSON.stringify(out, null, 2), "application/json");
+  };
+  const asCsv = async () => {
+    const j = await fetchJob();
+    const ts = tablesOf(j);
+    if (!ts.length) { toast("This result has no table to export. Use JSON instead.", "bad"); return; }
+    download(`${tool.id}-${stamp()}.csv`, ts.map((t) => (ts.length > 1 ? `${t.title}\r\n` : "") + toCsv(t.columns, t.rows)).join("\r\n\r\n"));
+  };
+  const copy = async () => {
+    const j = await fetchJob();
+    const text = [j.summary || j.error, ...tablesOf(j).map((t) => [t.title, t.columns.map((c: any) => c.label).join("\t"),
+      ...t.rows.map((r: any) => t.columns.map((c: any) => String(r[c.key] ?? "")).join("\t"))].join("\n"))].filter(Boolean).join("\n\n");
+    await navigator.clipboard.writeText(text);
+    toast("Results copied");
+  };
+  return (
+    <span className="row results-tools" style={{ gap: 6 }}>
+      {onRunAgain && <Btn sm icon="refresh" onClick={onRunAgain} title="Run again with the same settings">Run again</Btn>}
+      <span className="chooser-wrap">
+        <Btn sm icon="download" onClick={() => setMenu(!menu)}>Export</Btn>
+        {menu && <div className="popover chooser" onMouseLeave={() => setMenu(false)}>
+          <button type="button" className="menuitem" onClick={() => { setMenu(false); asCsv(); }}><Icon name="file" size={15} />CSV (tables)</button>
+          <button type="button" className="menuitem" onClick={() => { setMenu(false); asJson(); }}><Icon name="file" size={15} />JSON (everything)</button>
+        </div>}
+      </span>
+      <button type="button" className="iconbtn sm" title="Copy results" aria-label="Copy results" onClick={copy}><Icon name="copy" size={15} /></button>
+      <a className="iconbtn sm" href={`#/jobs/${jobId}`} title="Open in Run history" aria-label="Open in Run history"><Icon name="external" size={15} /></a>
+    </span>
+  );
+}

@@ -1,0 +1,407 @@
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ago, api, dedupeJobs, del, Job, onEvent, post, Tool, ToolField } from "../api";
+import { Section, useApp } from "../App";
+import { Icon } from "../icons";
+import { JobView, ResultsToolbar, statusChip } from "../jobview";
+import { noteRecentTool, Skeleton } from "../shell";
+import { Btn, Chip, Empty, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
+
+/** Settings shown up front come from the engine (Tool.basic); the rest fold under "Advanced options". */
+export function isBasic(tool: Tool, f: ToolField, i: number) {
+  if (tool.basic) return tool.basic.includes(f.name);
+  return f.required || i === 0;
+}
+
+/** Friendly names of the add-ons the engine can install (Install add-ons tool items). */
+export const ADDON_LABEL: Record<string, string> = { wireshark: "Wireshark", npcap: "Npcap", nmap: "Nmap" };
+
+/** One setup message everywhere: what is missing, and a button that installs it when the app can. */
+export function SetupPanel({ title, text, addon, compact }: { title: string; text: string; addon?: string | null; compact?: boolean }) {
+  const { runTool, go } = useApp();
+  const winOnly = /^windows only/i.test(text.trim());
+  return (
+    <section className={`setup ${compact ? "compact" : "card"}`} role="status">
+      <Tile icon={winOnly ? "monitor" : "install"} size={compact ? 32 : 40} tone="warn" />
+      <div className="grow">
+        <b>{title}</b>
+        <p>{winOnly ? "This runs on Windows only, so it is not available on this computer." : text}</p>
+      </div>
+      {addon && <span className="row" style={{ gap: 8 }}>
+        <Btn kind="primary" icon="download" onClick={() => runTool("install_component", { item: addon }, true)}>Install {ADDON_LABEL[addon] || addon}</Btn>
+        {!compact && <Btn kind="ghost" onClick={() => go("settings/addons")}>All add-ons</Btn>}
+      </span>}
+    </section>
+  );
+}
+
+function useLastRuns() {
+  const [jobs, setJobs] = useState<Job[]>([]);
+  useEffect(() => { api<Job[]>("/api/jobs").then(setJobs).catch(() => {}); }, []);
+  return (id: string) => jobs.find((j) => j.tool === id);
+}
+
+function FavStar({ tool }: { tool: Tool }) {
+  const { favorites } = useApp();
+  const on = favorites.has(tool.id);
+  return (
+    <button type="button" className={`iconbtn star ${on ? "on" : ""}`} aria-pressed={on} onClick={(e) => { e.preventDefault(); e.stopPropagation(); favorites.toggle(tool.id); }}
+      title={on ? "Remove from favorites" : "Add to favorites (shown at the top of the sidebar)"} aria-label={on ? `Remove ${tool.name} from favorites` : `Add ${tool.name} to favorites`}>
+      <Icon name="star" size={16} />
+    </button>
+  );
+}
+
+export default function Tools({ arg }: { arg?: string }) {
+  const { tools, layout } = useApp();
+  const tool = tools.find((t) => t.id === arg);
+  if (!tools.length) return <Skeleton rows={4} cards={4} />;
+  if (!tool) return <Catalog />;
+  const section = layout.sectionOf(tool.id);
+  return <Workspace key={tool.id} tool={tool} section={section} />;
+}
+
+/** Cards for a list of tools: purpose, readiness and last run. */
+function ToolCards({ list }: { list: Tool[] }) {
+  const lastRun = useLastRuns();
+  return (
+    <div className="toolcards">
+      {list.map((t) => {
+        const last = lastRun(t.id);
+        return (
+          <a key={t.id} className="toolcard" href={`#/tools/${t.id}`} aria-label={`Open ${t.name}`}>
+            <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
+              <Tile icon={t.icon} size={36} tone="accent" />
+              <span className="stack grow"><b>{t.name}</b><small className="clamp2" title={t.description}>{t.description}</small></span>
+              <FavStar tool={t} />
+            </div>
+            <div className="row toolcard-foot">
+              {!t.ready ? <Chip sm tone="warn" icon="alert">Needs setup</Chip>
+                : <span className="muted">{last ? <>Last run {ago(last.started)}</> : "Never run"}</span>}
+              {t.ready && last && last.status !== "done" && statusChip(last.status)}
+              <span className="toolcard-go" aria-hidden="true"><Icon name="arrow" size={16} /></span>
+            </div>
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A section with no tab chosen: a card for each of its tools. */
+export function SectionLanding({ arg }: { arg?: string }) {
+  const { layout, tools } = useApp();
+  const s = layout.all.find((x) => x.id === arg);
+  if (!tools.length) return <Skeleton rows={4} cards={3} />;
+  if (!s) return <div className="page"><Empty icon="tools" title="Section not found"><a href="#/tools">See all tools</a></Empty></div>;
+  return (
+    <div className="page">
+      <PageHead title={s.name} sub={s.description} icon={s.icon}
+        tabs={<SectionNavTabs section={s} current="" />}>
+        <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>
+      </PageHead>
+      <ToolCards list={s.tools} />
+    </div>
+  );
+}
+
+/** Tabs across the top for up to 6 tools; a side menu, grouped under headings, from 7 tools. */
+function SectionNavTabs({ section, current }: { section: Section; current: string }) {
+  const { layout } = useApp();
+  const [drag, setDrag] = useState<string | null>(null);
+  if (section.layout === "menu") return null;
+  const dragProps = (id: string, i: number) => ({
+    draggable: true, title: "Drag to reorder; Alt+Left or Alt+Right also moves it",
+    onDragStart: () => setDrag(id), onDragEnd: () => setDrag(null),
+    onDragOver: (e: any) => { if (drag) e.preventDefault(); },
+    onDrop: (e: any) => { e.preventDefault(); if (drag && drag !== id) layout.moveTool(section.id, drag, i); setDrag(null); },
+    onKeyDown: (e: any) => { if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); layout.moveTool(section.id, id, i + (e.key === "ArrowLeft" ? -1 : 1)); } },
+  });
+  return <Tabs label={`${section.name} tools`} value={current} dragProps={dragProps}
+    items={section.tools.map((t) => ({ id: t.id, label: t.name, icon: t.icon, href: `#/tools/${t.id}`, dot: t.ready ? undefined : "Needs setup" }))} />;
+}
+
+function SectionMenu({ section, current }: { section: Section; current: string }) {
+  const groups = useMemo(() => {
+    const m = new Map<string, Tool[]>();
+    section.tools.forEach((t) => { const g = t.subgroup || "Tools"; m.set(g, [...(m.get(g) || []), t]); });
+    return [...m.entries()];
+  }, [section]);
+  return (
+    <nav className="secmenu" aria-label={`${section.name} tools`}>
+      {groups.map(([g, list]) => (
+        <div key={g}>
+          <div className="secmenu-head">{g}</div>
+          {list.map((t) => (
+            <a key={t.id} href={`#/tools/${t.id}`} className={t.id === current ? "on" : ""} aria-current={t.id === current ? "page" : undefined}>
+              <Icon name={t.icon} size={15} /><span className="ellipsis">{t.name}</span>{!t.ready && <span className="tooldot" title="Needs setup" />}
+            </a>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function Catalog() {
+  const { layout } = useApp();
+  const { all, reset } = layout;
+  const [q, setQ] = useState("");
+  const needle = q.trim().toLowerCase();
+  return (
+    <div className="page">
+      <PageHead title="All tools" sub="Every tool by section. Star a tool to pin it to the sidebar, and press Ctrl+K to run one on an address.">
+        <Search value={q} onChange={setQ} placeholder="Find a tool" />
+        <Btn icon="refresh" kind="ghost" onClick={reset} title="Put sections and tabs back in the default order">Reset order</Btn>
+      </PageHead>
+      {all.map((s) => {
+        const list = s.tools.filter((t) => !needle || `${t.name} ${t.description} ${s.name}`.toLowerCase().includes(needle));
+        if (!list.length) return null;
+        return (
+          <section key={s.id} className="catsec">
+            <div className="row" style={{ gap: 10 }}>
+              <Icon name={s.icon} size={17} /><h2 className="catsec-title">{s.hidden ? s.name : <a href={`#/section/${s.id}`}>{s.name}</a>}</h2>
+              <span className="muted">{list.length} {list.length === 1 ? "tool" : "tools"}</span>
+            </div>
+            <ToolCards list={list} />
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
+  const { toast, refreshStatus, network } = useApp();
+  const sid = section?.id;
+  const shared = (section?.shared || []).filter((k) => tool.fields.some((f) => f.name === k));
+  useEffect(() => { noteRecentTool(tool.id); if (sid) localStorage.setItem(`nt-suite-${sid}`, tool.id); }, [tool.id, sid]);
+  const isNetField = (f: ToolField) => f.name === "network" || f.name === "cidr";
+  const [values, setValues] = useState<Record<string, any>>(() => {
+    let saved: Record<string, any> = {};
+    try { saved = JSON.parse(localStorage.getItem(`nt-params-${tool.id}`) || "{}"); } catch { /* none saved */ }
+    // Settings shared across a section's tabs (e.g. the DNS name) follow you from tab to tab
+    try { Object.assign(saved, JSON.parse(sessionStorage.getItem(`nt-suite-shared-${sid}`) || "{}")); } catch { /* none */ }
+    return Object.fromEntries(tool.fields.map((f) => {
+      let v = f.type === "password" ? "" : saved[f.name] ?? f.default ?? (f.type === "bool" ? false : "");
+      // the active network (top bar) is the default for network fields
+      if (isNetField(f) && !saved[f.name] && network.value) v = network.value;
+      return [f.name, v];
+    }));
+  });
+  // The active network is known only once the PC's networks have loaded: fill it into empty network fields then.
+  useEffect(() => {
+    if (!network.value) return;
+    setValues((v) => {
+      const empty = tool.fields.filter((f) => isNetField(f) && !v[f.name]);
+      return empty.length ? { ...v, ...Object.fromEntries(empty.map((f) => [f.name, network.value])) } : v;
+    });
+  }, [network.value, tool.fields]);
+  useEffect(() => {
+    if (!sid || !shared.length) return;
+    let cur: Record<string, any> = {};
+    try { cur = JSON.parse(sessionStorage.getItem(`nt-suite-shared-${sid}`) || "{}"); } catch { /* none */ }
+    shared.forEach((k) => { cur[k] = values[k]; });
+    sessionStorage.setItem(`nt-suite-shared-${sid}`, JSON.stringify(cur));
+  }, [values]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [runs, setRuns] = useState<Job[]>([]);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [adv, setAdv] = useState(false);
+  const [autorun, setAutorun] = useState(0);
+  const [collapsed, setCollapsed] = useState(false);
+  const first = useRef(true);
+  const handedOver = useRef(false);
+
+  /** Put a run's settings back in the form, so the form always describes the results on screen. */
+  const fillFrom = useCallback((j: Job | undefined) => {
+    if (!j?.params) return;
+    setValues((v) => ({ ...v, ...Object.fromEntries(Object.entries(j.params).filter(([k]) =>
+      tool.fields.some((f) => f.name === k && f.type !== "password"))) }));
+  }, [tool.fields]);
+
+  // A run handed over from Ctrl+K or another page: fill in its settings, and start it when asked
+  useEffect(() => {
+    const take = () => {
+      let p: any = null;
+      try { p = JSON.parse(sessionStorage.getItem("nt-pending-run") || "null"); } catch { /* none */ }
+      if (!p || p.tool !== tool.id) return;
+      sessionStorage.removeItem("nt-pending-run");
+      handedOver.current = true;
+      setValues((v) => ({ ...v, ...Object.fromEntries(Object.entries(p.params || {}).filter(([k]) => tool.fields.some((f) => f.name === k))) }));
+      if (p.autorun && tool.ready) setAutorun((n) => n + 1); else setCollapsed(false);
+    };
+    take();
+    addEventListener("nt-pending-run", take);
+    return () => removeEventListener("nt-pending-run", take);
+  }, [tool]);
+
+  const loadRuns = useCallback(() => {
+    api<Job[]>("/api/jobs").then((all) => {
+      const mine = dedupeJobs(all.filter((j: Job) => j.tool === tool.id));
+      setRuns(mine);
+      setJobId((cur) => (cur && mine.some((j: Job) => j.id === cur)) ? cur : mine[0]?.id ?? null);
+      // Coming back to a tool: show its last result with the settings that made it, and fold the form away
+      if (first.current) {
+        first.current = false;
+        if (mine.length && !handedOver.current) { fillFrom(mine[0]); setCollapsed(true); }
+      }
+    }).catch(() => {});
+  }, [tool.id, fillFrom]);
+  useEffect(() => { loadRuns(); return onEvent((m) => {
+    if ((m.type === "job" && m.job.tool === tool.id) || m.type === "jobs_cleared") loadRuns();
+  }); }, [loadRuns, tool.id]);
+
+  const clearRuns = async () => { try { await del(`/api/jobs?tool=${encodeURIComponent(tool.id)}`); setJobId(null); setCollapsed(false); loadRuns(); } catch { /* ignore */ } };
+  const pick = (id: string) => { setJobId(id); fillFrom(runs.find((j) => j.id === id)); };
+
+  const run = async (e?: FormEvent, override?: Record<string, any>) => {
+    e?.preventDefault();
+    setBusy(true);
+    try {
+      const params = Object.fromEntries(Object.entries(override || values).map(([k, v]) => {
+        const f = tool.fields.find((x) => x.name === k);
+        return [k, f?.type === "int" && v !== "" ? Number(v) : v];
+      }));
+      localStorage.setItem(`nt-params-${tool.id}`, JSON.stringify(Object.fromEntries(Object.entries(params).filter(([k]) =>
+        tool.fields.find((f) => f.name === k)?.type !== "password"))));
+      if (override) fillFrom({ params: override } as Job);
+      const r = await post("/api/jobs", { tool: tool.id, params });
+      setJobId(r.id);
+      setCollapsed(true); // results get the room; Edit settings brings the form back
+      if (tool.id === "mac_vendor" || tool.id === "install_component") setTimeout(refreshStatus, 1500);
+    } catch (err: any) { toast(err.message, "bad"); } finally { setBusy(false); }
+  };
+
+  useEffect(() => { if (autorun) run(); }, [autorun]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const shown = tool.fields.filter((f) => !f.show_if || Object.entries(f.show_if).every(([k, vals]) => vals.includes(values[k])));
+  // basic fields in the order the tool lists them (most important first), the rest under Advanced options
+  const basic = shown.filter((f) => isBasic(tool, f, tool.fields.indexOf(f)))
+    .sort((a, b) => (tool.basic ? tool.basic.indexOf(a.name) - tool.basic.indexOf(b.name) : 0));
+  const advanced = shown.filter((f) => !basic.includes(f));
+  const changed = advanced.filter((f) => f.type !== "password" && values[f.name] !== (f.default ?? (f.type === "bool" ? false : ""))).length;
+  const fieldEl = (f: ToolField) => <FieldInput key={f.name} f={f} value={values[f.name]} set={(v) => setValues((s) => ({ ...s, [f.name]: v }))} />;
+  const job = runs.find((j) => j.id === jobId);
+  const summary = basic.filter((f) => f.type !== "password").map((f) => {
+    const v = values[f.name];
+    if (f.type === "bool") return v ? f.label : null;
+    if (f.type === "select") return f.options.find((o) => o.value === v)?.label;
+    return v === "" || v === undefined || v === null ? null : String(v);
+  }).filter(Boolean).join(" · ") || "Usual settings";
+  const note = tool.ready && tool.status && tool.status !== "Ready" ? tool.status : "";
+  const info = <InfoTip label={`About ${tool.name}`}>{tool.description}{note && <><br /><br />{note}</>}</InfoTip>;
+
+  const head = section && !section.hidden ? (
+    <PageHead title={section.name} sub={section.description} icon={section.icon}
+      tabs={section.layout === "tabs" ? <SectionNavTabs section={section} current={tool.id} /> : undefined}>
+      <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>
+    </PageHead>
+  ) : <PageHead title={tool.name} sub={tool.description} icon={tool.icon}><FavStar tool={tool} /></PageHead>;
+
+  const settingsCard = (
+    <section className="card">
+      <div className="card-head">
+        <h2 className="row" style={{ gap: 6 }}>{section && !section.hidden ? <>{tool.name}{info}</> : "Settings"}</h2>
+        <span className="row" style={{ gap: 4 }}>
+          {section && !section.hidden && <FavStar tool={tool} />}
+          {jobId && <button type="button" className="iconbtn sm" title="Fold the settings away" aria-label="Fold the settings away" onClick={() => setCollapsed(true)}>
+            <span className="chev up"><Icon name="chev" size={15} /></span></button>}
+        </span>
+      </div>
+      <form onSubmit={run} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {tool.fields.length === 0 && <div className="muted">This tool has no settings. Press Run.</div>}
+        {basic.length === 0 && tool.fields.length > 0 && <div className="muted">Ready to run with the usual settings.</div>}
+        {basic.map(fieldEl)}
+        {advanced.length > 0 && (
+          <div className="fold">
+            <button type="button" className="fold-btn" aria-expanded={adv} onClick={() => setAdv(!adv)}>
+              <span className={`chev ${adv ? "open" : ""}`}><Icon name="chev" size={14} /></span><b>Advanced options</b>
+              <span className="muted">{changed ? `${changed} changed` : `${advanced.length} more`}</span>
+            </button>
+            {adv && <div className="fold-body">{advanced.map(fieldEl)}</div>}
+          </div>
+        )}
+        {tool.admin_note && <div className="muted" style={{ fontSize: 12 }}>{tool.admin_note}</div>}
+        <Btn type="submit" kind="primary" icon="play" disabled={busy}>Run</Btn>
+      </form>
+    </section>
+  );
+
+  const picker = runs.length > 0 && (
+    <span className="row runpicker" style={{ gap: 4 }}>
+      <select className="input sm" value={jobId || ""} onChange={(e) => pick(e.target.value)} aria-label="Show an earlier run" title="Earlier runs of this tool">
+        {runs.slice(0, 20).map((j, i) => <option key={j.id} value={j.id}>{i === 0 ? "Latest · " : ""}{ago(j.started)} · {(j.summary || j.error || "Running…").slice(0, 60)}</option>)}
+      </select>
+      <button type="button" className="iconbtn sm" title="Clear this tool's run history" aria-label="Clear this tool's run history" onClick={clearRuns}><Icon name="trash" size={15} /></button>
+    </span>
+  );
+
+  const results = (
+    <section className="card" style={{ minHeight: 360, minWidth: 0 }}>
+      <div className="card-head wrap"><h2>Results</h2>
+        <span className="row wrap" style={{ gap: 8, marginLeft: "auto" }}>
+          {runs.length > 1 && picker}
+          {jobId && <ResultsToolbar jobId={jobId} tool={tool} onRunAgain={job && !busy && tool.ready ? () => run(undefined, job.params) : undefined} />}
+        </span>
+      </div>
+      {jobId ? <JobView jobId={jobId} /> : tool.ready
+        ? <Empty icon={tool.icon} title="No results yet">Choose the settings and press Run. Results and the exact commands appear here.</Empty>
+        : <Empty icon={tool.icon} title="No results yet">Results appear here once {tool.name} is set up.</Empty>}
+    </section>
+  );
+
+  const setup = <SetupPanel title={`${tool.name} needs setup`} text={tool.status} addon={tool.addon} />;
+
+  const body = !tool.ready ? (
+    <>{setup}{jobId && results}</>
+  ) : collapsed && jobId ? (
+    <>
+      <div className="runbar card">
+        <Icon name={tool.icon} size={16} />
+        <span className="grow ellipsis"><b>{tool.name}</b> <span className="muted">{summary}</span></span>
+        {section && !section.hidden && <FavStar tool={tool} />}
+        <Btn sm icon="edit" onClick={() => setCollapsed(false)}>Edit settings</Btn>
+      </div>
+      {results}
+    </>
+  ) : (
+    <div className="ws">
+      <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>{settingsCard}</div>
+      {results}
+    </div>
+  );
+
+  return (
+    <div className="page">
+      {head}
+      {section?.layout === "menu" ? <div className="withmenu"><SectionMenu section={section} current={tool.id} /><div className="withmenu-body">{body}</div></div> : body}
+    </div>
+  );
+}
+
+export function FieldInput({ f, value, set }: { f: ToolField; value: any; set: (v: any) => void }) {
+  const [show, setShow] = useState(false);
+  if (f.type === "bool") return (
+    <label className="check"><input type="checkbox" checked={!!value} onChange={(e) => set(e.target.checked)} />
+      <span>{f.label}{f.help && <><br /><small className="muted">{f.help}</small></>}</span></label>
+  );
+  return (
+    <label className="field">
+      <span>{f.label}</span>
+      {f.type === "select" ? (
+        <select className="input" value={value} onChange={(e) => set(e.target.value)}>
+          {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+      ) : f.type === "password" ? (
+        <span className="pw">
+          <input className="input" type={show ? "text" : "password"} value={value} autoComplete="off" onChange={(e) => set(e.target.value)} />
+          <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={15} /></button>
+        </span>
+      ) : (
+        <input className="input" type={f.type === "int" ? "number" : "text"} value={value} required={f.required}
+          placeholder={f.placeholder} onChange={(e) => set(e.target.value)} />
+      )}
+      {f.help && <small>{f.help}</small>}
+    </label>
+  );
+}

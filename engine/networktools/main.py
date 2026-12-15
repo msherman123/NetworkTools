@@ -1,0 +1,679 @@
+"""Local API for the NetworkTools UI. Listens on 127.0.0.1 only."""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import os
+import platform
+import re
+import secrets
+import subprocess
+import time
+import webbrowser
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import __version__, bt_names, capture, config, connections, monitor, oui, watch, processes, scope, sshterm, winactions
+from .db import Database
+from .jobs import JobManager
+from . import plugins as registry
+from .plugins.base import ToolError
+from .plugins.port_scan import find_nmap
+
+DEV = os.environ.get("NETWORKTOOLS_DEV") == "1"  # the Vite dev server proxies the API; no token check
+
+
+class State:
+    db: Database
+    jobs: JobManager
+    ssh: sshterm.SessionManager
+    monitor: monitor.Monitor
+    watch: watch.NetworkWatch
+    token: str
+
+
+state = State()
+
+
+class JobIn(BaseModel):
+    tool: str
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class DevicePatch(BaseModel):
+    owned: bool | None = None
+    name: str | None = Field(default=None, max_length=200)
+    notes: str | None = Field(default=None, max_length=5000)
+
+
+class LaunchIn(BaseModel):
+    kind: Literal["ssh", "web"]
+    port: int = Field(ge=1, le=65535)
+    user: str = ""
+    scheme: Literal["http", "https"] = "https"
+
+
+class ConnectIn(BaseModel):
+    kind: Literal["ssh_window", "web", "rdp", "smb"]
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(default=0, ge=0, le=65535)
+    user: str = Field(default="", max_length=104)
+    password: str = Field(default="", max_length=512)
+    scheme: Literal["http", "https"] = "https"
+    key_id: str = ""
+    ciphers: list[str] = Field(default_factory=list)
+    kex: list[str] = Field(default_factory=list)
+    fullscreen: bool = False
+    admin: bool = False
+    remember: bool = False
+
+
+class SshIn(BaseModel):
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(default=22, ge=1, le=65535)
+    username: str = Field(default="", max_length=104)
+    auth: Literal["password", "key", "agent"] = "password"
+    password: str = Field(default="", max_length=512)
+    key_id: str = ""
+    passphrase: str = Field(default="", max_length=512)
+    encryption: Literal["modern", "strict", "legacy", "custom"] = "modern"
+    ciphers: list[str] = Field(default_factory=list)
+    macs: list[str] = Field(default_factory=list)
+    kex: list[str] = Field(default_factory=list)
+    trust: Literal["ask", "accept"] = "ask"
+    fingerprint: str = ""
+    cols: int = 120
+    rows: int = 32
+
+
+class KeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    type: str = "ed25519"
+    passphrase: str = Field(default="", max_length=512)
+    comment: str = Field(default="", max_length=200)
+
+
+class SharesIn(BaseModel):
+    host: str = Field(min_length=1, max_length=253)
+    user: str = Field(default="", max_length=104)
+    password: str = Field(default="", max_length=512)
+
+
+class MountIn(SharesIn):
+    share: str = Field(min_length=1, max_length=80)
+    letter: str = Field(default="", max_length=2)
+    open: bool = True
+
+
+class ProcessActionIn(BaseModel):
+    tree: bool = False
+    started: float | None = None  # the process start time the person saw, so a reused PID is never hit
+
+
+class TargetIn(BaseModel):
+    name: str = Field(default="", max_length=100)
+    host: str = Field(min_length=1, max_length=253)
+    kind: Literal["ping", "tcp"] = "ping"
+    port: int | None = Field(default=None, ge=1, le=65535)
+    interval_s: int = Field(default=30, ge=5, le=3600)
+    fail_after: int = Field(default=3, ge=1, le=20)
+
+
+class TargetPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=100)
+    host: str | None = Field(default=None, min_length=1, max_length=253)
+    kind: Literal["ping", "tcp"] | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    interval_s: int | None = Field(default=None, ge=5, le=3600)
+    fail_after: int | None = Field(default=None, ge=1, le=20)
+    enabled: bool | None = None
+
+
+class WatchIn(BaseModel):
+    enabled: bool | None = None
+    interface: str | None = Field(default=None, max_length=200)
+    known_dhcp: list[str] | None = None
+    alert_new_devices: bool | None = None
+    alert_dhcp: bool | None = None
+
+
+class NetworkIn(BaseModel):
+    kind: Literal["subnet", "ssid"]
+    value: str = Field(min_length=1, max_length=64)
+    label: str = Field(default="", max_length=100)
+
+
+def create_app(db_path: Path | str | None = None, token: str | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        state.db = Database(db_path or config.data_dir() / "networktools.db")
+        state.jobs = JobManager(state.db)
+        state.ssh = sshterm.SessionManager()
+        state.db.merge_duplicates()
+        if oui.available():
+            state.db.backfill_vendors(oui.lookup)
+        state.token = token or secrets.token_urlsafe(24)
+        state.monitor = monitor.Monitor(state.db, state.jobs.broadcast)
+        state.monitor.start()
+        state.watch = watch.NetworkWatch(state.db, state.jobs.broadcast)
+        if state.watch.settings()["enabled"]:
+            state.watch.start()
+        yield
+        await state.monitor.stop()
+        await state.watch.stop()
+        for task in list(state.jobs.tasks.values()):
+            task.cancel()
+        state.ssh.close_all()
+        state.db.close()
+
+    app = FastAPI(title="NetworkTools engine", version=__version__, lifespan=lifespan)
+
+    def allowed_hosts() -> set[str]:
+        return {f"127.0.0.1:{config.PORT}", f"localhost:{config.PORT}", "127.0.0.1", "localhost", "testserver"}
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        # Refuse requests whose Host is not this machine (protects against DNS rebinding)
+        if request.headers.get("host", "") not in allowed_hosts() and not DEV:
+            return JSONResponse({"detail": "Forbidden host"}, status_code=403)
+        if request.url.path.startswith("/api/") and not DEV:
+            if not secrets.compare_digest(request.headers.get("x-nt-token", ""), state.token):
+                return JSONResponse({"detail": "Missing or wrong session token"}, status_code=401)
+        return await call_next(request)
+
+    @app.exception_handler(ToolError)
+    async def tool_error(_: Request, exc: ToolError):
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    # ---- status ----------------------------------------------------------
+    @app.get("/api/status")
+    def status() -> dict[str, Any]:
+        npcap = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "Npcap"
+        return {
+            "version": __version__,
+            "platform": f"{platform.system()} {platform.release()}",
+            "admin": config.is_admin(),
+            "nmap": find_nmap(),
+            "npcap": npcap.exists() if config.IS_WINDOWS else None,
+            "oui": oui.available(),
+            "bt_names": bt_names.available(),
+            "winget": bool(__import__("shutil").which("winget")),
+            "interfaces": connections.interfaces(),
+            "data_dir": str(config.data_dir()),
+        }
+
+    @app.get("/api/overview")
+    def overview() -> dict[str, Any]:
+        devices = state.db.list_devices()
+        by_medium: dict[str, int] = {}
+        for d in devices:
+            for m in d["mediums"]:
+                by_medium[m] = by_medium.get(m, 0) + 1
+        snap = connections.snapshot()
+        return {
+            "devices": len(devices),
+            "owned": sum(1 for d in devices if d["owned"]),
+            "new": sum(1 for d in devices if d.get("is_new")),
+            "by_medium": by_medium,
+            "connections": snap["stats"],
+            "jobs": [j for j in state.db.list_jobs(8)],
+            "running": len(state.jobs.tasks),
+            "networks": state.db.list_networks(),
+            "alerts": state.db.unseen_alerts(),
+        }
+
+    # ---- tools and jobs ---------------------------------------------------
+    @app.get("/api/tools")
+    def tools() -> list[dict[str, Any]]:
+        return [t.describe() for t in registry.all_tools()]
+
+    @app.get("/api/sections")
+    def sections() -> list[dict[str, Any]]:
+        """Where tools appear in the UI: one sidebar line per section, one tab per tool."""
+        from .plugins import sections as sec
+        return sec.describe(registry.all_tools())
+
+
+    @app.post("/api/jobs")
+    async def start_job(body: JobIn) -> dict[str, Any]:
+        return state.jobs.start(body.tool, body.params)
+
+    @app.get("/api/jobs")
+    def list_jobs() -> list[dict[str, Any]]:
+        jobs = state.db.list_jobs(200)
+        for j in jobs:
+            j["running"] = j["id"] in state.jobs.tasks
+        return jobs
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: str) -> dict[str, Any]:
+        job = state.db.get_job(job_id)
+        if job is None:
+            raise HTTPException(404, "No such job")
+        return job
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    async def cancel_job(job_id: str) -> dict[str, bool]:
+        return {"cancelled": state.jobs.cancel(job_id)}
+
+    @app.delete("/api/jobs")
+    async def clear_jobs(tool: str | None = None) -> dict[str, int]:
+        removed = state.db.clear_jobs(tool)
+        await state.jobs.broadcast({"type": "jobs_cleared", "tool": tool})
+        return {"removed": removed}
+
+    @app.get("/api/snapshots/{ip}")
+    def snapshots(ip: str) -> list[dict[str, Any]]:
+        return state.db.list_snapshots(ip)
+
+    @app.delete("/api/jobs/{job_id}")
+    async def delete_job(job_id: str) -> dict[str, bool]:
+        if job_id in state.jobs.tasks:
+            raise HTTPException(409, "That job is still running")
+        state.db.delete_job(job_id)
+        await state.jobs.broadcast({"type": "jobs_cleared", "tool": None})
+        return {"deleted": True}
+
+    # ---- devices ------------------------------------------------------------
+    @app.get("/api/devices")
+    def devices() -> list[dict[str, Any]]:
+        return state.db.list_devices()
+
+
+    @app.patch("/api/devices/{device_id}")
+    async def patch_device(device_id: int, body: DevicePatch) -> dict[str, Any]:
+        dev = state.db.update_device(device_id, body.owned, body.name, body.notes)
+        if dev is None:
+            raise HTTPException(404, "No such device")
+        await state.jobs.broadcast({"type": "devices_changed"})
+        return dev
+
+    @app.delete("/api/devices/{device_id}")
+    async def delete_device(device_id: int) -> dict[str, bool]:
+        state.db.delete_device(device_id)
+        await state.jobs.broadcast({"type": "devices_changed"})
+        return {"deleted": True}
+
+
+    @app.post("/api/devices/{device_id}/launch")
+    async def launch(device_id: int, body: LaunchIn) -> dict[str, str]:
+        dev = state.db.get_device(device_id)
+        if dev is None or not dev.get("ip"):
+            raise HTTPException(404, "No such device, or it has no IP address")
+        kind = "ssh_window" if body.kind == "ssh" else "web"
+        return await connect(ConnectIn(kind=kind, host=dev["ip"], port=body.port, user=body.user, scheme=body.scheme))
+
+    # ---- connect: any device ------------------------------------------------------
+    async def _blocking(fn, *args):
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
+        except (winactions.ActionError, ValueError) as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/connect")
+    async def connect(body: ConnectIn) -> dict[str, str]:
+        if body.kind == "web":
+            url = await _blocking(winactions.open_web, body.host, body.port or (443 if body.scheme == "https" else 80), body.scheme)
+            return {"opened": url}
+        if body.kind == "ssh_window":
+            key = str(sshterm.key_path(body.key_id)) if body.key_id else None
+            cmd = await _blocking(winactions.open_ssh_window, body.host, body.port or 22, body.user, key,
+                                  body.ciphers or None, body.kex or None)
+            return {"opened": cmd}
+        if body.kind == "rdp":
+            cmd = await _blocking(winactions.open_rdp, body.host, body.port or 3389, body.user, body.password,
+                                  body.fullscreen, body.admin, body.remember)
+            return {"opened": cmd}
+        if not winactions.HOST_RE.match(body.host):
+            raise HTTPException(400, "That is not a valid host name or IP address")
+        unc = "\\\\" + body.host
+        await _blocking(winactions.open_explorer, unc)
+        return {"opened": unc}
+
+    @app.get("/api/ssh/algorithms")
+    def ssh_algorithms() -> dict[str, Any]:
+        return sshterm.algorithms() | {"key_types": sshterm.KEY_TYPES}
+
+    @app.get("/api/ssh/sessions")
+    def ssh_sessions() -> list[dict[str, Any]]:
+        return [s.info() for s in state.ssh.sessions.values()]
+
+    @app.post("/api/ssh/sessions")
+    async def ssh_open(body: SshIn) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+        try:
+            sess = await loop.run_in_executor(None, state.ssh.open, body.model_dump(), loop)
+        except sshterm.HostKeyUnknown as e:
+            return {"host_key": e.info}
+        except (ValueError, OSError) as e:
+            raise HTTPException(400, str(e)) from None
+        return sess.info()
+
+    @app.delete("/api/ssh/sessions/{sid}")
+    async def ssh_close(sid: str) -> dict[str, bool]:
+        await asyncio.get_running_loop().run_in_executor(None, state.ssh.close, sid)
+        return {"closed": True}
+
+    @app.post("/api/ssh/sessions/{sid}/install_key")
+    async def ssh_install_key(sid: str, body: dict[str, str]) -> dict[str, str]:
+        msg = await _blocking(state.ssh.install_key, sid, body.get("key_id", ""))
+        return {"message": msg}
+
+    @app.websocket("/api/ssh/sessions/{sid}/ws")
+    async def ssh_ws(socket: WebSocket, sid: str):
+        if not DEV and not secrets.compare_digest(socket.query_params.get("token", ""), state.token):
+            await socket.close(code=4401)
+            return
+        sess = state.ssh.sessions.get(sid)
+        if sess is None:
+            await socket.close(code=4404)
+            return
+        await socket.accept()
+        q: asyncio.Queue = asyncio.Queue()
+        sess.listeners.add(q)
+        import base64 as _b64
+
+        if sess.backlog:
+            await socket.send_json({"type": "data", "data": _b64.b64encode(bytes(sess.backlog)).decode()})
+        if sess.closed:
+            await socket.send_json({"type": "closed"})
+
+        async def outgoing():
+            while True:
+                await socket.send_json(await q.get())
+
+        sender = asyncio.create_task(outgoing())
+        try:
+            while True:
+                msg = await socket.receive_json()
+                if msg.get("type") == "data":
+                    await asyncio.get_running_loop().run_in_executor(None, state.ssh.write, sid, str(msg.get("data", "")))
+                elif msg.get("type") == "resize":
+                    state.ssh.resize(sid, int(msg.get("cols", 80)), int(msg.get("rows", 24)))
+        except (WebSocketDisconnect, RuntimeError, ValueError):
+            pass
+        finally:
+            sender.cancel()
+            sess.listeners.discard(q)
+
+    @app.get("/api/keys")
+    def keys() -> list[dict[str, Any]]:
+        return sshterm.list_keys()
+
+    @app.post("/api/keys")
+    async def new_key(body: KeyIn) -> dict[str, Any]:
+        return await _blocking(sshterm.generate_key, body.name, body.type, body.passphrase, body.comment)
+
+    # ---- SMB shares ---------------------------------------------------------------------
+    @app.post("/api/smb/shares")
+    async def smb_shares(body: SharesIn) -> list[dict[str, str]]:
+        return await _blocking(winactions.list_shares, body.host, body.user, body.password)
+
+    @app.get("/api/smb/mounts")
+    async def smb_mounts() -> list[dict[str, str]]:
+        return await _blocking(winactions.mounts)
+
+    @app.post("/api/smb/mounts")
+    async def smb_mount(body: MountIn) -> dict[str, str]:
+        return await _blocking(winactions.mount, body.host, body.share, body.user, body.password, body.letter or None, body.open)
+
+    @app.delete("/api/smb/mounts/{letter}")
+    async def smb_unmount(letter: str) -> dict[str, bool]:
+        await _blocking(winactions.unmount, letter)
+        return {"unmounted": True}
+
+    @app.post("/api/open")
+    async def open_path(body: dict[str, str]) -> dict[str, bool]:
+        path = body.get("path", "")
+        if not re.fullmatch(r"[A-Z]:\\?|\\\\[A-Za-z0-9.\-:]+(\\[^\\/:*?\"<>|]+)?", path):
+            raise HTTPException(400, "Only drive letters and network share paths can be opened")
+        await _blocking(winactions.open_explorer, path)
+        return {"opened": True}
+
+    # ---- setup --------------------------------------------------------------------
+    @app.post("/api/setup/shortcut")
+    async def make_shortcut() -> dict[str, str]:
+        return {"path": await _blocking(winactions.create_shortcut)}
+
+    # ---- saved networks (labels only) -------------------------------------------------------
+
+    @app.get("/api/networks")
+    def networks() -> dict[str, Any]:
+        return scope.describe(state.db)
+
+    @app.post("/api/networks")
+    def add_network(body: NetworkIn) -> dict[str, Any]:
+        value = body.value.strip()
+        if body.kind == "subnet":
+            try:
+                value = str(ipaddress.ip_network(value, strict=False))
+            except ValueError:
+                raise HTTPException(400, f"'{value}' is not a valid subnet, for example 192.168.1.0/24") from None
+        return state.db.add_network(body.kind, value, body.label.strip())
+
+    @app.delete("/api/networks/{network_id}")
+    def delete_network(network_id: int) -> dict[str, bool]:
+        state.db.delete_network(network_id)
+        return {"deleted": True}
+
+    # ---- live connections -------------------------------------------------------
+    @app.get("/api/connections")
+    async def live_connections() -> dict[str, Any]:
+        return await asyncio.get_running_loop().run_in_executor(None, connections.snapshot)
+
+    # ---- processes (from Connections) ---------------------------------------------
+    async def _proc(fn, *args):
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
+        except processes.ProcessError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/processes/{pid}")
+    async def process_details(pid: int) -> dict[str, Any]:
+        return await _proc(processes.details, pid)
+
+    @app.post("/api/processes/{pid}/terminate")
+    async def process_terminate(pid: int, body: ProcessActionIn) -> dict[str, Any]:
+        return await _proc(processes.terminate, pid, body.tree, body.started)
+
+    @app.post("/api/processes/{pid}/restart")
+    async def process_restart(pid: int, body: ProcessActionIn) -> dict[str, Any]:
+        return await _proc(processes.restart, pid, body.tree, body.started)
+
+    # ---- packet captures --------------------------------------------------------
+    @app.post("/api/jobs/{job_id}/stop")
+    async def stop_job(job_id: str) -> dict[str, bool]:
+        """Ask a long-running tool (capture, monitor) to finish normally and keep its results."""
+        return {"stopping": state.jobs.stop(job_id)}
+
+    @app.get("/api/captures/{job_id}/file")
+    def capture_file(job_id: str):
+        path = capture.capture_path(job_id)
+        if not path.exists():
+            raise HTTPException(404, "That capture file no longer exists")
+        return FileResponse(path, media_type="application/vnd.tcpdump.pcap", filename=path.name)
+
+    @app.post("/api/captures/{job_id}/open")
+    async def capture_open(job_id: str, body: dict[str, str]) -> dict[str, str]:
+        path = capture.capture_path(job_id)
+        if not path.exists():
+            raise HTTPException(404, "That capture file no longer exists")
+        how = body.get("with", "folder")
+        await _blocking(winactions.open_capture, str(path), how)
+        return {"opened": str(path)}
+
+    @app.post("/api/reveal")
+    async def reveal(body: dict[str, str]) -> dict[str, str]:
+        path = (body.get("path") or "").strip()
+        if not path:
+            raise HTTPException(400, "No file given")
+        await _blocking(winactions.reveal, path)
+        return {"shown": path}
+
+    # ---- continuous monitor and alerts --------------------------------------------
+    def _target_host(host: str) -> str:
+        from .plugins._util import check_host
+
+        try:
+            return check_host(host)
+        except ToolError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/monitor")
+    def monitor_list() -> list[dict[str, Any]]:
+        return state.monitor.summary()
+
+    @app.post("/api/monitor")
+    def monitor_add(body: TargetIn) -> dict[str, Any]:
+        if body.kind == "tcp" and not body.port:
+            raise HTTPException(400, "A port check needs a port number")
+        t = body.model_dump()
+        t["host"] = _target_host(body.host)
+        return state.db.add_target(t)
+
+    @app.patch("/api/monitor/{target_id}")
+    def monitor_patch(target_id: int, body: TargetPatch) -> dict[str, Any]:
+        fields = body.model_dump(exclude_unset=True)
+        if "host" in fields and fields["host"]:
+            fields["host"] = _target_host(fields["host"])
+        t = state.db.update_target(target_id, fields)
+        if t is None:
+            raise HTTPException(404, "No such monitored device")
+        if t["kind"] == "tcp" and not t["port"]:
+            raise HTTPException(400, "A port check needs a port number")
+        state.monitor.state(target_id).next_due = 0
+        return t
+
+    @app.delete("/api/monitor/{target_id}")
+    def monitor_delete(target_id: int) -> dict[str, bool]:
+        state.db.delete_target(target_id)
+        return {"deleted": True}
+
+    @app.post("/api/monitor/{target_id}/check")
+    def monitor_check_now(target_id: int) -> dict[str, bool]:
+        state.monitor.state(target_id).next_due = 0
+        return {"queued": True}
+
+    @app.get("/api/monitor/{target_id}/history")
+    def monitor_history(target_id: int, seconds: int = 3600) -> dict[str, Any]:
+        if state.db.get_target(target_id) is None:
+            raise HTTPException(404, "No such monitored device")
+        return state.monitor.history(target_id, max(300, min(seconds, monitor.KEEP_DAYS * 86400)))
+
+    @app.get("/api/watch")
+    async def watch_get() -> dict[str, Any]:
+        from .plugins.packet_capture import dumpcap_interfaces
+
+        ifaces = await asyncio.get_running_loop().run_in_executor(None, dumpcap_interfaces)
+        return state.watch.describe() | {"interfaces": ifaces}
+
+    @app.put("/api/watch")
+    async def watch_put(body: WatchIn) -> dict[str, Any]:
+        changes = body.model_dump(exclude_none=True)
+        if "known_dhcp" in changes:
+            try:
+                changes["known_dhcp"] = sorted({str(ipaddress.ip_address(x.strip())) for x in changes["known_dhcp"] if x.strip()})
+            except ValueError:
+                raise HTTPException(400, "Known DHCP servers must be IP addresses") from None
+        if changes.get("interface", "").startswith("-"):
+            raise HTTPException(400, "That interface name is not valid")
+        await state.watch.configure(changes)
+        return state.watch.describe()
+
+    @app.get("/api/alerts")
+    def alerts(source: str | None = None) -> dict[str, Any]:
+        return {"alerts": state.db.list_alerts(300, source), "unseen": state.db.unseen_alerts()}
+
+    @app.post("/api/alerts/seen")
+    async def alerts_seen() -> dict[str, bool]:
+        state.db.mark_alerts_seen()
+        await state.jobs.broadcast({"type": "alerts_changed"})
+        return {"ok": True}
+
+    @app.delete("/api/alerts")
+    async def alerts_clear(source: str | None = None) -> dict[str, int]:
+        n = state.db.clear_alerts(source)
+        await state.jobs.broadcast({"type": "alerts_changed"})
+        return {"removed": n}
+
+    # ---- events -------------------------------------------------------------
+    @app.websocket("/api/ws")
+    async def ws(socket: WebSocket):
+        if not DEV and not secrets.compare_digest(socket.query_params.get("token", ""), state.token):
+            await socket.close(code=4401)
+            return
+        await socket.accept()
+        q = state.jobs.subscribe()
+        try:
+            while True:
+                msg = await q.get()
+                await socket.send_json(msg)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            state.jobs.unsubscribe(q)
+
+    # ---- the UI -----------------------------------------------------------------
+    dist = config.ui_dist_dir()
+    if (dist / "assets").exists():
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def ui(path: str):
+        index = dist / "index.html"
+        if path and (dist / path).is_file() and (dist / path).resolve().is_relative_to(dist.resolve()):
+            return FileResponse(dist / path)
+        if not index.exists():
+            return HTMLResponse("<h1>NetworkTools engine is running</h1><p>The UI has not been built yet. "
+                                "Run <code>npm run build</code> in the ui folder.</p>")
+        html = index.read_text(encoding="utf-8").replace(
+            "<head>", f'<head><meta name="nt-token" content="{state.token}">', 1)
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+    return app
+
+
+app = create_app()
+
+
+def _free_port(preferred: int) -> int:
+    """The preferred port if it is free, otherwise the next free one (another app may already use it)."""
+    import socket
+
+    for port in [preferred, *range(preferred + 1, preferred + 50)]:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            if not config.IS_WINDOWS:  # match uvicorn, so a port in TIME_WAIT still counts as free
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind((config.HOST, port))
+                return port
+            except OSError:
+                continue
+    raise SystemExit(f"No free port found between {preferred} and {preferred + 49}. Set NETWORKTOOLS_PORT to a free port.")
+
+
+def run() -> None:
+    import uvicorn
+
+    port = _free_port(config.PORT)
+    if port != config.PORT:
+        print(f"Port {config.PORT} is in use by another program, so NetworkTools is using port {port}.")
+    config.PORT = port
+    url = f"http://127.0.0.1:{port}/"
+    if os.environ.get("NETWORKTOOLS_NO_BROWSER") != "1":
+        import threading
+
+        threading.Timer(1.5, lambda: webbrowser.open(url)).start()
+    print(f"NetworkTools {__version__} running at {url}  (press Ctrl+C to stop)")
+    uvicorn.run(app, host=config.HOST, port=port, log_level="warning")
+
+
+if __name__ == "__main__":
+    run()
