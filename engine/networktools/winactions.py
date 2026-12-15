@@ -347,3 +347,17 @@ def create_shortcut() -> str:
         raise ActionError(f"Could not create the shortcut: {out.strip()[:300]}")
     return str(Path(out.strip().splitlines()[-1] if out.strip() else desktop) / "NetworkTools.lnk")
 
+
+
+def relaunch_elevated() -> bool:
+    """Start this engine again with administrator rights through the Windows consent prompt.
+
+    The new copy waits two seconds so this one can close and free its port, then opens the app in the browser.
+    Returns False when the prompt is declined or Windows refuses."""
+    import ctypes
+    import sys
+
+    code = "import time; time.sleep(2); from networktools.main import run; run()"
+    params = f'-c "{code}"'
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, os.getcwd(), 1)  # type: ignore[attr-defined]
+    return int(rc) > 32

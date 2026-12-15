@@ -613,3 +613,10 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .ended-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .ended-item:first-child { border-top: 0; }
 @media (max-width: 1280px) { .proc-layout.has-detail { grid-template-columns: minmax(0, 1fr); } .proc-detail { position: static; max-height: none; } }
+
+/* a view that failed to draw (ErrorBoundary) */
+.viewfail { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.viewfail .grow { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.userchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border2);
+  background: transparent; color: var(--text2); font-size: 12.5px; cursor: pointer; }
+.userchip:hover { color: var(--text); border-color: var(--accent); }

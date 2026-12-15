@@ -7,7 +7,7 @@ import { RouteView } from "./route";
 import { DnsLeakView, DnsView } from "./dns";
 import { WifiView } from "./wifi";
 import { NeighborsView, SnmpView } from "./infra";
-import { Btn, Chip } from "./ui";
+import { Btn, Chip, ErrorBoundary } from "./ui";
 import { DataGrid, download, toCsv } from "./grid";
 import { Icon } from "./icons";
 
@@ -69,8 +69,10 @@ export function JobView({ jobId }: { jobId: string }) {
   const tables = [...byTitle.values()];
   const tool = tools.find((t) => t.id === job.tool);
   // newest value of each custom-view data key; a finished view hides its live one
+  // only the tool's own view keys count, so another tool's data that happens to share a key is never drawn with it
+  const ownView = (key: string) => !!tool?.view && (key === tool.view || key.startsWith(`${tool.view}_`));
   const views = new Map<string, any>();
-  events.forEach((e) => { if (e.kind === "data" && VIEWS[e.data.key]) views.set(e.data.key, e.data.value); });
+  events.forEach((e) => { if (e.kind === "data" && VIEWS[e.data.key] && ownView(e.data.key)) views.set(e.data.key, e.data.value); });
   if (views.has("capture")) views.delete("capture_live");
   // Raw output folds away when the results are shown as tables or a view; it stays open for tools whose
   // output is the result, and opens by itself when a run fails without results.
@@ -95,7 +97,7 @@ export function JobView({ jobId }: { jobId: string }) {
           <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>{progress.total ? `${progress.done} of ${progress.total} · ` : ""}{progress.text}</div>
         </div>
       )}
-      {[...views.entries()].map(([key, value]) => { const V = VIEWS[key]; return <V key={key} value={value} jobId={jobId} running={running} />; })}
+      {[...views.entries()].map(([key, value]) => { const V = VIEWS[key]; return <ErrorBoundary key={key} label="These results"><V value={value} jobId={jobId} running={running} /></ErrorBoundary>; })}
       {tables.map((t) => isKeyValue(t.data) ? (
         <KeyValue key={String(t.data.title)} title={String(t.data.title)} rows={t.data.rows} cols={t.data.columns} />
       ) : (

@@ -1,5 +1,6 @@
+import { ClearHistoryButton } from "../manage";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ago, api, clock, dedupeJobs, del, Job, onEvent } from "../api";
+import { ago, api, clock, dedupeJobs, Job, onEvent } from "../api";
 import { useApp } from "../App";
 import { JobView, ResultsToolbar, statusChip } from "../jobview";
 import { Skeleton } from "../shell";
@@ -26,7 +27,6 @@ export default function Jobs({ arg }: { arg?: string }) {
   useEffect(() => { setTrail(selJob && arg ? name(selJob.tool) : null); }, [selJob?.id, arg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (raw === null) return <Skeleton rows={6} />;
-  const clearAll = async () => { try { await del("/api/jobs"); load(); } catch { /* ignore */ } };
   const usedTools = [...new Set(jobs.map((j) => j.tool))];
   const toggleCompare = (j: Job) => setCompare((c) => c.includes(j.id) ? c.filter((x) => x !== j.id)
     : [...c.filter((x) => jobs.find((y) => y.id === x)?.tool === j.tool), j.id].slice(-2));
@@ -35,7 +35,7 @@ export default function Jobs({ arg }: { arg?: string }) {
   return (
     <div className="page">
       <PageHead title="Run history" sub="Every tool run, with its exact command, output and results.">
-        {jobs.length > 0 && <Btn icon="trash" onClick={clearAll}>Clear all</Btn>}
+        {jobs.length > 0 && <ClearHistoryButton label="Clear all" sm={false} onDone={load} />}
       </PageHead>
       {jobs.length === 0 ? (
         <div className="card"><Empty icon="jobs" title="No runs yet">Runs from any tool, Investigate or Ctrl+K show up here.

@@ -1,5 +1,6 @@
+import { ClearHistoryButton } from "../manage";
 import { useCallback, useEffect, useState } from "react";
-import { api, clock, dedupeJobs, del, Device, onEvent, post } from "../api";
+import { api, clock, dedupeJobs, Device, onEvent, post } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { statusChip } from "../jobview";
@@ -43,7 +44,7 @@ export default function Overview() {
   const maxMedium = Math.max(1, ...mediums.map((m) => m[1]));
   const attention = [
     ...(o.new > 0 ? [{ icon: "alert", tone: "warn" as const, t: `${o.new} new device${o.new > 1 ? "s" : ""} in the last hour`, s: "Joined after the first discovery", b: "Review", act: () => go("devices") }] : []),
-    ...(status && !status.admin ? [{ icon: "lock", tone: "accent" as const, t: "Running without admin rights", s: "Some process details and Nmap SYN scans are limited", b: "Details", act: () => go("tools/install_component") }] : []),
+    ...(status && !status.admin ? [{ icon: "lock", tone: "accent" as const, t: "Running without admin rights", s: "Some process details and Nmap SYN scans are limited", b: "Restart as administrator", act: () => go("settings/addons") }] : []),
   ];
   // counts and the map follow the active network (top bar); all networks when none is known yet
   const here = target ? devices.filter((d) => inCidr(d.ip, target)) : devices;
@@ -144,7 +145,7 @@ export default function Overview() {
 
       <div className="grid g3">
         <section className="card" style={{ gridColumn: doneCount < steps.length ? "span 2" : "1 / -1" }}>
-          <div className="card-head"><h2>Recent activity</h2><span className="row" style={{ gap: 10 }}>{o.jobs.length > 0 && <Btn sm icon="trash" onClick={async () => { try { await del("/api/jobs"); load(); } catch { /* ignore */ } }}>Clear</Btn>}<a href="#/jobs">All runs</a></span></div>
+          <div className="card-head"><h2>Recent activity</h2><span className="row" style={{ gap: 10 }}>{o.jobs.length > 0 && <ClearHistoryButton onDone={load} />}<a href="#/jobs">All runs</a></span></div>
           {o.jobs.length === 0 && <div className="muted">No jobs run yet.</div>}
           {dedupeJobs(o.jobs).slice(0, 5).map((j: any) => (
             <a key={j.id} href={`#/jobs/${j.id}`} className="row" style={{ padding: "8px 0", color: "var(--text)", gap: 12 }}>

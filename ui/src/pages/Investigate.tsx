@@ -1,3 +1,4 @@
+import { ClearHistoryButton } from "../manage";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { ago, api, clock, dedupeJobs, del, Device, Job, JobEvent, onEvent, patch, post } from "../api";
 import { useApp } from "../App";
@@ -148,7 +149,7 @@ export default function Investigate({ arg }: { arg?: string }) {
           </>}
           {history.length > 0 && <>
             <div className="card-head" style={{ marginBottom: 4 }}><div className="label" style={{ margin: 0 }}>Recent</div>
-              <Btn sm icon="trash" onClick={async () => { try { await del("/api/jobs?tool=investigate"); setHistory([]); } catch { /* ignore */ } }}>Clear</Btn></div>
+              <ClearHistoryButton tool="investigate" what="all saved investigations" onDone={() => setHistory([])} /></div>
             {dedupeJobs(history).slice(0, 8).map((j) => (
               <button key={j.id} type="button" className="list-row" onClick={() => { setTarget(j.params.target); setJobId(j.id); }}
                 style={{ width: "100%", background: "none", border: 0, color: "var(--text)", cursor: "pointer", textAlign: "left", padding: "8px 0" }}>
@@ -230,6 +231,7 @@ function RangeResults({ label, count, alive, hosts, running, go, onOpen }: any) 
 function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any) {
   const id = data.identity;
   const fp = data.fingerprint || {};
+  const snmpInfo = data.snmp_info || data.snmp;  // older saved runs used "snmp"
   const [cmp, setCmp] = useState<any>(null);
   const compare = async () => {
     try {
@@ -397,11 +399,11 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
           </section>
         ))}
 
-        {data.snmp && Object.keys(data.snmp).length > 0 && (
+        {snmpInfo && Object.keys(snmpInfo).length > 0 && (
           <section className="card">
             <div className="card-head"><h2>SNMP</h2><Chip tone="warn">Answers</Chip></div>
             <dl className="kv">
-              {Object.entries(data.snmp).map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt style={{ textTransform: "capitalize" }}>{k}</dt><dd>{String(v)}</dd></div>)}
+              {Object.entries(snmpInfo).map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt style={{ textTransform: "capitalize" }}>{k}</dt><dd>{String(v)}</dd></div>)}
             </dl>
           </section>
         )}

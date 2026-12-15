@@ -265,3 +265,24 @@ export function ConfirmDialog({ title, children, confirm, danger = true, onConfi
     </div>
   );
 }
+
+/** Deletes saved runs (all, or one tool's) after a confirm, since it cannot be undone. */
+export function ClearHistoryButton({ tool, label = "Clear", what, onDone, sm = true, iconOnly }: {
+  tool?: string; label?: string; what?: string; onDone: () => void; sm?: boolean; iconOnly?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const scope = what || (tool ? "this tool's saved runs" : "every saved run");
+  return (
+    <>
+      {iconOnly
+        ? <button type="button" className="iconbtn sm" title={`Delete ${scope}`} aria-label={`Delete ${scope}`} onClick={() => setOpen(true)}><Icon name="trash" size={15} /></button>
+        : <Btn sm={sm} icon="trash" onClick={() => setOpen(true)} title={`Delete ${scope}`}>{label}</Btn>}
+      {open && (
+        <ConfirmDialog title={`Delete ${scope}?`} confirm="Delete" onClose={() => setOpen(false)}
+          onConfirm={async () => { await del(tool ? `/api/jobs?tool=${encodeURIComponent(tool)}` : "/api/jobs"); onDone(); }}>
+          <span className="muted">Their results, commands and output are removed from Run history for good. Runs still in progress are kept.</span>
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}

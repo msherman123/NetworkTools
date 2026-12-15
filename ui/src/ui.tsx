@@ -1,4 +1,4 @@
-import { ReactNode, RefObject, useEffect, useRef, useState } from "react";
+import { Component, ErrorInfo, ReactNode, RefObject, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 
 export type Tone = "neutral" | "accent" | "ok" | "warn" | "bad";
@@ -213,4 +213,32 @@ export function useDialog(onClose: () => void, canClose = true): RefObject<HTMLD
     return () => { removeEventListener("keydown", key, true); before?.focus?.(); };
   }, []);
   return ref;
+}
+
+/** Stops one broken view from blanking the whole app: shows what failed and a button to try again. */
+export class ErrorBoundary extends Component<{ children: ReactNode; label?: string; page?: boolean }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error("NetworkTools view failed", error, info.componentStack); }
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    const details = `${error.name}: ${error.message}\n${(error.stack || "").split("\n").slice(1, 6).join("\n")}`;
+    return (
+      <div className={this.props.page ? "page" : ""}>
+        <div className="card viewfail" role="alert">
+          <Tile icon="alert" tone="warn" size={36} />
+          <div className="stack grow">
+            <b>{this.props.label || "This page"} could not be shown</b>
+            <span className="muted" style={{ fontSize: 13 }}>Something in the data did not match what the view expected. The rest of NetworkTools still works.</span>
+            <span className="mono muted ellipsis" style={{ fontSize: 12 }} title={details}>{error.message}</span>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <Btn sm icon="copy" onClick={() => navigator.clipboard?.writeText(details)}>Copy details</Btn>
+            <Btn sm kind="primary" icon="refresh" onClick={() => this.setState({ error: null })}>Try again</Btn>
+          </div>
+        </div>
+      </div>
+    );
+  }
 }

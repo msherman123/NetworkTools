@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { RestartAdmin } from "../shell";
 import { api, del, post, put } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
@@ -116,7 +117,7 @@ export default function Settings({ arg }: { arg?: string }) {
             <dl className="kv" style={{ gridTemplateColumns: "140px minmax(0,1fr)" }}>
               <dt>Version</dt><dd>{status.version}</dd>
               <dt>System</dt><dd>{status.platform}</dd>
-              <dt>Privileges</dt><dd>{yes(status.admin, "Administrator", "Standard user")}</dd>
+              <dt>Privileges</dt><dd><span className="row">{yes(status.admin, "Administrator", "Standard user")}{!status.admin && /windows/i.test(status.platform || "") && <RestartAdmin />}</span></dd>
               <dt>Nmap</dt><dd>{status.nmap ? <span className="mono" style={{ fontSize: 12 }}>{status.nmap}</span> : <span className="row"><Chip tone="warn">Not installed</Chip>{status.winget && <Btn sm icon="install" disabled={busy === "nmap"} onClick={() => install("nmap")}>Install Nmap</Btn>}</span>}</dd>
               <dt>Npcap</dt><dd>{status.npcap === null ? "—" : status.npcap ? <Chip tone="ok" icon="check">Installed</Chip> : <span className="row"><Chip tone="warn">Not installed</Chip>{status.winget && <Btn sm icon="install" disabled={busy === "npcap"} onClick={() => install("npcap")}>Install Npcap</Btn>}</span>}</dd>
               <dt>Vendor lists</dt><dd>{status.oui && status.bt_names ? <Chip tone="ok" icon="check">Downloaded</Chip> : <Btn sm icon="install" onClick={async () => { const r = await post("/api/jobs", { tool: "mac_vendor", params: { update: true } }); go(`jobs/${r.id}`); }}>Download now</Btn>}</dd>

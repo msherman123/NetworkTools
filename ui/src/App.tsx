@@ -1,6 +1,7 @@
 import { createContext, DragEvent, KeyboardEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { api, onEvent, Tool } from "./api";
 import { Icon } from "./icons";
+import { ErrorBoundary } from "./ui";
 import { Palette } from "./palette";
 import { useAppearance } from "./theme";
 import { Shortcuts, Topbar, useActiveNetwork, useFavorites } from "./shell";
@@ -265,7 +266,7 @@ export default function App() {
         <div className="main-col">
           <Topbar crumbs={crumbs} running={running} alerts={counts.alerts} />
           <main className="main">
-            <Page arg={arg} />
+            <ErrorBoundary key={`${page}/${arg}`} page label={crumbText}><Page arg={arg} /></ErrorBoundary>
           </main>
         </div>
       </div>

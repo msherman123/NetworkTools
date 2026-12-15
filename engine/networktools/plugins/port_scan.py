@@ -54,7 +54,8 @@ class PortScan(Tool):
         Field("target", "Target IP address", required=True, placeholder="192.168.1.20",
               help="Any reachable IPv4 address"),
         Field("profile", "Scan profile", "select", "standard",
-              [{"value": k, "label": v[0]} for k, v in PROFILES.items()]),
+              [{"value": k, "label": v[0]} for k, v in PROFILES.items()],
+              help="The profiles need Nmap. Without it the built-in scanner checks about 50 common ports, whatever you pick here."),
         Field("versions", "Detect service versions", "bool", True),
         Field("os", "Detect operating system (admin)", "bool", False),
     ]
@@ -62,17 +63,29 @@ class PortScan(Tool):
     def status(self) -> tuple[bool, str]:
         return True, "Ready (Nmap found)" if find_nmap() else "Ready (built-in scanner; install Nmap for more)"
 
+    def describe(self) -> dict[str, Any]:
+        """Without Nmap every profile runs the same built-in scan, so the profile names say so."""
+        d = super().describe()
+        if not find_nmap():
+            for f in d["fields"]:
+                if f["name"] == "profile":
+                    f["options"] = [{"value": o["value"], "label": f"Built-in: {len(COMMON_PORTS)} common ports" if o["value"] == "standard"
+                                     else f"{o['label']} (needs Nmap)"} for o in f["options"]]
+        return d
+
     async def run(self, ctx, params: dict[str, Any]) -> str:
         ip = check_ip(params["target"])
         nmap = find_nmap()
+        scope = ""
         if nmap:
             ports = await self._nmap(ctx, nmap, ip, params)
         else:
             await ctx.log("Nmap is not installed, so the built-in TCP connect scanner checks common ports only.")
             ports = await self._connect_scan(ctx, ip)
+            scope = f" ({len(COMMON_PORTS)} common ports checked; install Nmap for the full profile)"
         dev = ctx.db.upsert_device({"ip": ip, "extra": {"services": ports}}, "LAN")
         await self._show(ctx, ip, ports)
-        return f"{len(ports)} open ports on {dev.get('name') or ip}"
+        return f"{len(ports)} open ports on {dev.get('name') or ip}{scope}"
 
     @staticmethod
     async def _show(ctx, ip: str, ports: list[dict[str, Any]], live: bool = False) -> None:
