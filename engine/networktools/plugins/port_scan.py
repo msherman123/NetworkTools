@@ -92,6 +92,7 @@ def find_nmap() -> str | None:
 
 class PortScan(Tool):
     id = "port_scan"
+    tagline = "Find open ports and the services behind them on a device or range."
     section = "discover"
     order = 30
     basic = ['target', 'profile', 'ports']

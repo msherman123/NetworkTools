@@ -55,6 +55,7 @@ def recent_captures(limit: int = 8) -> list[Path]:
 
 class CaptureFile(Tool):
     id = "capture_file"
+    tagline = "Open a saved pcap or pcapng file and see what traffic it holds."
     section = "capture"
     order = 20
     subgroup = "Capture"

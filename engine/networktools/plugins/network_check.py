@@ -17,6 +17,7 @@ ORDER = ["Default gateway", "Public address and ISP", "Captive portal", "DNS ans
 
 class NetworkCheck(Tool):
     id = "network_check"
+    tagline = "Check a network you just joined for portals, tampering and blocked ports."
     section = "troubleshoot"
     order = 5
     subgroup = "Network"

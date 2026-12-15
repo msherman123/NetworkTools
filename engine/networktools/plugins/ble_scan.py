@@ -9,6 +9,7 @@ from .base import Field, Tool, ToolError
 
 class BleScan(Tool):
     id = "ble_scan"
+    tagline = "See paired and nearby Bluetooth devices, and connect or disconnect them."
     section = "wireless"
     order = 30
     basic = []

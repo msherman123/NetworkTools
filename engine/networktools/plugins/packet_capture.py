@@ -55,6 +55,7 @@ def _size(n: float) -> str:
 
 class PacketCapture(Tool):
     id = "packet_capture"
+    tagline = "Record network traffic and see which programs it belongs to."
     section = "capture"
     order = 10
     basic = ['interface', 'host', 'process', 'duration']

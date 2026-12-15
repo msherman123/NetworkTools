@@ -8,7 +8,7 @@ import { noteRecentTool, Skeleton } from "../shell";
 import { FolderInput, LiveSelect } from "../recover";
 import { BluetoothPanel } from "../bluetooth";
 import { WifiPanel } from "../wifi";
-import { Btn, Chip, Empty, ErrorBoundary, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
+import { Btn, Chip, Collapsible, Empty, ErrorBoundary, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
 
 /** Settings shown up front come from the engine (Tool.basic); the rest fold under "Advanced options". */
 export function isBasic(tool: Tool, f: ToolField, i: number) {
@@ -306,19 +306,31 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   const note = tool.ready && tool.status && tool.status !== "Ready" ? tool.status : "";
   const info = <InfoTip label={`About ${tool.name}`}>{tool.description}{note && <><br /><br />{note}</>}</InfoTip>;
 
-  const head = section && !section.hidden ? (
-    <PageHead title={section.name} sub={section.description} icon={section.icon}
-      tabs={section.layout === "tabs" ? <SectionNavTabs section={section} current={tool.id} /> : undefined}>
+  const inSection = !!section && !section.hidden;
+  const tagline = tool.tagline || tool.description;
+  const head = inSection ? (
+    <PageHead title={section!.name} sub={section!.description} icon={section!.icon}
+      tabs={section!.layout === "tabs" ? <SectionNavTabs section={section!} current={tool.id} /> : undefined}>
       <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>
     </PageHead>
-  ) : <PageHead title={tool.name} sub={tool.description} icon={tool.icon}><FavStar tool={tool} /></PageHead>;
+  ) : <PageHead title={tool.name} sub={tagline} icon={tool.icon} badges={info}><FavStar tool={tool} /></PageHead>;
+  // inside a section the page title is the section's, so the tool gets its own title and one-line purpose here
+  const toolHead = inSection && (
+    <div className="toolhead">
+      <Tile icon={tool.icon} size={36} tone="accent" />
+      <div className="grow">
+        <h2 className="row" style={{ gap: 6 }}>{tool.name}{info}</h2>
+        <p>{tagline}</p>
+      </div>
+      <span className="actions"><FavStar tool={tool} /></span>
+    </div>
+  );
 
   const settingsCard = (
     <section className="card">
       <div className="card-head">
-        <h2 className="row" style={{ gap: 6 }}>{section && !section.hidden ? <>{tool.name}{info}</> : "Settings"}</h2>
+        <h2>Settings</h2>
         <span className="row" style={{ gap: 4 }}>
-          {section && !section.hidden && <FavStar tool={tool} />}
           {jobId && <button type="button" className="iconbtn sm" title="Fold the settings away" aria-label="Fold the settings away" onClick={() => setCollapsed(true)}>
             <span className="chev up"><Icon name="chev" size={15} /></span></button>}
         </span>
@@ -329,13 +341,10 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
         {basic.length === 0 && tool.fields.length > 0 && <div className="muted">Ready to run with the usual settings.</div>}
         {basic.map(fieldEl)}
         {advanced.length > 0 && (
-          <div className="fold">
-            <button type="button" className="fold-btn" aria-expanded={adv} onClick={() => setAdv(!adv)}>
-              <span className={`chev ${adv ? "open" : ""}`}><Icon name="chev" size={14} /></span><b>Advanced options</b>
-              <span className="muted">{changed ? `${changed} changed` : `${advanced.length} more`}</span>
-            </button>
-            {adv && <div className="fold-body">{advanced.map(fieldEl)}</div>}
-          </div>
+          <Collapsible variant="inline" title="Advanced options" open={adv} onToggle={setAdv}
+            hint={changed ? `${changed} changed` : `${advanced.length} more`}>
+            {advanced.map(fieldEl)}
+          </Collapsible>
         )}
         {tool.admin_note && <div className="muted" style={{ fontSize: 12 }}>{tool.admin_note}</div>}
         <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>
@@ -372,20 +381,21 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   const setup = <SetupPanel title={`${tool.name} needs setup`} text={tool.status} addon={tool.addon} />;
 
   const body = !tool.ready ? (
-    <>{setup}{jobId && results}</>
+    <>{toolHead}{setup}{jobId && results}</>
   ) : collapsed && jobId ? (
     <>
+      {toolHead}
       {panel}
       <div className="runbar card">
-        <Icon name={tool.icon} size={16} />
-        <span className="grow ellipsis"><b>{tool.name}</b> <span className="muted">{summary}</span></span>
-        {section && !section.hidden && <FavStar tool={tool} />}
+        <Icon name="settings" size={16} />
+        <span className="grow ellipsis"><b>Settings</b> <span className="muted">{summary}</span></span>
         <Btn sm icon="edit" onClick={() => setCollapsed(false)}>Edit settings</Btn>
       </div>
       {results}
     </>
   ) : (
     <>
+      {toolHead}
       {panel}
       <div className="ws">
         <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>{settingsCard}</div>

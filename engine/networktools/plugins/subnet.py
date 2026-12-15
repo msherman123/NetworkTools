@@ -35,6 +35,7 @@ def subnet_info(cidr: str) -> dict[str, Any]:
 
 class SubnetCalculator(Tool):
     id = "subnet"
+    tagline = "Work out the address range, mask and broadcast address of any subnet."
     section = "utilities"
     order = 10
     basic = ['cidr']
