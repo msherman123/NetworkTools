@@ -57,6 +57,11 @@ export default function Investigate({ arg }: { arg?: string }) {
     return () => { alive = false; off(); };
   }, [jobId]);
 
+  /** Back to the empty start page; the run stays in Recent and Run history. */
+  const clearResults = () => {
+    setJobId(null); setJob(null); setEvents([]); setOpened(null);
+    if (location.hash !== "#/investigate") window.history.replaceState(null, "", "#/investigate");
+  };
   const pickTarget = (t: string) => { setTarget(t); start(undefined, t); };
   const start = async (e?: FormEvent, overrideTarget?: string) => {
     e?.preventDefault();
@@ -156,7 +161,8 @@ export default function Investigate({ arg }: { arg?: string }) {
         <>
           <div className="row wrap">
             <Btn sm icon="history" onClick={() => setOpened(null)}>Back to range</Btn>
-            <span className="muted">Showing the results gathered during the range scan — not re-scanned.</span>
+            <span className="muted grow">Showing the results gathered during the range scan — not re-scanned.</span>
+            <Btn sm icon="x" onClick={clearResults} title="Clear these results from the page. Run history keeps the run.">Clear results</Btn>
           </div>
           <SingleHost data={opened} ip={opened.target?.ip} running={false} go={go}
             mount={(s: string) => mount(opened.target?.ip, s)} toast={toast}
@@ -166,7 +172,8 @@ export default function Investigate({ arg }: { arg?: string }) {
 
       {jobId && job && !opened && (
         <>
-          <div className="row wrap">{statusChip(job.status)}<span className="dim">{job.summary || job.error}</span></div>
+          <div className="row wrap">{statusChip(job.status)}<span className="dim grow">{job.summary || job.error}</span>
+            <Btn sm icon="x" onClick={clearResults} title="Clear these results from the page. Run history keeps the run.">Clear results</Btn></div>
 
           {isRange ? (
             <RangeResults label={data.range.label} count={data.range.count} alive={data.alive || []} hosts={hosts} running={running} go={go} onOpen={setOpened} />

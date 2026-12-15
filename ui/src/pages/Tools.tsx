@@ -235,23 +235,32 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     return () => removeEventListener("nt-pending-run", take);
   }, [tool]);
 
+  // Runs started before "Clear results" was pressed are not shown again on their own (Run history keeps them).
+  const clearedKey = `nt-cleared-${tool.id}`;
+  const clearedAt = () => Number(localStorage.getItem(clearedKey) || 0);
   const loadRuns = useCallback(() => {
     api<Job[]>("/api/jobs").then((all) => {
       const mine = dedupeJobs(all.filter((j: Job) => j.tool === tool.id));
+      const latest = mine.find((j: Job) => j.started > clearedAt());
       setRuns(mine);
-      setJobId((cur) => (cur && mine.some((j: Job) => j.id === cur)) ? cur : mine[0]?.id ?? null);
+      setJobId((cur) => (cur && mine.some((j: Job) => j.id === cur)) ? cur : latest?.id ?? null);
       // Coming back to a tool: show its last result with the settings that made it, and fold the form away
       if (first.current) {
         first.current = false;
-        if (mine.length && !handedOver.current) { fillFrom(mine[0]); setCollapsed(true); }
+        if (latest && !handedOver.current) { fillFrom(latest); setCollapsed(true); }
       }
     }).catch(() => {});
-  }, [tool.id, fillFrom]);
+  }, [tool.id, fillFrom]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadRuns(); return onEvent((m) => {
     if ((m.type === "job" && m.job.tool === tool.id) || m.type === "jobs_cleared") loadRuns();
   }); }, [loadRuns, tool.id]);
 
   const clearRuns = async () => { try { await del(`/api/jobs?tool=${encodeURIComponent(tool.id)}`); setJobId(null); setCollapsed(false); loadRuns(); } catch { /* ignore */ } };
+  /** Back to the empty page with the settings open; the run stays in Run history and the run picker. */
+  const clearResults = () => {
+    localStorage.setItem(clearedKey, String(Math.max(Date.now() / 1000, ...runs.map((j) => j.started))));
+    setJobId(null); setCollapsed(false);
+  };
   const pick = (id: string) => { setJobId(id); fillFrom(runs.find((j) => j.id === id)); };
 
   const run = async (e?: FormEvent, override?: Record<string, any>) => {
@@ -330,6 +339,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   const picker = runs.length > 0 && (
     <span className="row runpicker" style={{ gap: 4 }}>
       <select className="input sm" value={jobId || ""} onChange={(e) => pick(e.target.value)} aria-label="Show an earlier run" title="Earlier runs of this tool">
+        {!jobId && <option value="" disabled>Show an earlier run…</option>}
         {runs.slice(0, 20).map((j, i) => <option key={j.id} value={j.id}>{i === 0 ? "Latest · " : ""}{ago(j.started)} · {(j.summary || j.error || "Running…").slice(0, 60)}</option>)}
       </select>
       <button type="button" className="iconbtn sm" title="Clear this tool's run history" aria-label="Clear this tool's run history" onClick={clearRuns}><Icon name="trash" size={15} /></button>
@@ -340,8 +350,8 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     <section className="card" style={{ minHeight: 360, minWidth: 0 }}>
       <div className="card-head wrap"><h2>Results</h2>
         <span className="row wrap" style={{ gap: 8, marginLeft: "auto" }}>
-          {runs.length > 1 && picker}
-          {jobId && <ResultsToolbar jobId={jobId} tool={tool} onRunAgain={job && !busy && tool.ready ? () => run(undefined, job.params) : undefined} />}
+          {(runs.length > 1 || !jobId) && picker}
+          {jobId && <ResultsToolbar jobId={jobId} tool={tool} onRunAgain={job && !busy && tool.ready ? () => run(undefined, job.params) : undefined} onClear={clearResults} />}
         </span>
       </div>
       {jobId ? <JobView jobId={jobId} /> : tool.ready
