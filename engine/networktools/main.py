@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, wifictl, btctl, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, wifictl, btctl, sshterm, winactions
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -91,6 +91,8 @@ class SshIn(BaseModel):
     kex: list[str] = Field(default_factory=list)
     trust: Literal["ask", "accept"] = "ask"
     fingerprint: str = ""
+    save_password: bool = False  # store it in Windows Credential Manager once the sign-in works
+    use_saved: bool = False  # no password typed: use the saved one, if there is one
     cols: int = 120
     rows: int = 32
 
@@ -116,6 +118,8 @@ class SharesIn(BaseModel):
     host: str = Field(min_length=1, max_length=253)
     user: str = Field(default="", max_length=104)
     password: str = Field(default="", max_length=512)
+    save_password: bool = False
+    use_saved: bool = False
 
 
 class MountIn(SharesIn):
@@ -492,16 +496,57 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     def ssh_sessions() -> list[dict[str, Any]]:
         return [s.info() for s in state.ssh.sessions.values()]
 
+    # ---- saved passwords (only when the user ticks "Save password") ------------------------------
+    def _password(proto: str, host: str, port: int, user: str, typed: str, use_saved: bool) -> str:
+        """The typed password, or the saved one when nothing was typed and the UI asked for it."""
+        if typed or not use_saved:
+            return typed
+        try:
+            saved = credstore.get(proto, host, port, user)
+        except credstore.CredError as e:
+            raise HTTPException(400, str(e)) from None
+        if saved is None:
+            raise HTTPException(400, "There is no saved password for this connection any more. Type it in.")
+        return saved
+
+    def _save_password(proto: str, host: str, port: int, user: str, password: str) -> str:
+        """Returns a note for the UI. A failed save doesn't fail the connection that already worked."""
+        try:
+            credstore.save(proto, host, port, user, password)
+            return f"Password saved in {credstore.store_name()}"
+        except credstore.CredError as e:
+            return f"Connected, but the password was not saved: {e}"
+
+    @app.get("/api/credentials")
+    def credentials() -> dict[str, Any]:
+        return {"store": credstore.store_name(), "secure": config.IS_WINDOWS, "saved": credstore.list_saved()}
+
+    @app.delete("/api/credentials")
+    def forget_credential(id: str) -> dict[str, bool]:
+        try:
+            return {"deleted": credstore.delete(id)}
+        except credstore.CredError as e:
+            raise HTTPException(400, str(e)) from None
+
     @app.post("/api/ssh/sessions")
     async def ssh_open(body: SshIn) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
+        p = body.model_dump()
+        password = ""
+        if body.auth == "password":
+            password = p["password"] = _password("ssh", body.host, body.port, body.username, body.password, body.use_saved)
         try:
-            sess = await loop.run_in_executor(None, state.ssh.open, body.model_dump(), loop)
+            sess = await loop.run_in_executor(None, state.ssh.open, p, loop)
         except sshterm.HostKeyUnknown as e:
             return {"host_key": e.info}
         except (ValueError, OSError) as e:
             raise HTTPException(400, str(e)) from None
-        return sess.info()
+        finally:
+            p["password"] = p["passphrase"] = ""  # don't keep the secrets around once the sign-in is done
+        out = sess.info()
+        if body.save_password and body.auth == "password" and password:
+            out["saved_note"] = _save_password("ssh", body.host, body.port, body.username, password)
+        return out
 
     @app.delete("/api/ssh/sessions/{sid}")
     async def ssh_close(sid: str) -> dict[str, bool]:
@@ -638,7 +683,11 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     # ---- SMB shares ---------------------------------------------------------------------
     @app.post("/api/smb/shares")
     async def smb_shares(body: SharesIn) -> list[dict[str, str]]:
-        return await _blocking(winactions.list_shares, body.host, body.user, body.password)
+        pw = _password("smb", body.host, 445, body.user, body.password, body.use_saved)
+        shares = await _blocking(winactions.list_shares, body.host, body.user, pw)
+        if body.save_password and body.user and pw:
+            _save_password("smb", body.host, 445, body.user, pw)
+        return shares
 
     @app.get("/api/smb/mounts")
     async def smb_mounts() -> list[dict[str, str]]:
@@ -646,7 +695,11 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
 
     @app.post("/api/smb/mounts")
     async def smb_mount(body: MountIn) -> dict[str, str]:
-        return await _blocking(winactions.mount, body.host, body.share, body.user, body.password, body.letter or None, body.open)
+        pw = _password("smb", body.host, 445, body.user, body.password, body.use_saved)
+        out = await _blocking(winactions.mount, body.host, body.share, body.user, pw, body.letter or None, body.open)
+        if body.save_password and body.user and pw:
+            out["saved_note"] = _save_password("smb", body.host, 445, body.user, pw)
+        return out
 
     @app.delete("/api/smb/mounts/{letter}")
     async def smb_unmount(letter: str) -> dict[str, bool]:

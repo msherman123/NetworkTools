@@ -9,14 +9,14 @@ import { Btn, Chip, Tile } from "./ui";
 interface Port { port: string; description: string; manufacturer: string; chip: string; usb: string; hint: string }
 const BAUDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
 const KEY = "nt-serial";
+const BASE = { port: "", baud: 9600, data_bits: 8, parity: "none", stop_bits: "1", flow: "none", newline: "cr", break_on_open: false };
 
 export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: string; detail: string; kind?: string }) => void }) {
   const { toast } = useApp();
   const [ports, setPorts] = useState<Port[] | null>(null);
   const [loadErr, setLoadErr] = useState("");
   const [cfg, setCfg] = useState(() => {
-    const base = { port: "", baud: 9600, data_bits: 8, parity: "none", stop_bits: "1", flow: "none", newline: "cr", break_on_open: false };
-    try { return { ...base, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return base; }
+    try { return { ...BASE, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return BASE; }
   });
   const [busy, setBusy] = useState<"" | "open" | "detect">("");
   const [detected, setDetected] = useState<any[] | null>(null);
@@ -91,6 +91,8 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
         <Btn kind="primary" icon="terminal" disabled={!cfg.port || !!busy} onClick={open}>{busy === "open" ? "Opening…" : "Open terminal"}</Btn>
         <Btn icon="search" disabled={!cfg.port || !!busy} onClick={detect} title="Try common speeds and pick the one that gives readable text">
           {busy === "detect" ? "Trying speeds…" : "Find the speed"}</Btn>
+        <Btn kind="ghost" icon="x" disabled={!!busy} title="Put the line settings back to 9600 8N1 and clear the speed results. Open terminals stay open."
+          onClick={() => { setCfg({ ...BASE, port: ports?.[0]?.port || "" }); setDetected(null); }}>Clear</Btn>
       </div>
       {detected && (
         <div className="tablebox"><div className="scroll"><table className="t">
