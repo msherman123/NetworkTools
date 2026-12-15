@@ -391,6 +391,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
           </section>
         )}
 
+        {data.position && <Position pos={data.position} />}
         {(data.tls_identity?.length > 0 || data.dns_check) && <TlsIdentity list={data.tls_identity || []} dns={data.dns_check} />}
         {data.services?.length > 0 && <Services list={data.services} />}
         {data.mail && <Mail mail={data.mail} />}
@@ -464,6 +465,33 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
         )}
       </div>
     </>
+  );
+}
+
+function Position({ pos }: { pos: any }) {
+  const t = pos.ttl, mp = pos.mac_privacy, path = pos.path;
+  const odd = (pos.shared_mac?.length || 0) > 0;
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1" }}>
+      <div className="card-head"><h2>Network position</h2>{odd && <Chip tone="warn">shares a MAC address</Chip>}</div>
+      <dl className="kv" style={{ gridTemplateColumns: "150px minmax(0,1fr)" }}>
+        {t && <><dt>OS guess from TTL</dt><dd>{t.os} <span className="muted">· TTL {t.observed} of {t.initial}{t.hops_away > 0 ? `, about ${t.hops_away} hops away` : ", same network"}</span></dd></>}
+        {pos.mtu && <><dt>Path MTU</dt><dd><span className="mono">{pos.mtu.bytes}</span> <span className="muted">· {pos.mtu.note}</span></dd></>}
+        {mp && <><dt>MAC address</dt><dd><span className="mono">{mp.mac}</span> {mp.randomized ? <Chip tone="warn" sm>randomized</Chip> : <Chip sm>hardware address</Chip>}<div className="muted" style={{ fontSize: 12 }}>{mp.note}</div></dd></>}
+        {pos.shared_mac?.length > 0 && <><dt>Same MAC as</dt><dd className="mono">{pos.shared_mac.join(", ")}<div className="muted" style={{ fontSize: 12, fontFamily: "inherit" }}>A multi-homed host, proxy ARP, or ARP spoofing.</div></dd></>}
+        {pos.same_name?.length > 0 && <><dt>Same name as</dt><dd style={{ fontSize: 13 }}>{pos.same_name.map((d: any, i: number) => <div key={i}><span className="mono">{d.ip || "—"}</span> <span className="muted">{d.name}{d.mac ? ` · ${d.mac}` : ""}</span></div>)}</dd></>}
+      </dl>
+      {path && (
+        <div style={{ marginTop: 12 }}>
+          <div className="label">Path from this PC · {path.hop_count} hops{path.reached ? "" : " (did not reach the host)"}</div>
+          <div style={{ fontSize: 12 }}>{path.hops.map((h: any) => (
+            <div key={h.hop} className="row" style={{ gap: 10 }}><span className="muted" style={{ width: 22, textAlign: "right" }}>{h.hop}</span>
+              <span className="mono" style={{ width: 130 }}>{h.ip || "*"}</span>
+              <span className="muted" style={{ width: 70 }}>{h.avg_ms != null ? `${h.avg_ms} ms` : ""}</span>
+              <span className="muted">{h.as_name || ""}</span></div>))}</div>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -697,6 +725,8 @@ function downloadReport(ip: string, data: any) {
   const dc = (data.default_creds || []).map((h: any) => `<li>${esc(h.service)}:${esc(h.port)} — ${esc(h.username)} / ${esc(h.password || "(blank)")}</li>`).join("");
   const svcHtml = (data.services || []).length ? `<table><tr><th>Port</th><th>Service</th><th>Version</th><th>Access</th></tr>${(data.services).map((s: any) => `<tr><td>${esc(s.port)}</td><td>${esc(s.service)}</td><td>${esc(s.version || "")}</td><td>${s.auth_required === false || s.anonymous || s.exposed ? "no authentication" : s.auth_required ? "auth required" : ""}</td></tr>`).join("")}</table>` : "";
   const tlsHtml = (data.tls_identity || []).map((t: any) => `<p><b>Port ${esc(t.port)}</b>: ${esc(t.cert?.leaf?.subject || "")}${t.cert?.self_signed ? " (self-signed)" : ""}${t.cert?.expired ? " EXPIRED" : ""}${t.cert?.name_mismatch ? " (name mismatch)" : ""}, expires ${esc(t.cert?.leaf?.expires || "")}, SHA-256 ${esc(t.cert?.sha256 || "")}${t.fingerprint ? ", JA3S " + esc(t.fingerprint.ja3s) : ""}</p>`).join("") + (data.dns_check ? `<p>PTR ${esc(data.dns_check.ptr)} → ${esc((data.dns_check.forward || []).join(", ") || "none")} (${data.dns_check.match === true ? "matches" : data.dns_check.match === false ? "MISMATCH" : "unresolved"})</p>` : "");
+  const pos = data.position;
+  const posHtml = pos ? `<table>${rows([["OS guess (TTL)", pos.ttl ? `${pos.ttl.os}, ~${pos.ttl.hops_away} hops` : ""], ["Path MTU", pos.mtu ? `${pos.mtu.bytes} (${pos.mtu.note})` : ""], ["MAC privacy", pos.mac_privacy ? (pos.mac_privacy.randomized ? "randomized" : "hardware address") : ""], ["Same MAC as", (pos.shared_mac || []).join(", ")], ["Same name as", (pos.same_name || []).map((d: any) => d.ip).join(", ")], ["Path", pos.path ? pos.path.hops.map((h: any) => h.ip || "*").join(" > ") : ""]])}</table>` : "";
   const m = data.mail;
   const mailHtml = m ? `${(m.smtp || []).map((s: any) => `<p><b>SMTP ${s.port}</b>: ${esc(s.banner)} — ${s.open_relay ? "OPEN RELAY" : "relay closed"}${s.starttls ? ", STARTTLS" : ", no STARTTLS"}</p>`).join("")}${m.dns ? `<table>${rows([["SPF", m.dns.spf?.missing ? "none" : m.dns.spf?.policy], ["DMARC", m.dns.dmarc?.missing ? "none" : `policy ${m.dns.dmarc?.policy}`], ["DKIM", (m.dns.dkim_selectors || []).join(", ")]])}</table>` : ""}` : "";
   const inf = data.infra;
@@ -723,6 +753,7 @@ ${section("RDP", fp.rdp ? `<table>${rows([["Security", fp.rdp.security], ["NLA",
 ${section("UPnP device", ssdp)}
 ${section("Web", web)}
 ${section("Public-IP context", data.netinfo ? `<table>${rows([["ASN", data.netinfo.asn?.asn && ("AS" + data.netinfo.asn.asn + (data.netinfo.asn.as_name ? " " + data.netinfo.asn.as_name : ""))], ["Country", data.netinfo.whois?.country || data.netinfo.asn?.country], ["Organisation", data.netinfo.whois?.org], ["Range", data.netinfo.whois?.range]])}</table>` : "")}
+${section("Network position", posHtml)}
 ${section("TLS and identity", tlsHtml)}
 ${section("Database and service detail", svcHtml)}
 ${section("Mail", mailHtml)}

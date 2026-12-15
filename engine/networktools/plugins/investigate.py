@@ -6,7 +6,7 @@ import re
 import time
 from typing import Any, Awaitable, Callable
 
-from .. import authcheck, certs, config, cve, keys as apikeys, mail, netinfo, netnames, netsvc, oui, probes, reputation, services, tlsfp, webdepth, winactions
+from .. import authcheck, certs, config, cve, keys as apikeys, mail, netinfo, netnames, netpos, netsvc, oui, probes, reputation, services, tlsfp, webdepth, winactions
 from ..parsers import parse_neighbors
 from ..recon import upnp_label
 from . import register
@@ -177,6 +177,17 @@ class Investigate(Tool):
                     "os_hint": probes.ttl_hint(ttl)}
         await emit("identity", identity)
 
+        # network position: TTL distance, MAC privacy, shared MAC / name now; path MTU and traceroute from this
+        # PC are slower, so they run in the background (single host only) and are added when they finish.
+        position: dict[str, Any] = {"ttl": netpos.ttl_guess(ttl), "mac_privacy": netpos.mac_privacy(mac),
+                                    "shared_mac": netpos.shared_mac(ip, mac, neighbors or {}),
+                                    "same_name": netpos.same_name(ctx.db, ip, [rdns, local.get("name"), nb.get("name")])}
+        position = {k: v for k, v in position.items() if v}
+        if position:
+            await emit("position", position)
+        slow = ([asyncio.create_task(netpos.path_mtu(ctx, ip)), asyncio.create_task(netpos.trace(ctx, ip))]
+                if progress else [])
+
         await step(1, "Checking common ports")
         ports = await self._ports(ip)
         await emit("ports", ports)
@@ -312,10 +323,22 @@ class Investigate(Tool):
         else:
             await emit("shares_error", "No file sharing (SMB) ports are open on this host")
 
+        if slow:
+            await ctx.log(f"{ip}: measuring path MTU and route")
+            mtu, route = await asyncio.gather(*slow, return_exceptions=True)
+            mtu = None if isinstance(mtu, Exception) else mtu
+            route = None if isinstance(route, Exception) else route
+            if mtu:
+                position["mtu"] = {"bytes": mtu, "note": netpos.describe_mtu(mtu)}
+            if route:
+                position["path"] = route
+            if mtu or route:
+                await emit("position", position)
+
         name = ((local.get("name") or "").removesuffix(".local") or nb.get("name") or snmp.get("name")
                 or upnp_label((deep or {}).get("ssdp")) or None)
-        services = [{"port": p["port"], "protocol": "tcp", "service": p["service"], "product": ""} for p in ports]
-        extra: dict[str, Any] = {"services": services, "investigated": time.time()}
+        svc_rows = [{"port": p["port"], "protocol": "tcp", "service": p["service"], "product": ""} for p in ports]
+        extra: dict[str, Any] = {"services": svc_rows, "investigated": time.time()}
         if nb:
             extra["netbios"] = {k: nb.get(k) for k in ("name", "workgroup", "file_server")}
         if snmp:
