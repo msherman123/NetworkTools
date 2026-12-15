@@ -46,9 +46,8 @@ def _cymru(ip: str, timeout: float) -> dict[str, Any]:
         import dns.resolver
     except ImportError:
         return {}
-    rev = ".".join(reversed(ip.split(".")))
     try:
-        ans = dns.resolver.resolve(f"{rev}.origin.asn.cymru.com", "TXT", lifetime=timeout)
+        ans = dns.resolver.resolve(cymru_name(ip), "TXT", lifetime=timeout)
         info = parse_cymru_origin(str(ans[0]))
     except Exception:
         return {}
@@ -61,8 +60,17 @@ def _cymru(ip: str, timeout: float) -> dict[str, Any]:
     return info
 
 
+def cymru_name(ip: str) -> str:
+    """The Team Cymru origin query name: reversed octets for IPv4, reversed nibbles for IPv6."""
+    a = ipaddress.ip_address(ip)
+    if a.version == 4:
+        return ".".join(reversed(str(a).split("."))) + ".origin.asn.cymru.com"
+    return ".".join(reversed(a.exploded.replace(":", ""))) + ".origin6.asn.cymru.com"
+
+
 async def asn_lookup(ip: str, timeout: float = 4.0) -> dict[str, Any] | None:
-    if not is_public(ip) or "." not in ip:  # IPv4 only for the Cymru origin zone
+    """Owner of a public IPv4 or IPv6 address: ASN, network name, country and prefix."""
+    if not is_public(ip):
         return None
     out = await asyncio.get_running_loop().run_in_executor(None, _cymru, ip, timeout)
     return out or None

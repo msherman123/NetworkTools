@@ -5,16 +5,17 @@ import "@xterm/xterm/css/xterm.css";
 import { api, del, Device, post, wsUrl } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
+import { SerialPanel } from "../serial";
 import { Btn, Chip, deviceIcon, deviceName, PageHead, Search, Segmented, Tabs, Tile } from "../ui";
 
-type Proto = "ssh" | "rdp" | "web" | "smb";
+type Proto = "ssh" | "rdp" | "web" | "smb" | "serial";
 interface Key { id: string; name: string; source: string; type: string; fingerprint: string; public: string }
 interface Algos { ciphers: string[]; macs: string[]; kex: string[]; presets: Record<string, { label: string }>; key_types: Record<string, string> }
 interface Favorite { id: string; label: string; proto: Proto; host: string; port: number; user: string; auth?: string; key_id?: string;
   encryption?: string; scheme?: string; window?: boolean }
-interface Sess { id: string; title: string; detail: string; closed?: boolean }
+interface Sess { id: string; title: string; detail: string; closed?: boolean; kind?: string }
 
-const DEFAULT_PORT: Record<Proto, number> = { ssh: 22, rdp: 3389, web: 443, smb: 445 };
+const DEFAULT_PORT: Record<Proto, number> = { ssh: 22, rdp: 3389, web: 443, smb: 445, serial: 0 };
 
 // ---- terminal sessions live outside the page, so they survive moving around the app ----
 let sessions: Sess[] = [];
@@ -53,8 +54,10 @@ export function TerminalHost({ visible }: { visible: boolean }) {
               </button>
             ))}
           </div>
-          {cur && <span className="muted mono ellipsis" style={{ fontSize: 11, maxWidth: 360 }} title="Encryption in use">{cur.detail}</span>}
-          {cur && keys.length > 0 && (
+          {cur && <span className="muted mono ellipsis" style={{ fontSize: 11, maxWidth: 360 }} title={cur.kind === "serial" ? "Line settings" : "Encryption in use"}>{cur.detail}</span>}
+          {cur?.kind === "serial" && !cur.closed && <Btn sm title="Send a serial break (ROMMON, password recovery, SysRq)"
+            onClick={() => post(`/api/ssh/sessions/${cur.id}/break`, {}).then(() => toast("Break sent")).catch((e) => toast(e.message, "bad"))}>Send break</Btn>}
+          {cur && cur.kind !== "serial" && keys.length > 0 && (
             <select className="input" style={{ width: 210, height: 30 }} value="" aria-label="Install a key on this device"
               onChange={async (e) => {
                 if (!e.target.value) return;
@@ -204,12 +207,13 @@ export default function Connect({ arg }: { arg?: string }) {
 
   return (
     <div className="page">
-      <PageHead title="Connect" sub="SSH, Remote Desktop, web and file shares on any device. Passwords are used once and never saved."
+      <PageHead title="Connect" sub="SSH, Remote Desktop, web, file shares and serial consoles on any device. Passwords are used once and never saved."
         tabs={<Tabs label="Connection type" value={proto} onChange={(v) => pickProto(v as Proto)} items={[
-          { id: "ssh", label: "SSH", icon: "terminal" }, { id: "rdp", label: "Remote Desktop", icon: "monitor" }, { id: "web", label: "Web", icon: "globe" }, { id: "smb", label: "File shares", icon: "folder" }]} />} />
+          { id: "ssh", label: "SSH", icon: "terminal" }, { id: "rdp", label: "Remote Desktop", icon: "monitor" }, { id: "web", label: "Web", icon: "globe" }, { id: "smb", label: "File shares", icon: "folder" }, { id: "serial", label: "Serial", icon: "terminal" }]} />} />
       <TerminalHost visible />
       <div className="ws" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(280px, 360px)" }}>
         <section className="card">
+          {proto === "serial" ? <SerialPanel onOpen={(r) => { addSession({ id: r.id, title: r.title, detail: r.detail, kind: "serial" }); document.querySelector(".main")?.scrollTo(0, 0); }} /> : <>
           <form onSubmit={connect} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="formgrid" style={{ gridTemplateColumns: "minmax(0, 3fr) minmax(90px, 1fr)" }}>
               <label className="field"><span>IP address or host name</span>
@@ -344,6 +348,7 @@ export default function Connect({ arg }: { arg?: string }) {
               ))}
             </div>
           )}
+          </>}
         </section>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>

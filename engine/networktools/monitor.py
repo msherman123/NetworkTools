@@ -48,14 +48,81 @@ async def tcp_once(host: str, port: int, timeout: float = 3.0) -> tuple[bool, fl
     return True, ms
 
 
-async def probe(target: dict[str, Any]) -> tuple[bool, float | None]:
+CERT_WARN_DAYS = 14
+
+
+async def http_once(url: str, timeout: float = 10.0) -> tuple[bool, float | None, str]:
+    """A web page answers with a status below 400."""
+    try:
+        import httpx
+    except ImportError:
+        return False, None, "httpx is missing"
+    start = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False) as client:
+            r = await client.get(url, headers={"User-Agent": "NetworkTools monitor"})
+    except httpx.TimeoutException:
+        return False, None, f"No answer within {timeout:.0f} s"
+    except httpx.HTTPError as e:
+        return False, None, f"Could not connect: {str(e)[:120] or type(e).__name__}"
+    ms = round((time.perf_counter() - start) * 1000, 1)
+    return r.status_code < 400, ms, f"HTTP {r.status_code} {r.reason_phrase}"
+
+
+def cert_days_left(expires: str, now: float | None = None) -> int:
+    import datetime
+
+    end = datetime.datetime.strptime(expires, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+    return int((end.timestamp() - (now or time.time())) // 86400)
+
+
+async def cert_once(host: str, port: int, timeout: float = 8.0) -> tuple[bool, float | None, str]:
+    """The TLS certificate has more than CERT_WARN_DAYS days left."""
+    import ssl
+
+    from .probes import parse_cert
+
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    start = time.perf_counter()
+    try:
+        _, w = await asyncio.wait_for(asyncio.open_connection(host, port, ssl=ctx, server_hostname=host), timeout)
+    except (OSError, asyncio.TimeoutError, ssl.SSLError) as e:
+        return False, None, f"No TLS answer on port {port}: {str(e)[:100] or type(e).__name__}"
+    ms = round((time.perf_counter() - start) * 1000, 1)
+    sslobj = w.get_extra_info("ssl_object")
+    der = sslobj.getpeercert(binary_form=True) if sslobj else None
+    w.close()
+    try:
+        await w.wait_closed()
+    except (OSError, ssl.SSLError):
+        pass
+    info = parse_cert(der) if der else None
+    if not info:
+        return False, ms, "Could not read the certificate"
+    days = cert_days_left(info["expires"])
+    if days < 0:
+        return False, ms, f"Certificate expired on {info['expires']}"
+    text = f"Certificate for {info['subject']} expires {info['expires']} ({days} days)"
+    return days > CERT_WARN_DAYS, ms, text
+
+
+async def probe(target: dict[str, Any]) -> tuple[bool, float | None] | tuple[bool, float | None, str]:
     if target["kind"] == "tcp":
         return await tcp_once(target["host"], int(target["port"] or 0))
+    if target["kind"] == "http":
+        return await http_once(target["host"])
+    if target["kind"] == "cert":
+        return await cert_once(target["host"], int(target["port"] or 443))
     return await ping_once(target["host"])
 
 
+KIND_WORDS = {"tcp": "port check", "ping": "ping", "http": "page check", "cert": "certificate check"}
+
+
 def describe_target(t: dict[str, Any]) -> str:
-    what = f"{t['host']}:{t['port']}" if t["kind"] == "tcp" else t["host"]
+    what = f"{t['host']}:{t['port']}" if t["kind"] in ("tcp", "cert") and t.get("port") else t["host"]
     return f"{t['name']} ({what})" if t.get("name") else what
 
 
@@ -77,6 +144,7 @@ class TargetState:
     since: float = 0.0
     last_check: float = 0.0
     last_latency: float | None = None
+    note: str = ""
     next_due: float = 0.0
     busy: bool = False
 
@@ -138,12 +206,16 @@ class Monitor:
 
     async def check(self, t: dict[str, Any]) -> None:
         st = self.state(t["id"])
+        note = ""
         try:
-            ok, latency = await self.probe(t)
+            res = await self.probe(t)
+            ok, latency = res[0], res[1]
+            note = res[2] if len(res) > 2 else ""  # type: ignore[misc]
         except Exception:
             ok, latency = False, None
         finally:
             st.busy = False
+        st.note = note
         now = time.time()
         self.db.add_sample(t["id"], ok, latency, now)
         st.last_check, st.last_latency = now, latency
@@ -152,19 +224,23 @@ class Monitor:
             st.fails = 0
             if previous != "up":
                 if previous == "down":
-                    alert = self.db.add_alert("monitor", f"{describe_target(t)} is back up",
-                                              f"It was down for {duration_text(now - st.since)}.", "ok", f"target:{t['id']}",
+                    back = "is fine again" if t["kind"] == "cert" else "is back up"
+                    alert = self.db.add_alert("monitor", f"{describe_target(t)} {back}",
+                                              (note + ". " if note else "") + f"It was down for {duration_text(now - st.since)}.",
+                                              "ok", f"target:{t['id']}",
                                               {"target_id": t["id"]})
                     await self.broadcast({"type": "alert", "alert": alert})
                 st.status, st.since = "up", now
         else:
             st.fails += 1
             if st.fails >= max(1, int(t["fail_after"])) and previous != "down":
-                what = "port check" if t["kind"] == "tcp" else "ping"
-                detail = f"{st.fails} {what}s in a row failed."
+                what = KIND_WORDS.get(t["kind"], "check")
+                detail = (note + ". " if note else "") + f"{st.fails} {what}s in a row failed."
                 if previous == "up":
                     detail += f" It had been up for {duration_text(now - st.since)}."
-                alert = self.db.add_alert("monitor", f"{describe_target(t)} is down", detail, "bad", f"target:{t['id']}",
+                title = f"{describe_target(t)}: {note}" if t["kind"] == "cert" and note else f"{describe_target(t)} is down"
+                level = "warn" if t["kind"] == "cert" and latency is not None and "expired" not in note else "bad"
+                alert = self.db.add_alert("monitor", title, detail, level, f"target:{t['id']}",
                                           {"target_id": t["id"]})
                 await self.broadcast({"type": "alert", "alert": alert})
                 st.status, st.since = "down", now
@@ -180,7 +256,7 @@ class Monitor:
             hour = [s for s in day if s["ts"] >= now - 3600]
             lat = [s["latency_ms"] for s in hour if s["ok"] and s["latency_ms"] is not None]
             out.append({**t, "status": "paused" if not t["enabled"] else st.status, "since": st.since or None,
-                        "last_check": st.last_check or None, "last_latency": st.last_latency,
+                        "last_check": st.last_check or None, "last_latency": st.last_latency, "note": st.note,
                         "uptime_24h": round(100 * sum(s["ok"] for s in day) / len(day), 2) if day else None,
                         "loss_1h": round(100 * (1 - sum(s["ok"] for s in hour) / len(hour)), 1) if hour else None,
                         "avg_1h": round(sum(lat) / len(lat), 1) if lat else None,

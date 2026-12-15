@@ -388,14 +388,25 @@ class Autoruns(Tool):
             note = M.hands_off(j["category"])
             j["manage"] = {"item": None, "actions": [], "note": note} if note else M.describe(M.autorun_item(j))
             judged.append(j)
+        baseline = ctx.db.get_setting("autoruns_baseline")
+        seen = set(baseline or [])
+        keys = []
+        for e in judged:
+            k = "|".join(str(e.get(x) or "") for x in ("category", "location", "name", "command")).lower()
+            keys.append(k)
+            e["new"] = baseline is not None and k not in seen
+        ctx.db.set_setting("autoruns_baseline", sorted(seen | set(keys)))
         summary = A.summarize_autoruns(judged)
-        shown = [e for e in judged if not (params.get("hide_microsoft") and e["microsoft"] and e["verdict"] == "ok")]
+        summary["new"] = sum(1 for e in judged if e["new"])
+        summary["first_scan"] = baseline is None
+        shown = [e for e in judged if e["new"] or not (params.get("hide_microsoft") and e["microsoft"] and e["verdict"] == "ok")]
         shown.sort(key=lambda e: ({"bad": 0, "warn": 1, "ok": 2}[e["verdict"]], e["category"], e["name"].lower()))
         summary["hidden_microsoft"] = len(judged) - len(shown)
         await ctx.data("autoruns", {"entries": shown, "summary": summary, "admin": config.is_admin(),
                                     "hashes": bool(params.get("hashes"))})
         await ctx.progress(3, 3, "Done")
         return (f"{summary['total']} autostart entries, {summary['bad']} suspicious, {summary['warn']} worth a look"
+                + (f", {summary['new']} new since the last scan" if summary["new"] else "")
                 + (f" ({summary['hidden_microsoft']} Microsoft entries hidden)" if summary["hidden_microsoft"] else ""))
 
 

@@ -1,0 +1,108 @@
+import { useEffect, useState } from "react";
+import { api, post } from "./api";
+import { useApp } from "./App";
+import { Icon } from "./icons";
+import { Btn, Chip, Tile } from "./ui";
+
+// Connect > Serial: pick a COM port and its line settings, optionally find the speed, and open it in the terminal.
+
+interface Port { port: string; description: string; manufacturer: string; chip: string; usb: string; hint: string }
+const BAUDS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600];
+const KEY = "nt-serial";
+
+export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: string; detail: string; kind?: string }) => void }) {
+  const { toast } = useApp();
+  const [ports, setPorts] = useState<Port[] | null>(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [cfg, setCfg] = useState(() => {
+    const base = { port: "", baud: 9600, data_bits: 8, parity: "none", stop_bits: "1", flow: "none", newline: "cr", break_on_open: false };
+    try { return { ...base, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return base; }
+  });
+  const [busy, setBusy] = useState<"" | "open" | "detect">("");
+  const [detected, setDetected] = useState<any[] | null>(null);
+  const set = (k: string, v: any) => setCfg((c: any) => ({ ...c, [k]: v }));
+
+  const load = () => {
+    setLoadErr("");
+    api<Port[]>("/api/serial/ports").then((p) => {
+      setPorts(p);
+      if (p.length && !p.some((x) => x.port === cfg.port)) set("port", p[0].port);
+    }).catch((e) => { setPorts([]); setLoadErr(e.message); });
+  };
+  useEffect(load, []);
+  useEffect(() => { localStorage.setItem(KEY, JSON.stringify(cfg)); }, [cfg]);
+
+  const open = async () => {
+    setBusy("open");
+    try { onOpen(await post("/api/serial/sessions", cfg)); } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
+  };
+  const detect = async () => {
+    setBusy("detect"); setDetected(null);
+    try {
+      const r = await post<any[]>("/api/serial/detect", cfg);
+      setDetected(r);
+      if (r[0]?.bytes && r[0].score >= 0.5) { set("baud", r[0].baud); toast(`${cfg.port} talks at ${r[0].baud} baud`); }
+      else toast(r.some((x) => x.bytes) ? "Nothing was clearly readable. Try another speed by hand." : "Nothing came back at any speed", "bad");
+    } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
+  };
+  const cur = ports?.find((p) => p.port === cfg.port);
+  const sel = (k: string, items: [string | number, string][]) => (
+    <select className="input" value={cfg[k]} onChange={(e) => set(k, typeof items[0][0] === "number" ? Number(e.target.value) : e.target.value)}>
+      {items.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+    </select>);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {loadErr && <div className="banner bad">{loadErr}</div>}
+      {ports && ports.length === 0 && !loadErr && (
+        <div className="banner accent"><span className="grow">No serial ports found. Plug in the console cable. If it still doesn't show,
+          Windows needs the cable's driver (FTDI, Prolific, Silicon Labs CP210x or WCH CH340).</span><Btn sm icon="refresh" onClick={load}>Refresh</Btn></div>)}
+      <div className="formgrid" style={{ gridTemplateColumns: "minmax(0, 2fr) minmax(120px, 1fr)" }}>
+        <label className="field"><span>Port</span>
+          <span className="row" style={{ gap: 6 }}>
+            <select className="input grow" value={cfg.port} onChange={(e) => { set("port", e.target.value); setDetected(null); }}>
+              {!ports?.length && <option value="">No ports</option>}
+              {ports?.map((p) => <option key={p.port} value={p.port}>{p.port}{p.description ? ` · ${p.description}` : ""}</option>)}
+            </select>
+            <button type="button" className="iconbtn" aria-label="Refresh the port list" title="Refresh the port list" onClick={load}><Icon name="refresh" size={15} /></button>
+          </span></label>
+        <label className="field"><span>Speed (baud)</span>
+          <input className="input mono" list="nt-bauds" value={cfg.baud} onChange={(e) => set("baud", Number(e.target.value.replace(/\D/g, "")) || 0)} />
+          <datalist id="nt-bauds">{BAUDS.map((b) => <option key={b} value={b} />)}</datalist></label>
+      </div>
+      {cur && (cur.chip || cur.hint) && (
+        <div className="row wrap" style={{ gap: 8 }}>
+          <Tile icon="terminal" size={28} />
+          {cur.chip && <Chip sm>{cur.chip}{cur.usb ? ` · ${cur.usb}` : ""}</Chip>}
+          {cur.hint && <span className="dim" style={{ fontSize: 12.5 }}>{cur.hint}</span>}
+        </div>)}
+      <details className="adv">
+        <summary>Line settings ({cfg.data_bits}{({ none: "N", even: "E", odd: "O", mark: "M", space: "S" } as any)[cfg.parity]}{cfg.stop_bits}{cfg.flow !== "none" ? `, ${cfg.flow === "rtscts" ? "RTS/CTS" : "XON/XOFF"}` : ""})</summary>
+        <div className="formgrid" style={{ marginTop: 10 }}>
+          <label className="field"><span>Data bits</span>{sel("data_bits", [[8, "8"], [7, "7"], [6, "6"], [5, "5"]])}</label>
+          <label className="field"><span>Parity</span>{sel("parity", [["none", "None"], ["even", "Even"], ["odd", "Odd"], ["mark", "Mark"], ["space", "Space"]])}</label>
+          <label className="field"><span>Stop bits</span>{sel("stop_bits", [["1", "1"], ["1.5", "1.5"], ["2", "2"]])}</label>
+          <label className="field"><span>Flow control</span>{sel("flow", [["none", "None"], ["rtscts", "Hardware (RTS/CTS)"], ["xonxoff", "Software (XON/XOFF)"]])}</label>
+          <label className="field"><span>Enter sends</span>{sel("newline", [["cr", "CR (most devices)"], ["crlf", "CR LF"]])}</label>
+          <label className="check" style={{ alignSelf: "end" }}><input type="checkbox" checked={cfg.break_on_open} onChange={(e) => set("break_on_open", e.target.checked)} />Send a break when opening</label>
+        </div>
+      </details>
+      <div className="row wrap">
+        <Btn kind="primary" icon="terminal" disabled={!cfg.port || !!busy} onClick={open}>{busy === "open" ? "Opening…" : "Open terminal"}</Btn>
+        <Btn icon="search" disabled={!cfg.port || !!busy} onClick={detect} title="Try common speeds and pick the one that gives readable text">
+          {busy === "detect" ? "Trying speeds…" : "Find the speed"}</Btn>
+      </div>
+      {detected && (
+        <div className="tablebox"><div className="scroll"><table className="t">
+          <thead><tr><th>Speed</th><th>Readable</th><th className="num">Bytes</th><th>What came back</th><th /></tr></thead>
+          <tbody>{detected.map((r) => (
+            <tr key={r.baud}><td className="mono">{r.baud}</td>
+              <td><Chip sm tone={r.score >= 0.8 ? "ok" : r.score >= 0.5 ? "warn" : "neutral"}>{Math.round(r.score * 100)}%</Chip></td>
+              <td className="num">{r.bytes}</td><td className="mono ellipsis" style={{ maxWidth: 320 }}>{r.sample || <span className="muted">—</span>}</td>
+              <td><Btn sm onClick={() => set("baud", r.baud)} disabled={cfg.baud === r.baud}>Use</Btn></td></tr>))}</tbody>
+        </table></div></div>)}
+      <div className="muted" style={{ fontSize: 12.5 }}>Network gear consoles (Cisco, Juniper, Aruba, HP) are usually 9600 baud; Linux boards,
+        routers running OpenWrt and ESP32 or Arduino boards are usually 115200. Use the terminal's Send break button for ROMMON or password recovery.</div>
+    </div>
+  );
+}

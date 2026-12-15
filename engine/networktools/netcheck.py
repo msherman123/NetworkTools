@@ -84,6 +84,18 @@ async def ipv6_routers() -> list[dict[str, str]]:
     return [{"router": r, "adapter": ""} for r in parse_ip_route(out)]
 
 
+async def place_id() -> str:
+    """Where this PC is right now, as the default gateway's MAC address ('' when unknown). Used to tell places apart."""
+    from .parsers import parse_neighbors
+
+    gws = await default_gateways()
+    if not gws:
+        return ""
+    _, arp = await run(["arp", "-a"] if config.IS_WINDOWS else ["ip", "neigh"])
+    mac = next((n["mac"] for n in parse_neighbors(arp) if n["ip"] == gws[0]), "")
+    return mac or ""
+
+
 # ---- individual checks ----------------------------------------------------------------------------------------
 
 async def check_gateway() -> dict[str, str]:

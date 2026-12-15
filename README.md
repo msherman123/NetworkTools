@@ -42,6 +42,10 @@ It runs these checks:
 - **Spoofing detector** (Discover): bait queries for LLMNR, NBT-NS and mDNS that only a poisoning tool answers, gateway MAC changes or sharing (ARP spoofing), duplicate addresses.
 - **Capture file viewer** (Capture): opens any pcap or pcapng in the capture analyzer. Captures now flag **logins sent in clear text** (HTTP Basic and forms, FTP, POP3, IMAP, SMTP AUTH, Telnet, SNMP communities); secrets are masked.
 - **Network settings** (This PC): adapters, addresses, gateways, routes, DNS servers and cache, ARP table, hosts file, proxy and saved Wi-Fi profiles, with Flush DNS, Renew DHCP, Restart adapter and Clear ARP cache.
+- **Hardening check** (This PC): firewall, LLMNR, NetBIOS, SMBv1 and signing, Remote Desktop NLA, Guest account, UAC, AutoRun, Remote Registry, WDigest, Defender and BitLocker. Each problem has a Fix (run as administrator) that saves an undo in Settings > Data > Backups and undo.
+- **Serial console** (Connect > Serial): open a COM port in the built-in terminal, with line settings, Find the speed and Send break. **Serial ports** (Infrastructure) lists ports and the cable chip behind each.
+- **Bluetooth paired devices** and **Bluetooth GATT explorer** (Wireless): paired Classic and LE devices with their services, and a read-only walk of an LE device's services and characteristics.
+- Tool tweaks: custom and UDP ports, ranges and vuln scripts in Port scan; continuous Ping with a chart; TCP traceroute and route comparison; evil-twin and randomized-MAC flags in Wi-Fi analyzer; program signatures, VirusTotal and firewall blocks in Connections and Processes; web page and certificate checks in Monitor; saved SNMP profiles; domain lookups in Host dossier.
 
 ## Safety model
 
@@ -55,4 +59,4 @@ The engine listens on 127.0.0.1 only and requires a per-session token. Every too
 
 ## Not built yet
 
-Bluetooth Classic, router client import, GATT explorer, serial console, process signature checks, firewall block, GeoIP, Tauri desktop packaging.
+Router client import, Tauri desktop packaging.

@@ -888,6 +888,14 @@ def restore(bid: str) -> dict[str, Any]:
     elif kind == "software":
         r = run_ps({"op": "reg_import", "backup": str(d), "message": f"Restored the program entry '{name}'."})
         commands.append("reg import <backup>\\key.reg")
+    elif kind == "hardening":
+        from .hardening import HardeningError, undo
+
+        try:
+            r = undo(d)
+        except HardeningError as e:
+            raise ManageError(str(e)) from None
+        commands.append(r["command"])
     else:
         raise ManageError("This backup can't be restored automatically.")
     (d / "restored.json").write_text(json.dumps({"at": time.time()}), "utf-8")

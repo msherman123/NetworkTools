@@ -1,4 +1,5 @@
-import { AddrMenu } from "./grid";
+import { useState } from "react";
+import { AddrMenu, DataGrid } from "./grid";
 import { Chip } from "./ui";
 
 const flag = (cc?: string | null) => (cc && /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0))) : "");
@@ -70,7 +71,35 @@ export function RouteView({ r }: { r: any }) {
           </tbody>
         </table>
       </div></div>
-      <div className="muted" style={{ fontSize: 12 }}>Each hop was pinged {r.probes} times. Loss at a middle hop that later hops do not share is the router ignoring pings to itself, not real loss.</div>
+      <div className="muted" style={{ fontSize: 12 }}>{r.method && r.method !== "ICMP" ? `Hops found with ${r.method} probes. ` : ""}Each hop was pinged {r.probes} times. Loss at a middle hop that later hops do not share is the router ignoring pings to itself, not real loss.</div>
+      {r.compare && !r.running && <Compare c={r.compare} />}
+    </div>
+  );
+}
+
+const CHANGE_TONE: Record<string, "bad" | "warn" | "ok" | "neutral"> = { "different router": "warn", added: "warn", gone: "warn", slower: "bad", "new loss": "bad", faster: "ok" };
+
+/** This route against the previous trace to the same host. */
+function Compare({ c }: { c: any }) {
+  const [all, setAll] = useState(false);
+  const when = new Date(c.when * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  const rows = all ? c.rows : c.rows.filter((x: any) => x.change);
+  return (
+    <div className="card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div className="row wrap" style={{ gap: 10 }}>
+        <b>Compared with {when}</b>
+        {c.path_changed ? <Chip tone="warn">The path changed</Chip> : <Chip tone="ok" icon="check">Same path</Chip>}
+        <span className="muted">{c.changed ? `${c.changed} hop${c.changed === 1 ? "" : "s"} changed` : "No hop changed by much"}{c.method && c.method !== "ICMP" ? ` · earlier run used ${c.method}` : ""}</span>
+        <label className="check" style={{ marginLeft: "auto" }}><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /><span>Show every hop</span></label>
+      </div>
+      {rows.length > 0 && <DataGrid id="route-compare" rows={rows} pageSize={100} cols={[
+        { key: "hop", label: "Hop", num: true },
+        { key: "before", label: "Before", mono: true, value: (x: any) => x.before || "* * *" },
+        { key: "after", label: "Now", mono: true, value: (x: any) => x.after || "* * *" },
+        { key: "before_ms", label: "Before", num: true, render: (x: any) => ms(x.before_ms) },
+        { key: "after_ms", label: "Now", num: true, render: (x: any) => ms(x.after_ms) },
+        { key: "change", label: "Change", render: (x: any) => x.change ? <Chip sm tone={CHANGE_TONE[x.change] || "neutral"}>{x.change}</Chip> : <span className="muted">—</span> },
+      ]} />}
     </div>
   );
 }

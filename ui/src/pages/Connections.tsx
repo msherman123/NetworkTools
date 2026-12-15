@@ -4,6 +4,7 @@ import { AddrMenu, DataGrid } from "../grid";
 import { useApp } from "../App";
 import { ProcAction, ProcessActionDialog, ProcessDetails, useProcess } from "../process";
 import { Btn, Chip, FilterChip, PageHead, Search, Tabs, Tile } from "../ui";
+import { BlockButton, ProgramFile, ownerText, useOwners } from "../security";
 
 interface Row { pid: number | null; process: string; exe: string; user: string; cmdline: string; parent: string | null; started: number | null;
   services: string[]; protocol: string; family: string; local: string; local_port: number | null; remote: string; remote_ip: string | null;
@@ -146,6 +147,7 @@ export default function Connections({ arg }: { arg?: string }) {
 }
 
 function ConnTable({ rows, view, showProcess, onPick }: { rows: Row[]; view: View; showProcess?: boolean; onPick?: (r: Row) => void }) {
+  const owner = useOwners(view === "listening" ? [] : rows.filter((r) => r.remote_scope === "public").map((r) => r.remote_ip));
   return (
     <DataGrid<Row> id={`conn-${view}${showProcess ? "-all" : ""}`} rows={rows} onRowClick={onPick} search={rows.length > 15} pageSize={500}
       rowKey={(r, i) => `${r.protocol}${r.local}${r.remote}${r.pid}${i}`} empty="No connections match these filters."
@@ -156,6 +158,8 @@ function ConnTable({ rows, view, showProcess, onPick }: { rows: Row[]; view: Vie
           render: (r: Row) => <span className="addrcell nowrap">{r.remote || (view === "listening" ? r.local.replace(/:\d+$/, "") : "—")}{r.remote_ip && <AddrMenu value={r.remote_ip} kind="ip" />}</span> },
         { key: "protocol", label: "Protocol" },
         { key: "local", label: "Local", mono: true, addr: false },
+        ...(view === "listening" ? [] : [{ key: "owner", label: "Owner", value: (r: Row) => ownerText(owner(r.remote_ip)),
+          render: (r: Row) => { const t = ownerText(owner(r.remote_ip)); return t ? <span className="ellipsis" style={{ maxWidth: 200, display: "inline-block" }} title={t}>{t}</span> : <span className="muted">—</span>; } }]),
         { key: "remote_scope", label: "Where", value: (r: Row) => (r.remote ? (SCOPE[r.remote_scope] || ["—"])[0] : ""),
           render: (r: Row) => { const [label, tone] = SCOPE[r.remote_scope] || ["—", "neutral"]; return r.remote ? <Chip tone={tone}>{label}</Chip> : <span className="muted">—</span>; } },
         { key: "state", label: "State", render: (r: Row) => <span className="nowrap">{r.state}</span> },
@@ -229,6 +233,12 @@ function ProcessDetail({ g, view, onAct }: { g: Group; view: View; onAct: (pid: 
           </div>
         </section>
       </div>
+      {g.pid ? (
+        <section className="card">
+          <div className="card-head"><h2>Program file</h2><span className="muted" style={{ fontSize: 13 }}>Signature, hash and reputation</span></div>
+          <ProgramFile pid={g.pid} name={g.title} />
+        </section>
+      ) : null}
     </>
   );
 }
@@ -237,18 +247,21 @@ function RemoteDetail({ g, onPickProcess }: { g: Group; onPickProcess: (r: Row) 
   const { runTool, go } = useApp();
   const ip = g.rows[0].remote_ip;
   const [label, tone] = SCOPE[g.rows[0].remote_scope] || ["—", "neutral"];
+  const owner = useOwners([g.rows[0].remote_scope === "public" ? ip : null])(ip);
   return (
     <>
       <div className="row wrap" style={{ gap: 16 }}>
         <Tile icon="globe" size={52} tone="accent" />
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="row wrap" style={{ gap: 10 }}><span className="mono" style={{ fontSize: 22, fontWeight: 600 }}>{g.title}</span><Chip tone={tone}>{label}</Chip></div>
+          <div className="row wrap" style={{ gap: 10 }}><span className="mono" style={{ fontSize: 22, fontWeight: 600 }}>{g.title}</span><Chip tone={tone}>{label}</Chip>
+            {owner && <Chip tone="neutral" title={owner.prefix ? `${owner.prefix} · AS${owner.asn}` : undefined}>{ownerText(owner)}{owner.asn ? ` · AS${owner.asn}` : ""}</Chip>}</div>
           <div className="dim">{g.rows.length} connections from {new Set(g.rows.map((r) => r.process)).size} processes. Select a row to open its process, where you can end or restart it.</div>
         </div>
         {ip && (
           <div className="row" style={{ gap: 8 }}>
             <Btn icon="route" onClick={() => runTool("traceroute", { host: ip })}>Traceroute</Btn>
             <Btn icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(ip)}`)}>Host dossier</Btn>
+            {g.rows[0].remote_scope !== "loopback" && <BlockButton kind="ip" target={ip} label={ip} />}
           </div>
         )}
       </div>

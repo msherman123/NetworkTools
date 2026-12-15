@@ -20,8 +20,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, manage, keys as apikeys, recheck, monitor, oui, watch, processes, scope, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, scope, serialterm, sshterm, winactions
 from .db import Database
+from .plugins import base as plugin_base
 from .jobs import JobManager
 from . import plugins as registry
 from .plugins.base import ToolError
@@ -123,6 +124,21 @@ class MountIn(SharesIn):
     open: bool = True
 
 
+class SerialIn(BaseModel):
+    port: str
+    baud: int = 9600
+    data_bits: int = 8
+    parity: str = "none"
+    stop_bits: str = "1"
+    flow: str = "none"
+    newline: str = "cr"
+    break_on_open: bool = False
+
+
+class HardeningIn(BaseModel):
+    id: str
+
+
 class ManageIn(BaseModel):
     item: dict[str, Any]
     action: str
@@ -135,17 +151,23 @@ class ProcessActionIn(BaseModel):
 
 class TargetIn(BaseModel):
     name: str = Field(default="", max_length=100)
-    host: str = Field(min_length=1, max_length=253)
-    kind: Literal["ping", "tcp"] = "ping"
+    host: str = Field(min_length=1, max_length=2000)
+    kind: Literal["ping", "tcp", "http", "cert"] = "ping"
     port: int | None = Field(default=None, ge=1, le=65535)
     interval_s: int = Field(default=30, ge=5, le=3600)
     fail_after: int = Field(default=3, ge=1, le=20)
 
 
+class BlockIn(BaseModel):
+    kind: Literal["ip", "program"]
+    target: str = Field(min_length=1, max_length=1000)
+    label: str = Field(default="", max_length=200)
+
+
 class TargetPatch(BaseModel):
     name: str | None = Field(default=None, max_length=100)
-    host: str | None = Field(default=None, min_length=1, max_length=253)
-    kind: Literal["ping", "tcp"] | None = None
+    host: str | None = Field(default=None, min_length=1, max_length=2000)
+    kind: Literal["ping", "tcp", "http", "cert"] | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     interval_s: int | None = Field(default=None, ge=5, le=3600)
     fail_after: int | None = Field(default=None, ge=1, le=20)
@@ -175,6 +197,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         state.db = Database(db_path or config.data_dir() / "networktools.db")
+        plugin_base.CONTEXT_DB = state.db
         state.jobs = JobManager(state.db)
         state.ssh = sshterm.SessionManager()
         state.db.merge_duplicates()
@@ -448,6 +471,37 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         await asyncio.get_running_loop().run_in_executor(None, state.ssh.close, sid)
         return {"closed": True}
 
+    @app.get("/api/serial/ports")
+    async def serial_ports() -> list[dict[str, Any]]:
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, serialterm.list_ports)
+        except serialterm.SerialError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/serial/sessions")
+    async def serial_open(body: SerialIn) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+        try:
+            sess = await loop.run_in_executor(None, state.ssh.open_serial, body.model_dump(), loop)
+        except serialterm.SerialError as e:
+            raise HTTPException(400, str(e)) from None
+        return sess.info()
+
+    @app.post("/api/serial/detect")
+    async def serial_detect(body: SerialIn) -> list[dict[str, Any]]:
+        if any(x.serial == body.port and not x.closed for x in state.ssh.sessions.values()):
+            raise HTTPException(409, f"{body.port} is open in a terminal tab. Close it first.")
+        try:
+            cfg = serialterm.check_settings(body.model_dump())
+            return await asyncio.get_running_loop().run_in_executor(None, serialterm.detect_baud, cfg)
+        except serialterm.SerialError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/ssh/sessions/{sid}/break")
+    async def ssh_break(sid: str) -> dict[str, bool]:
+        await _blocking(state.ssh.send_break, sid)
+        return {"sent": True}
+
     @app.post("/api/ssh/sessions/{sid}/install_key")
     async def ssh_install_key(sid: str, body: dict[str, str]) -> dict[str, str]:
         msg = await _blocking(state.ssh.install_key, sid, body.get("key_id", ""))
@@ -597,6 +651,12 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     async def process_details(pid: int) -> dict[str, Any]:
         return await _proc(processes.details, pid)
 
+    @app.get("/api/processes/{pid}/file")
+    async def process_file(pid: int) -> dict[str, Any]:
+        """The program file behind a process: SHA-256, signature, and VirusTotal when a key is saved."""
+        info = await _proc(processes.details, pid)
+        return await fileinfo.describe(info.get("exe") or "", apikeys.get(state.db, "virustotal"))
+
     @app.post("/api/processes/{pid}/terminate")
     async def process_terminate(pid: int, body: ProcessActionIn) -> dict[str, Any]:
         return await _proc(processes.terminate, pid, body.tree, body.started)
@@ -604,6 +664,53 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     @app.post("/api/processes/{pid}/restart")
     async def process_restart(pid: int, body: ProcessActionIn) -> dict[str, Any]:
         return await _proc(processes.restart, pid, body.tree, body.started)
+
+    # ---- saved SNMP credentials ----------------------------------------------------------
+    @app.get("/api/snmp/profiles")
+    def snmp_profile_list() -> dict[str, Any]:
+        return {"profiles": snmp_profiles.public(state.db), "encrypted": vault.encrypted()}
+
+    @app.delete("/api/snmp/profiles/{name}")
+    def snmp_profile_delete(name: str) -> dict[str, bool]:
+        snmp_profiles.delete(state.db, name)
+        return {"deleted": True}
+
+    # ---- firewall blocks (Connections, Processes) --------------------------------------
+    @app.get("/api/firewall/blocks")
+    def firewall_blocks() -> list[dict[str, Any]]:
+        return firewall.blocks(state.db)
+
+    @app.post("/api/firewall/blocks")
+    async def firewall_block(body: BlockIn) -> dict[str, Any]:
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, firewall.block, state.db, body.kind, body.target, body.label)
+        except firewall.FirewallError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.delete("/api/firewall/blocks")
+    async def firewall_unblock(name: str) -> dict[str, Any]:
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, firewall.unblock, state.db, name)
+        except firewall.FirewallError as e:
+            raise HTTPException(400, str(e)) from None
+
+    # ---- who owns an address (Connections owner column) ----------------------------------
+    owner_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    @app.post("/api/ipinfo")
+    async def ip_owners(body: dict[str, list[str]]) -> dict[str, Any]:
+        ips = [ip for ip in dict.fromkeys(body.get("ips") or []) if netinfo.is_public(ip)][:100]
+        now = time.time()
+        todo = [ip for ip in ips if ip not in owner_cache or now - owner_cache[ip][0] > 86400]
+        sem = asyncio.Semaphore(12)
+
+        async def one(ip: str) -> None:
+            async with sem:
+                info = await netinfo.asn_lookup(ip) or {}
+            owner_cache[ip] = (time.time(), {k: info.get(k) for k in ("asn", "as_name", "country", "prefix")})
+
+        await asyncio.gather(*(one(ip) for ip in todo))
+        return {ip: owner_cache[ip][1] for ip in ips if ip in owner_cache}
 
     # ---- clean-up and control of Windows items (persistence check, artifacts) -----------------
     async def _manage(fn, *args):
@@ -619,6 +726,13 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     @app.post("/api/manage/run")
     async def manage_run(body: ManageIn) -> dict[str, Any]:
         return await _manage(manage.run, body.item, body.action)
+
+    @app.post("/api/hardening/fix")
+    async def hardening_fix(body: HardeningIn) -> dict[str, Any]:
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, hardening.fix, body.id)
+        except hardening.HardeningError as e:
+            raise HTTPException(400, str(e)) from None
 
     @app.get("/api/manage/backups")
     async def manage_backups() -> list[dict[str, Any]]:
@@ -694,6 +808,18 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         except ToolError as e:
             raise HTTPException(400, str(e)) from None
 
+    def _monitor_host(kind: str | None, host: str) -> str:
+        if kind == "http":
+            from .plugins.web_request import normalize_url
+
+            try:
+                return normalize_url(host)
+            except ToolError as e:
+                raise HTTPException(400, str(e)) from None
+        if len(host) > 253:
+            raise HTTPException(400, "That host name is too long")
+        return _target_host(host)
+
     @app.get("/api/monitor")
     def monitor_list() -> list[dict[str, Any]]:
         return state.monitor.summary()
@@ -703,14 +829,17 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         if body.kind == "tcp" and not body.port:
             raise HTTPException(400, "A port check needs a port number")
         t = body.model_dump()
-        t["host"] = _target_host(body.host)
+        t["host"] = _monitor_host(body.kind, body.host)
+        if body.kind == "cert" and not t.get("port"):
+            t["port"] = 443
         return state.db.add_target(t)
 
     @app.patch("/api/monitor/{target_id}")
     def monitor_patch(target_id: int, body: TargetPatch) -> dict[str, Any]:
         fields = body.model_dump(exclude_unset=True)
         if "host" in fields and fields["host"]:
-            fields["host"] = _target_host(fields["host"])
+            current = state.db.get_target(target_id) or {}
+            fields["host"] = _monitor_host(fields.get("kind") or current.get("kind"), fields["host"])
         t = state.db.update_target(target_id, fields)
         if t is None:
             raise HTTPException(404, "No such monitored device")

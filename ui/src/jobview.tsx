@@ -4,8 +4,10 @@ import { api, Job, JobEvent, onEvent, post } from "./api";
 import { useApp } from "./App";
 import { CaptureLive, CaptureView } from "./capture";
 import { RouteView } from "./route";
+import { PingView } from "./ping";
 import { DnsLeakView, DnsView } from "./dns";
 import { WifiView } from "./wifi";
+import { HardeningView } from "./hardening";
 import { NeighborsView, SnmpView } from "./infra";
 import { Btn, Chip, ErrorBoundary } from "./ui";
 import { DataGrid, download, toCsv } from "./grid";
@@ -16,6 +18,7 @@ export const VIEWS: Record<string, (props: { value: any; jobId: string; running:
   capture: ({ value, jobId }) => <CaptureView r={value} jobId={jobId} />,
   capture_live: ({ value, running }) => (running ? <CaptureLive live={value} /> : null),
   route: ({ value }) => <RouteView r={value} />,
+  ping: ({ value, running }) => <PingView d={value} running={running} />,
   dns: ({ value }) => <DnsView d={value} />,
   dnsleak: ({ value }) => <DnsLeakView d={value} />,
   wifi: ({ value }) => <WifiView r={value} />,
@@ -23,6 +26,7 @@ export const VIEWS: Record<string, (props: { value: any; jobId: string; running:
   neighbors: ({ value }) => <NeighborsView d={value} />,
   artifacts: ({ value }) => <ArtifactsView d={value} />,
   autoruns: ({ value }) => <AutorunsView r={value} />,
+  hardening: ({ value }) => <HardeningView d={value} />,
 };
 
 export function statusChip(status: string, running?: boolean) {
