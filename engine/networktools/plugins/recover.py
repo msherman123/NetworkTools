@@ -57,6 +57,7 @@ class RecoverBase(Tool):
 
 class RecoverDrives(RecoverBase):
     id = "recover_drives"
+    tagline = "See your drives and cards, and the best way to recover files from each."
     name = "Drives and cards"
     order = 10
     icon = "chip"
@@ -81,6 +82,7 @@ class RecoverDrives(RecoverBase):
 
 class RecycleBin(RecoverBase):
     id = "recycle_bin"
+    tagline = "Browse and restore what is in the Recycle Bin on every drive."
     name = "Recycle Bin"
     order = 20
     icon = "trash"
@@ -110,6 +112,7 @@ class RecycleBin(RecoverBase):
 
 class PreviousVersions(RecoverBase):
     id = "previous_versions"
+    tagline = "Get older copies of files back from Windows shadow copies."
     name = "Previous versions"
     order = 30
     icon = "history"
@@ -160,6 +163,7 @@ METHODS = [{"value": "auto", "label": "Best for this drive"},
 
 class DeletedFiles(RecoverBase):
     id = "recover_deleted"
+    tagline = "Recover deleted files from a drive, memory card or USB stick."
     name = "Deleted files"
     order = 40
     icon = "download"
@@ -316,6 +320,7 @@ class DeletedFiles(RecoverBase):
 
 class LostPartitions(RecoverBase):
     id = "lost_partitions"
+    tagline = "Find lost or deleted partitions on a disk or memory card."
     name = "Lost partitions"
     order = 50
     icon = "subnet"

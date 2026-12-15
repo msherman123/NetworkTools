@@ -33,6 +33,7 @@ async def _none() -> None:
 
 class Investigate(Tool):
     id = "investigate"
+    tagline = "Everything about one host in one place, or a whole range at a glance."
     section = ""
     order = 0
     nav = False  # has its own page

@@ -5,7 +5,7 @@ import { useApp } from "../App";
 import { Icon } from "../icons";
 import { JobView, statusChip } from "../jobview";
 import { AddrMenu, DataGrid, MenuItem, RowMenu } from "../grid";
-import { Btn, Chip, deviceIcon, Empty, inCidr, PageHead, realName, Tile } from "../ui";
+import { Btn, Chip, Collapsible, deviceIcon, Empty, inCidr, PageHead, realName, Tile } from "../ui";
 
 export default function Investigate({ arg }: { arg?: string }) {
   const { go, toast, setTrail, network } = useApp();
@@ -97,32 +97,26 @@ export default function Investigate({ arg }: { arg?: string }) {
           <label className="field" style={{ flex: "1 1 360px" }}><span>IP, host name or range</span><input className="input mono" required value={target} placeholder="192.168.1.20 or 192.168.1.0/24" onChange={(e) => setTarget(e.target.value)} /></label>
           <Btn type="submit" kind="primary" icon="investigate" disabled={running}>{running ? "Building dossier…" : "Build dossier"}</Btn>
         </form>
-        <div className="fold" style={{ marginTop: 16 }}>
-          <button type="button" className="fold-btn" aria-expanded={showAdv} onClick={() => setShowAdv(!showAdv)}>
-            <span className={`chev ${showAdv ? "open" : ""}`}><Icon name="chev" size={14} /></span><b>Advanced checks</b>
-            <span className="muted">{advNote}</span>
-          </button>
-          {showAdv && (
-            <div className="fold-body">
-              <div className="formgrid">
-                <label className="field"><span>Share user <span className="opt">(optional)</span></span><input className="input" autoComplete="off" value={user} placeholder="user or DOMAIN\user" onChange={(e) => setUser(e.target.value)} /></label>
-                <label className="field"><span>Password <span className="opt">(optional)</span></span><input className="input" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-                <label className="field"><span>SNMP community</span><input className="input" value={community} onChange={(e) => setCommunity(e.target.value)} /></label>
-              </div>
-              <label className="check">
-                <input type="checkbox" checked={checkCves} onChange={(e) => setCheckCves(e.target.checked)} />
-                Check service versions against known CVEs (queries the NVD online)
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={nullSession} onChange={(e) => setNullSession(e.target.checked)} />
-                Try anonymous (null-session) SMB enumeration: shares, users, password policy
-              </label>
-              <label className="check">
-                <input type="checkbox" checked={defaultCreds} onChange={(e) => setDefaultCreds(e.target.checked)} />
-                Check services for well-known default logins (SSH, FTP, HTTP&nbsp;Basic)
-              </label>
+        <div style={{ marginTop: 16 }}>
+          <Collapsible variant="inline" title="Advanced checks" hint={advNote} open={showAdv} onToggle={setShowAdv}>
+            <div className="formgrid">
+              <label className="field"><span>Share user <span className="opt">(optional)</span></span><input className="input" autoComplete="off" value={user} placeholder="user or DOMAIN\user" onChange={(e) => setUser(e.target.value)} /></label>
+              <label className="field"><span>Password <span className="opt">(optional)</span></span><input className="input" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+              <label className="field"><span>SNMP community</span><input className="input" value={community} onChange={(e) => setCommunity(e.target.value)} /></label>
             </div>
-          )}
+            <label className="check">
+              <input type="checkbox" checked={checkCves} onChange={(e) => setCheckCves(e.target.checked)} />
+              Check service versions against known CVEs (queries the NVD online)
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={nullSession} onChange={(e) => setNullSession(e.target.checked)} />
+              Try anonymous (null-session) SMB enumeration: shares, users, password policy
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={defaultCreds} onChange={(e) => setDefaultCreds(e.target.checked)} />
+              Check services for well-known default logins (SSH, FTP, HTTP&nbsp;Basic)
+            </label>
+          </Collapsible>
         </div>
         <div className="muted" style={{ fontSize: 12, marginTop: 12 }}>A range like <span className="mono">192.168.1.0/24</span> or <span className="mono">192.168.1.10-50</span> finds the hosts that answer, then investigates each one.</div>
         {running && progress && (
@@ -266,7 +260,25 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
   ];
   const groups: [string, string][] = [["summary", "Summary"], ["identity", "Identity"], ["services", "Services"], ["web", "Web and TLS"],
     ["exposure", "Exposure"], ["context", "This PC"], ["tools", "More tools"]];
-  const jump = (g: string) => document.getElementById(`dz-${g}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Identity opens by default; the deeper groups start closed with a count of their findings, and open on a click,
+  // from the section index or from a finding in the risk summary
+  const [opened, setOpened] = useState<Record<string, boolean>>(() => Object.fromEntries(["identity", "services", "web", "exposure", "context", "tools"]
+    .map((g) => { const v = localStorage.getItem(`nt-fold-dz-${g}`); return [g, v === null ? g === "identity" : v === "1"]; })));
+  const findingsIn = (g: string) => (data.risk?.findings || []).filter((f: any) => (RISK_GROUP[f.area] || "services") === g);
+  const fold = {
+    open: (g: string) => !!opened[g],
+    set: (g: string, v: boolean) => { localStorage.setItem(`nt-fold-dz-${g}`, v ? "1" : "0"); setOpened((o) => ({ ...o, [g]: v })); },
+    badge: (g: string) => {
+      const f = findingsIn(g);
+      if (!f.length) return null;
+      const worst = ["critical", "high", "medium", "low", "info"].find((k) => f.some((x: any) => x.severity === k)) || "info";
+      return <Chip sm tone={SEV_TONE[worst]}>{f.length} {f.length === 1 ? "finding" : "findings"}</Chip>;
+    },
+  };
+  const jump = (g: string) => {
+    if (g !== "summary" && !opened[g]) fold.set(g, true);
+    setTimeout(() => document.getElementById(`dz-${g}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 30);
+  };
   return (
     <>
       {done && <div className="row wrap dz-actions">
@@ -293,7 +305,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
         )}
         {nothing.length > 0 && <div className="dz-nothing"><Icon name="check" size={14} /><span><b>Checked, nothing found:</b> {nothing.join(", ")}</span></div>}
       </div>
-      <DzGroup id="identity" title="Identity">
+      <DzGroup fold={fold} id="identity" title="Identity">
         {data.domain && <DomainCard d={data.domain} />}
         <section className="card">
           <div className="card-head"><h2>Identity</h2></div>
@@ -324,7 +336,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
 
         {data.position && <Position pos={data.position} />}
       </DzGroup>
-      <DzGroup id="services" title="Services">
+      <DzGroup fold={fold} id="services" title="Services">
         {fp.ssh && (
           <section className="card">
             <div className="card-head"><h2>SSH</h2></div>
@@ -452,7 +464,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
           </section>
         )}
       </DzGroup>
-      <DzGroup id="web" title="Web and TLS">
+      <DzGroup fold={fold} id="web" title="Web and TLS">
         {data.web?.map((w: any) => (
           <section key={w.port} className="card">
             <div className="card-head"><h2>Web · {w.scheme}:{w.port}</h2>
@@ -483,7 +495,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
 
         {(data.tls_identity?.length > 0 || data.dns_check) && <TlsIdentity list={data.tls_identity || []} dns={data.dns_check} />}
       </DzGroup>
-      <DzGroup id="exposure" title="Exposure">
+      <DzGroup fold={fold} id="exposure" title="Exposure">
         {data.netinfo && (
           <section className="card">
             <div className="card-head"><h2>Public-IP context</h2></div>
@@ -519,8 +531,9 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
         )}
 
       </DzGroup>
-      {done && <HostContext ip={ip} go={go} onData={setExtras} />}
-      {done && <MoreTools ip={ip} snmp={(!!snmpInfo && Object.keys(snmpInfo).length > 0) || openPorts.includes(161)} onData={setExtras} />}
+      {done && <DzGroup fold={{ ...fold, hint: () => "Connections from this PC and monitoring" }} id="context" title="This PC" grid={false}><HostContext ip={ip} go={go} onData={setExtras} /></DzGroup>}
+      {done && <DzGroup fold={{ ...fold, hint: () => "Port scan, traceroute, ping and more on this host" }} id="tools" title="More tools" grid={false}>
+        <MoreTools ip={ip} snmp={(!!snmpInfo && Object.keys(snmpInfo).length > 0) || openPorts.includes(161)} onData={setExtras} /></DzGroup>}
     </>
   );
 }
@@ -961,13 +974,17 @@ function DomainCard({ d }: { d: any }) {
   );
 }
 
-function DzGroup({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  if (Children.toArray(children).length === 0) return null;
+/** One dossier group: a collapsible heading over its cards. Bodies stay mounted while closed, so exports still
+ *  see everything; the open/closed choice is remembered per group. */
+function DzGroup({ id, title, children, fold, grid = true }: { id: string; title: string; children: ReactNode; grid?: boolean;
+  fold: { open: (g: string) => boolean; set: (g: string, v: boolean) => void; badge: (g: string) => ReactNode; hint?: (g: string) => string } }) {
+  const items = Children.toArray(children);
+  if (items.length === 0) return null;
   return (
-    <div id={`dz-${id}`} className="dz-group">
-      <h3 className="dz-head">{title}</h3>
-      <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}>{children}</div>
-    </div>
+    <Collapsible variant="section" id={`dz-${id}`} title={title} open={fold.open(id)} onToggle={(v) => fold.set(id, v)} keepMounted
+      badge={fold.badge(id)} hint={fold.open(id) ? undefined : fold.hint?.(id) ?? (grid ? `${items.length} ${items.length === 1 ? "item" : "items"}` : undefined)}>
+      {grid ? <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}>{children}</div> : children}
+    </Collapsible>
   );
 }
 
@@ -990,8 +1007,7 @@ function HostContext({ ip, go, onData }: { ip: string; go: (p: string) => void; 
   useEffect(() => { onData((e) => ({ ...e, connections: (conns || []).map((c) => ({ process: c.process, pid: c.pid, remote: c.remote, local: c.local, protocol: c.protocol, state: c.state })), monitor: mon, rechecks: rc })); }, [conns, mon, rc]); // eslint-disable-line react-hooks/exhaustive-deps
   const procs = [...new Set((conns || []).map((c) => c.process || "Unknown"))];
   return (
-    <div id="dz-context" className="dz-group">
-      <h3 className="dz-head">This PC</h3>
+    <>
       <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))" }}>
         <section className="card">
           <div className="card-head"><h2>Connections from this PC</h2>{conns && <Chip>{conns.length}</Chip>}</div>
@@ -1022,7 +1038,7 @@ function HostContext({ ip, go, onData }: { ip: string; go: (p: string) => void; 
           {(mon.length > 0 || rc.length > 0) && <div style={{ marginTop: 8 }}><Btn sm icon="gauge" onClick={() => go("monitor")}>Open Monitor</Btn></div>}
         </section>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -1048,8 +1064,7 @@ function MoreTools({ ip, snmp, onData }: { ip: string; snmp: boolean; onData: (f
     catch (x: any) { toast(x.message, "bad"); }
   };
   return (
-    <div id="dz-tools" className="dz-group">
-      <h3 className="dz-head">More tools</h3>
+    <>
       <section className="card">
         <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>Run other tools on {ip}. Their latest results stay with this dossier and go into its export.</div>
         {list.map((d) => {
@@ -1069,7 +1084,7 @@ function MoreTools({ ip, snmp, onData }: { ip: string; snmp: boolean; onData: (f
           );
         })}
       </section>
-    </div>
+    </>
   );
 }
 

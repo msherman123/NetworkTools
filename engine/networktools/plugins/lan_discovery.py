@@ -15,6 +15,7 @@ MAX_HOSTS = 1024
 
 class LanDiscovery(Tool):
     id = "lan_discovery"
+    tagline = "Find every device on a subnet, with its MAC address, maker and name."
     section = "discover"
     order = 10
     basic = ['network']

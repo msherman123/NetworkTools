@@ -13,6 +13,7 @@ WORDS = {"ok": "OK", "warn": "Check", "bad": "Problem", "info": "Info"}
 
 class HardeningCheck(Tool):
     id = "hardening_check"
+    tagline = "Check this PC's Windows security settings and fix the weak ones."
     section = "thispc"
     order = 30
     name = "Hardening check"

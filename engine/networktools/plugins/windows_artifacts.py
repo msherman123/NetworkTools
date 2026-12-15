@@ -28,6 +28,7 @@ def _ps_list(names: list[str]) -> str:
 
 class WindowsArtifacts(Tool):
     id = "windows_artifacts"
+    tagline = "Review event-log errors, sign-ins, services, tasks and installed software."
     section = "thispc"
     order = 10
     basic = ['events', 'logons', 'services', 'tasks', 'startup', 'software', 'hours']
@@ -324,6 +325,7 @@ $paths = Get-Content -LiteralPath '__FILE__' -Raw -Encoding UTF8 | ConvertFrom-J
 
 class Autoruns(Tool):
     id = "persistence_check"
+    tagline = "See everything that starts automatically and spot what doesn't belong."
     section = "thispc"
     order = 20
     basic = ['hide_microsoft']

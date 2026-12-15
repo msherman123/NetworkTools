@@ -23,6 +23,7 @@ SECTIONS = {
 
 class SnmpWalk(Tool):
     id = "snmp_walk"
+    tagline = "Read interfaces, neighbors, VLANs and MAC tables from a switch or router."
     section = "infrastructure"
     order = 10
     basic = ['host', 'profile', 'version', 'community', 'user', 'auth', 'auth_key', 'priv', 'priv_key', 'save_as']

@@ -15,6 +15,7 @@ LABELS = {"nmap": "Nmap (deeper port and service scans; includes Npcap)", "npcap
 
 class InstallComponent(Tool):
     id = "install_component"
+    tagline = "Install the optional programs that unlock more features."
     section = "utilities"
     order = 90
     basic = ['item']

@@ -124,6 +124,7 @@ def _server(value: str) -> str:
 
 class DnsLookup(Tool):
     id = "dns_lookup"
+    tagline = "Look up any DNS record and compare the answers different servers give."
     section = "dns"
     order = 10
     basic = ['name', 'rtype']
@@ -173,6 +174,7 @@ class DnsLookup(Tool):
 
 class DnsPropagation(Tool):
     id = "dns_propagation"
+    tagline = "Check whether a DNS change has reached resolvers around the world."
     section = "dns"
     order = 20
     basic = ['name', 'rtype']
@@ -258,6 +260,7 @@ async def direct(server: str, name: str, rtype: str, timeout: float = 4.0) -> di
 
 class DnsLeakTest(Tool):
     id = "dns_leak"
+    tagline = "See which DNS servers really carry this PC's lookups to the internet."
     section = "dns"
     order = 30
     basic = []

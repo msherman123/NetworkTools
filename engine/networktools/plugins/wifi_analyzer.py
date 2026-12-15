@@ -204,6 +204,7 @@ def trigger_scan() -> bool:
 
 class WifiAnalyzer(Tool):
     id = "wifi_analyzer"
+    tagline = "Find the clearest Wi-Fi channel and watch signal strength over time."
     section = "wireless"
     order = 20
     basic = ['duration']

@@ -18,6 +18,7 @@ FILTER = "ether proto 0x88cc or ether dst 01:00:0c:cc:cc:cc"
 
 class SwitchPort(Tool):
     id = "switch_port"
+    tagline = "Find out which switch and port this PC is plugged into."
     section = "infrastructure"
     order = 20
     basic = ['interface', 'duration']

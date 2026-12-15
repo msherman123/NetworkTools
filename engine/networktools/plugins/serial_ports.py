@@ -13,6 +13,7 @@ from .base import Field, Tool, ToolError
 
 class SerialPorts(Tool):
     id = "serial_ports"
+    tagline = "List COM ports and find the speed a serial console uses."
     section = "infrastructure"
     order = 30
     name = "Serial ports"

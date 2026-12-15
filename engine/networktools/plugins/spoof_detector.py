@@ -17,6 +17,7 @@ SETTING = "spoof_gateways"
 
 class SpoofDetector(Tool):
     id = "spoof_detector"
+    tagline = "Look for spoofing and name-poisoning attacks on the local network."
     section = "discover"
     order = 40
     subgroup = "Threats"
