@@ -37,3 +37,38 @@ def test_restart_admin_refused_off_windows(tmp_path, monkeypatch):
     with TestClient(app) as c:
         r = c.post("/api/restart-admin", headers={"x-nt-token": "t"})
         assert r.status_code == 400
+
+
+def test_top_risks_from_snapshots(tmp_path):
+    app = create_app(tmp_path / "r.db", token="t")
+    with TestClient(app) as c:
+        c.headers["x-nt-token"] = "t"
+        assert c.get("/api/risks").json()["hosts"] == 0
+    from networktools.db import Database
+
+    db = Database(tmp_path / "r2.db")
+    db.save_snapshot("10.0.0.5", {"name": "nas", "risk_titles": {"a": "SMBv1 enabled [high]", "b": "Telnet open [medium]"}})
+    db.save_snapshot("10.0.0.6", {"name": "", "risk_titles": {"c": "Weak TLS [low]"}})
+    out = risk.top_from_snapshots(db.latest_snapshots(0), limit=2)
+    assert out["hosts"] == 2 and out["total"] == 3
+    assert [f["title"] for f in out["findings"]] == ["SMBv1 enabled", "Telnet open"]
+    assert out["counts"]["high"] == 1 and out["findings"][0]["name"] == "nas"
+
+
+def test_key_test_needs_a_saved_key(tmp_path):
+    app = create_app(tmp_path / "k.db", token="t")
+    with TestClient(app) as c:
+        c.headers["x-nt-token"] = "t"
+        assert c.post("/api/settings/keys/nope/test").status_code == 400
+        r = c.post("/api/settings/keys/abuseipdb/test").json()
+        assert r == {"ok": False, "message": "No key saved."}
+        assert c.post("/api/settings/keys/censys_id/test").json()["ok"] is False
+
+
+def test_tool_placement_after_regroup():
+    from networktools.plugins import all_tools, sections
+
+    by = {s["id"]: s["tools"] for s in sections.describe(all_tools())}
+    assert by["discover"][:3] == ["lan_discovery", "service_discovery", "port_scan"]
+    assert by["utilities"][:2] == ["subnet", "mac_vendor"]
+    assert "capture" in by and by["capture"][0] == "packet_capture"

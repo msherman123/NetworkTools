@@ -50,8 +50,8 @@ export function Palette({ initial, onClose }: { initial: string; onClose: () => 
 
     if (target) {
       const acts: [string, string, string, string, () => void][] = [
-        ["investigate", "investigate", isRange ? `Investigate every host in ${target}` : `Investigate ${target}`, "Names, ports, web and TLS, shares and more", () => go(`investigate/${encodeURIComponent(target)}`)],
-        ["ping", "connections", isRange ? `Ping sweep ${target}` : `Ping ${target}`, isRange ? "Find the hosts that answer" : "Reachability and latency", () => runTool("ping", { host: target })],
+        ["investigate", "investigate", isRange ? `Host dossier for every host in ${target}` : `Host dossier for ${target}`, "Names, ports, web and TLS, shares and more", () => go(`investigate/${encodeURIComponent(target)}`)],
+        ["ping", "pulse", isRange ? `Ping sweep ${target}` : `Ping ${target}`, isRange ? "Find the hosts that answer" : "Reachability and latency", () => runTool("ping", { host: target })],
         ["traceroute", "route", `Traceroute to ${target}`, "Map hops, owners and latency", () => runTool("traceroute", { host: target })],
         ["port_scan", "scan", `Port scan ${target}`, "Open ports and services", () => runTool("port_scan", { target })],
         ...(isRange ? [["lan_discovery", "lan", `Discover devices on ${target}`, "ARP, names and vendors", () => runTool("lan_discovery", { network: target })] as [string, string, string, string, () => void]] : []),

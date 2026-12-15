@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, capture, changes, config, connections, manage, keys as apikeys, recheck, monitor, oui, watch, processes, scope, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, manage, keys as apikeys, recheck, monitor, oui, watch, processes, scope, sshterm, winactions
 from .db import Database
 from .jobs import JobManager
 from . import plugins as registry
@@ -239,6 +239,13 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         return {"keys": [{"name": name, "label": label, "help": help_text, "set": bool(apikeys.get(state.db, name))}
                          for name, (label, help_text) in apikeys.KEYS.items()]}
 
+    @app.post("/api/settings/keys/{name}/test")
+    async def test_key(name: str) -> dict[str, Any]:
+        if name not in apikeys.KEYS:
+            raise HTTPException(400, "Unknown setting")
+        ok, message = await apikeys.test(state.db, name)
+        return {"ok": ok, "message": message}
+
     @app.put("/api/settings/keys")
     def put_key(body: KeyIn) -> dict[str, bool]:
         if body.name not in apikeys.KEYS:
@@ -305,6 +312,11 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         removed = state.db.clear_jobs(tool)
         await state.jobs.broadcast({"type": "jobs_cleared", "tool": tool})
         return {"removed": removed}
+
+    @app.get("/api/risks")
+    def top_risks(days: int = 30, limit: int = 8) -> dict[str, Any]:
+        """The worst findings from the latest dossier of each host, for the Overview."""
+        return risk.top_from_snapshots(state.db.latest_snapshots(time.time() - days * 86400), limit)
 
     @app.get("/api/snapshots/{ip}")
     def snapshots(ip: str) -> list[dict[str, Any]]:

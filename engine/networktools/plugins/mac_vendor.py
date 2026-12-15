@@ -10,8 +10,8 @@ from .base import Field, Tool, ToolError
 
 class MacVendor(Tool):
     id = "mac_vendor"
-    section = "infrastructure"
-    order = 60
+    section = "utilities"
+    order = 20
     basic = ['mac']
     subgroup = "Utilities"
     name = "MAC vendor lookup"

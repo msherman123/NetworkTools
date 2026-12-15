@@ -19,7 +19,7 @@ FILTER = "ether proto 0x88cc or ether dst 01:00:0c:cc:cc:cc"
 class SwitchPort(Tool):
     id = "switch_port"
     section = "infrastructure"
-    order = 40
+    order = 20
     basic = ['interface', 'duration']
     subgroup = "Switches and routers"
     name = "Switch port finder"

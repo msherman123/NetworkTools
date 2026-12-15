@@ -36,3 +36,33 @@ def set_key(db: "Database", name: str, value: str) -> None:
     if name not in KEYS:
         raise ValueError(f"Unknown key {name!r}")
     db.set_setting(f"key:{name}", (value or "").strip())
+
+
+TEST_IP = "8.8.8.8"  # a well-known public address every service knows
+
+
+async def test(db: "Database", name: str) -> tuple[bool, str]:
+    """Make one small request with a saved key to see whether the service accepts it."""
+    from . import httpclient, reputation
+
+    if name in ("censys_id", "censys_secret"):
+        api_id, secret = get(db, "censys_id"), get(db, "censys_secret")
+        if not (api_id and secret):
+            return False, "Save both the Censys API ID and secret first."
+        ok = await reputation.censys(TEST_IP, api_id, secret) is not None
+        return ok, "Censys accepted the key." if ok else "Censys refused the key or did not answer."
+    key = get(db, name)
+    if not key:
+        return False, "No key saved."
+    label = KEYS[name][0]
+    if name == "abuseipdb":
+        ok = await reputation.abuseipdb(TEST_IP, key) is not None
+    elif name == "virustotal":
+        ok = await reputation.virustotal(TEST_IP, key) is not None
+    elif name == "greynoise":
+        ok = await reputation.greynoise(TEST_IP, key) is not None
+    elif name == "shodan":
+        ok = await httpclient.get_json("https://api.shodan.io/api-info", params={"key": key}) is not None
+    else:
+        return False, "This key cannot be tested."
+    return ok, f"{label} accepted the key." if ok else f"{label} refused the key or did not answer."

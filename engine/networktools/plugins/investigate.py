@@ -36,8 +36,8 @@ class Investigate(Tool):
     section = ""
     order = 0
     nav = False  # has its own page
-    name = "Investigate a host"
-    category = "Investigate"
+    name = "Host dossier"
+    category = "Host dossier"
     icon = "investigate"
     description = ("Everything NetworkTools can learn about an IP or a range: names, MAC and maker, likely OS, open "
                    "ports, web pages and certificates, service banners, SNMP details and SMB shares you can mount.")

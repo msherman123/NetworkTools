@@ -57,13 +57,13 @@ def range_networks(addresses: list[str]) -> list[str]:
 
 class Ping(Tool):
     id = "ping"
-    section = "capture"
-    order = 30
+    section = "troubleshoot"
+    order = 10
     basic = ['host']
     subgroup = "Path"
     name = "Ping"
     category = "Troubleshooting"
-    icon = "connections"
+    icon = "pulse"
     description = ("Checks whether a host answers and how long replies take. Enter a network or range instead "
                    "to sweep it and list every address that answers.")
     fields = [

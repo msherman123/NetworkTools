@@ -390,6 +390,19 @@ class Database:
                 self._conn.execute("DELETE FROM host_snapshots WHERE id = ?", (r["id"],))
             self._conn.commit()
 
+    def latest_snapshots(self, since: float) -> list[dict[str, Any]]:
+        """The newest snapshot of every host investigated since a time, newest first."""
+        rows = self.query("SELECT s.ip, s.created, s.data FROM host_snapshots s JOIN (SELECT ip, MAX(created) AS m FROM host_snapshots "
+                          "WHERE created >= ? GROUP BY ip) l ON s.ip = l.ip AND s.created = l.m ORDER BY s.created DESC", (since,))
+        out = []
+        for r in rows:
+            try:
+                data = json.loads(r["data"])
+            except (TypeError, ValueError):
+                continue
+            out.append({"ip": r["ip"], "created": r["created"], "data": data})
+        return out
+
     def list_snapshots(self, ip: str, limit: int = 10) -> list[dict[str, Any]]:
         rows = self.query("SELECT id, ip, created, data FROM host_snapshots WHERE ip = ? ORDER BY created DESC LIMIT ?",
                           (ip, limit))

@@ -37,10 +37,10 @@ export const useApp = () => useContext(AppCtx);
 /** The places you go most. Everything else is a tool section, a footer link, or one Ctrl+K away. */
 export const MAIN_NAV: [string, string, string][] = [
   ["overview", "Overview", "overview"], ["devices", "Devices", "devices"], ["connections", "Connections", "connections"], ["processes", "Processes", "cpu"],
-  ["investigate", "Investigate", "investigate"], ["monitor", "Monitor", "pulse"], ["connect", "Connect", "connect"],
+  ["investigate", "Host dossier", "investigate"], ["monitor", "Monitor", "gauge"], ["connect", "Connect", "connect"],
 ];
 export const FOOT_NAV: [string, string, string][] = [["jobs", "Run history", "jobs"], ["owned", "My networks", "shield"], ["settings", "Settings", "settings"]];
-export const TITLES: Record<string, string> = { overview: "Overview", devices: "Devices", connect: "Connect", investigate: "Investigate",
+export const TITLES: Record<string, string> = { overview: "Overview", devices: "Devices", connect: "Connect", investigate: "Host dossier",
   tools: "Tools", section: "Tools", connections: "Connections", processes: "Processes", monitor: "Monitor", jobs: "Run history", owned: "My networks", settings: "Settings" };
 
 /** The tab of a section you used last, or none (the section's landing page). */
@@ -221,7 +221,7 @@ export default function App() {
       <div className="app">
         <nav className="sidebar" aria-label="Main">
           <a className="brand" href="#/overview" title="NetworkTools">
-            <span className="brand-mark"><Icon name="connections" size={16} stroke={2.2} color="#fff" /></span><span className="lbl">NetworkTools</span>
+            <span className="brand-mark"><Icon name="brand" size={16} stroke={2.2} color="#fff" /></span><span className="lbl">NetworkTools</span>
           </a>
           <button type="button" className="cmdk" onClick={() => setPalette("")} title="Search or run a tool (Ctrl+K)" aria-label="Search or run a tool">
             <Icon name="search" size={15} /><span className="lbl">Search or run a tool</span><span className="kbd lbl">Ctrl K</span>

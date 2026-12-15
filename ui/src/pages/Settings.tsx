@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { RestartAdmin } from "../shell";
+import { BackupsDialog } from "../manage";
 import { api, del, post, put } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
@@ -15,6 +16,7 @@ export default function Settings({ arg }: { arg?: string }) {
   const { status, go, refreshStatus, toast, appearance, network, layout, favorites, tools, openShortcuts, runTool } = useApp();
   // the installer itself is not a tool that "needs setup"
   const needSetup = tools.filter((t) => !t.ready && t.id !== "install_component");
+  const [backups, setBackups] = useState(false);
   const tab = arg === "tools" ? "addons" : TABS.some((t) => t.id === arg) ? arg! : "general"; // "tools" was the old name
   const { prefs, update, active, systemDark } = appearance;
   const [busy, setBusy] = useState("");
@@ -142,10 +144,15 @@ export default function Settings({ arg }: { arg?: string }) {
           <div className="mono" style={{ fontSize: 12, wordBreak: "break-all" }}>{status?.data_dir || "—"}</div>
         </section>
         <section className="card">
+          <div className="card-head"><h2>Backups and undo</h2></div>
+          <p className="dim" style={{ marginTop: 0 }}>Every startup entry, service, task or program entry removed from NetworkTools is backed up first. Restore puts it back.</p>
+          <div><Btn icon="history" onClick={() => setBackups(true)}>Open backups</Btn></div>
+        </section>
+        <section className="card">
           <div className="card-head"><h2>Online lookups</h2></div>
           <ul className="dim" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
-            <li>Owner lookups (Traceroute, Investigate, DNS leak test) ask Team Cymru's public DNS service, for public addresses only.</li>
-            <li>CVE checks in Investigate ask the NIST NVD service, only when you tick that option.</li>
+            <li>Owner lookups (Traceroute, Host dossier, DNS leak test) ask Team Cymru's public DNS service, for public addresses only.</li>
+            <li>CVE checks in the Host dossier ask the NIST NVD service, only when you tick that option.</li>
             <li>The DNS tools query the public resolvers they list.</li>
           </ul>
         </section>
@@ -165,6 +172,7 @@ export default function Settings({ arg }: { arg?: string }) {
           </div>
         </section>
       </div>}
+      {backups && <BackupsDialog onClose={() => setBackups(false)} />}
     </div>
   );
 }
@@ -175,38 +183,64 @@ function Integrations({ toast }: { toast: (m: string, t?: "ok" | "bad") => void 
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
+  const [tested, setTested] = useState<Record<string, { ok: boolean; message: string }>>({});
   const load = () => api<{ keys: KeyInfo[] }>("/api/settings/keys").then((r) => setKeys(r.keys)).catch(() => {});
   useEffect(() => { load(); }, []);
-  const save = async (name: string) => {
-    setBusy(name);
+  const dirty = keys.filter((k) => (values[k.name] ?? "") !== "");
+  const saveAll = async () => {
+    setBusy("save");
     try {
-      const r = await put<{ set: boolean }>("/api/settings/keys", { name, value: values[name] ?? "" });
-      setValues((v) => ({ ...v, [name]: "" }));
-      await load();
-      toast(r.set ? "Key saved" : "Key cleared");
+      for (const k of dirty) await put("/api/settings/keys", { name: k.name, value: values[k.name] });
+      setValues({}); setTested({}); await load();
+      toast(dirty.length === 1 ? "Key saved" : `${dirty.length} keys saved`);
     } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
+  };
+  const remove = async (k: KeyInfo) => {
+    setBusy(k.name);
+    try { await put("/api/settings/keys", { name: k.name, value: "" }); setTested((t) => ({ ...t, [k.name]: undefined as any })); await load(); toast(`${k.label} key removed`); }
+    catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
+  };
+  const test = async (k: KeyInfo) => {
+    setBusy(`t-${k.name}`);
+    try { const r = await post<{ ok: boolean; message: string }>(`/api/settings/keys/${k.name}/test`, {}); setTested((t) => ({ ...t, [k.name]: r })); }
+    catch (e: any) { setTested((t) => ({ ...t, [k.name]: { ok: false, message: e.message } })); } finally { setBusy(""); }
+  };
+  const statusOf = (k: KeyInfo) => {
+    const t = tested[k.name];
+    if (t) return <Chip sm tone={t.ok ? "ok" : "bad"} icon={t.ok ? "check" : "x"} title={t.message}>{t.ok ? "Works" : "Refused"}</Chip>;
+    return k.set ? <Chip sm tone="accent">Saved</Chip> : <Chip sm>Not set</Chip>;
   };
   return (
     <div className="grid g2">
       <section className="card" style={{ gridColumn: "1 / -1" }}>
-        <div className="card-head"><h2>Reputation and exposure keys</h2></div>
-        <p className="dim" style={{ marginTop: 0 }}>
-          Investigate checks public addresses against blocklists, Shodan InternetDB, GreyNoise and the certificate
-          transparency logs with no key at all. Add a key below to also pull in that service. Keys stay on this PC and
-          are only sent to the service they belong to. Leave a field blank and save to remove a key.
-        </p>
-        {keys.map((k) => (
-          <div key={k.name} className="setting-row row wrap" style={{ gap: 12, alignItems: "flex-end" }}>
-            <label className="field grow" style={{ minWidth: 260 }}>
-              <span>{k.label} {k.set ? <Chip tone="ok" sm icon="check">set</Chip> : <span className="opt">(not set)</span>}</span>
-              <input className="input mono" type="password" autoComplete="off"
-                placeholder={k.set ? "•••••••• (saved) — type to replace" : "Paste key to enable"}
-                value={values[k.name] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [k.name]: e.target.value }))} />
-              <small className="muted">{k.help}</small>
-            </label>
-            <Btn sm disabled={busy === k.name} onClick={() => save(k.name)}>{(values[k.name] ?? "") === "" && k.set ? "Clear" : "Save"}</Btn>
-          </div>
-        ))}
+        <div className="card-head"><h2>Reputation and exposure keys</h2>
+          <Btn sm kind={dirty.length ? "primary" : "secondary"} disabled={!dirty.length || busy === "save"} onClick={saveAll}>
+            {busy === "save" ? "Saving…" : dirty.length > 1 ? `Save ${dirty.length} keys` : "Save"}</Btn></div>
+        <p className="dim" style={{ marginTop: 0 }}>Keys stay on this PC and are only sent to the service they belong to. Paste a key, press Save, then Test it.</p>
+        <div className="keytable" role="table" aria-label="API keys">
+          <div className="keyrow head" role="row"><span role="columnheader">Service</span><span role="columnheader">Status</span><span role="columnheader">Key</span><span role="columnheader" /></div>
+          {keys.map((k) => (
+            <div key={k.name} className="keyrow" role="row">
+              <span role="cell" className="stack"><b>{k.label}</b><small className="muted">{k.help}</small></span>
+              <span role="cell">{statusOf(k)}</span>
+              <span role="cell"><input className="input mono" type="password" autoComplete="off" aria-label={`${k.label} key`}
+                placeholder={k.set ? "•••••••• saved; type to replace" : "Paste key"}
+                value={values[k.name] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [k.name]: e.target.value }))} /></span>
+              <span role="cell" className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                {k.set && <Btn sm disabled={busy === `t-${k.name}`} onClick={() => test(k)}>{busy === `t-${k.name}` ? "Testing…" : "Test"}</Btn>}
+                {k.set && <Btn sm icon="trash" disabled={busy === k.name} onClick={() => remove(k)} title={`Remove the ${k.label} key`}>Remove</Btn>}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="card" style={{ gridColumn: "1 / -1" }}>
+        <div className="card-head"><h2>Always on, no key needed</h2></div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          {["DNS blocklists", "Shodan InternetDB", "GreyNoise Community", "Certificate transparency (crt.sh)", "Passive DNS", "Team Cymru owner lookups"].map((n) =>
+            <Chip key={n} tone="ok" icon="check">{n}</Chip>)}
+        </div>
+        <p className="dim" style={{ marginBottom: 0 }}>The Host dossier uses these for public addresses only. Private addresses never leave this PC.</p>
       </section>
     </div>
   );

@@ -145,7 +145,7 @@ function Activity({ onClose }: { onClose: () => void }) {
 
 const KEYS: [string, string][] = [
   ["Ctrl K", "Search, open a tool, or run one on an address"], ["?", "Show this list"],
-  ["G then O", "Overview"], ["G then D", "Devices"], ["G then C", "Connections"], ["G then P", "Processes"], ["G then I", "Investigate"],
+  ["G then O", "Overview"], ["G then D", "Devices"], ["G then C", "Connections"], ["G then P", "Processes"], ["G then I", "Host dossier"],
   ["G then M", "Monitor"], ["G then N", "Connect"], ["G then T", "All tools"], ["G then H", "Run history"],
   ["G then W", "My networks"], ["G then S", "Settings"], ["Alt + Up / Down", "Move the focused sidebar section or tab"], ["Esc", "Close a dialog"],
 ];

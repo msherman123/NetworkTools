@@ -6,6 +6,7 @@ import { Icon } from "../icons";
 import { Btn, Chip, Empty, PageHead, Tabs, TimeRange, Tone, useTimeRange } from "../ui";
 import { NetworkWatch } from "./Watch";
 import { ConfirmDialog } from "../manage";
+import { Rechecks } from "./Investigate";
 
 interface Target { id: number; name: string; host: string; kind: "ping" | "tcp"; port: number | null; interval_s: number; fail_after: number;
   enabled: boolean; status: string; since: number | null; last_check: number | null; last_latency: number | null; uptime_24h: number | null;
@@ -154,7 +155,8 @@ export function AlertList({ source, compact }: { source?: string; compact?: bool
 }
 
 export default function Monitor({ arg }: { arg?: string }) {
-  const tab = arg === "watch" || arg === "alerts" ? arg : "devices";
+  const tab = arg === "watch" || arg === "alerts" || arg === "rechecks" ? arg : "devices";
+  const { toast, go } = useApp();
   const [targets, setTargets] = useState<Target[] | null>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -177,10 +179,14 @@ export default function Monitor({ arg }: { arg?: string }) {
     <div className="page">
       <PageHead title="Monitor" sub="Checks the devices you choose and watches for new devices and rogue DHCP servers while NetworkTools is open."
         tabs={<Tabs label="Monitor" value={tab} items={[{ id: "devices", label: "Device checks", icon: "pulse", href: "#/monitor" },
-          { id: "watch", label: "Network watch", icon: "broadcast", href: "#/monitor/watch" }, { id: "alerts", label: "Alerts", icon: "bell", href: "#/monitor/alerts" }]} />}>
+          { id: "watch", label: "Network watch", icon: "broadcast", href: "#/monitor/watch" },
+          { id: "rechecks", label: "Re-checks", icon: "refresh", href: "#/monitor/rechecks" }, { id: "alerts", label: "Alerts", icon: "bell", href: "#/monitor/alerts" }]} />}>
         {tab === "devices" && <TimeRange />}
       </PageHead>
-      {tab === "alerts" ? <AlertList /> : tab === "watch" ? <NetworkWatch /> : (
+      {tab === "alerts" ? <AlertList /> : tab === "watch" ? <NetworkWatch /> : tab === "rechecks" ? (
+        <Rechecks toast={toast} onOpen={(t) => go(`investigate/${encodeURIComponent(t)}`)}
+          empty={<Empty icon="refresh" title="No scheduled re-checks">Open a host dossier and choose More, Watch for changes. The dossier is built again on that schedule while NetworkTools is open, and anything that changed shows under Alerts.</Empty>} />
+      ) : (
         <div className="stackcol">
             <AlertStrip />
             <section className="card">
