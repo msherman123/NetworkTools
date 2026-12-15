@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from typing import Any
 
 from .. import artifacts as A
 from .. import config
+from .. import manage as M
 from . import register
 from .base import Field, Tool, ToolError
 
 LEVELS = {"errors": "1,2", "errwarn": "1,2,3", "all": ""}
+
+
+def _missing(path: str) -> bool:
+    """True when a command's file is a full path that doesn't exist (only meaningful on the PC being checked)."""
+    return bool(path) and bool(re.match(r"(?i)^[a-z]:\\", path)) and config.IS_WINDOWS and not os.path.exists(path)
 
 
 def _ps_list(names: list[str]) -> str:
@@ -109,15 +116,26 @@ class WindowsArtifacts(Tool):
             await ctx.progress(2, 6, "Reading services")
             rows = await ctx.powershell(
                 "Get-CimInstance Win32_Service | Select-Object Name, DisplayName, State, StartMode, StartName, PathName, "
-                "ProcessId, Description | ConvertTo-Json -Depth 2", timeout=90)
+                "ProcessId, ExitCode, Description | ConvertTo-Json -Depth 2", timeout=90)
             svcs = []
             for r in rows:
                 res = A.resolve(r.get("PathName") or "")
                 e = A.judge({"category": "Services", "command": r.get("PathName") or "", "image": res["image"], "file": res["file"]})
-                svcs.append({"name": r.get("Name"), "display": r.get("DisplayName"), "state": r.get("State"),
-                             "start": r.get("StartMode"), "account": r.get("StartName") or "", "path": r.get("PathName") or "",
-                             "pid": r.get("ProcessId") or None, "description": A.clip(r.get("Description"), 300),
-                             "flags": [f for f in e["flags"] if f["short"] in ("User folder", "Unquoted path", "Script host")]})
+                flags = [f for f in e["flags"] if f["short"] in ("User folder", "Unquoted path", "Script host")]
+            failed = r.get("StartMode") == "Auto" and A.service_failed({"state": r.get("State"), "exit_code": r.get("ExitCode")})
+            if failed:
+                flags.append({"tone": "warn", "short": "Failed to start",
+                              "text": f"Set to start automatically but stopped with error {r.get('ExitCode')}."})
+            missing = _missing(res["file"])
+            if missing:
+                flags.append({"tone": "warn", "short": "File missing", "text": "The program this service runs doesn't exist."})
+            item = {"kind": "service", "name": r.get("Name") or "", "display": r.get("DisplayName"), "command": r.get("PathName") or "",
+                    "image": res["image"], "file": res["file"], "state": r.get("State") or "", "missing": missing,
+                    "enabled": r.get("StartMode") != "Disabled", "broken": failed or missing}
+            svcs.append({"name": r.get("Name"), "display": r.get("DisplayName"), "state": r.get("State"),
+                         "start": r.get("StartMode"), "account": r.get("StartName") or "", "path": r.get("PathName") or "",
+                         "pid": r.get("ProcessId") or None, "description": A.clip(r.get("Description"), 300),
+                         "flags": flags, "broken": item["broken"], "manage": M.describe(item)})
             svcs.sort(key=lambda s: (s["state"] != "Running", (s["display"] or "").lower()))
             out["services"] = svcs
             parts.append(f"{len(svcs)} services")
@@ -142,12 +160,22 @@ class WindowsArtifacts(Tool):
                 res = A.resolve(first) if first and not first.startswith("COM handler") else {"image": "", "file": ""}
                 e = A.judge({"category": "Tasks", "command": action, "image": res["image"], "file": res["file"]})
                 code = r.get("LastResult")
-                tasks.append({"path": r.get("Path"), "name": r.get("Name"), "state": r.get("State"), "author": r.get("Author") or "",
+                flags = [f for f in e["flags"] if f["short"] != "Unsigned"]
+                failed = bool(r.get("LastRun")) and A.task_failed(code)
+                if failed:
+                    flags.append({"tone": "warn", "short": "Last run failed", "text": f"The last run ended with result 0x{int(code) & 0xFFFFFFFF:08X}."})
+                missing = _missing(res["file"])
+                if missing:
+                    flags.append({"tone": "warn", "short": "File missing", "text": "The program this task runs doesn't exist."})
+                item = {"kind": "task", "folder": r.get("Path") or "\\", "name": r.get("Name") or "", "command": action,
+                        "state": r.get("State") or "", "run_as": r.get("RunAs") or "", "enabled": r.get("State") != "Disabled",
+                        "missing": missing, "broken": failed or missing}
+                tasks.append({"broken": item["broken"], "manage": M.describe(item),"path": r.get("Path"), "name": r.get("Name"), "state": r.get("State"), "author": r.get("Author") or "",
                               "run_as": r.get("RunAs") or "", "action": action, "triggers": r.get("Triggers") or "",
                               "last_run": r.get("LastRun"), "next_run": r.get("NextRun"),
                               "last_result": "" if code is None else ("OK" if code == 0 else f"0x{int(code) & 0xffffffff:08X}"),
                               "description": A.clip(r.get("Description"), 300),
-                              "flags": [f for f in e["flags"] if f["short"] != "Unsigned"]})
+                              "flags": flags})
             tasks.sort(key=lambda t: ((t["path"] or "") + (t["name"] or "")).lower())
             out["tasks"] = tasks
             parts.append(f"{len(tasks)} tasks")
@@ -156,14 +184,25 @@ class WindowsArtifacts(Tool):
         if params.get("startup"):
             await ctx.progress(4, 6, "Reading startup items")
             rows = await ctx.powershell(
-                "Get-CimInstance Win32_StartupCommand | Select-Object Name, Command, Location, User | ConvertTo-Json -Depth 2", timeout=60)
+                "$sf=@{'Startup'=[Environment]::GetFolderPath('Startup'); 'Common Startup'=[Environment]::GetFolderPath('CommonStartup')}; "
+                "Get-CimInstance Win32_StartupCommand | ForEach-Object { $c=$_; $fn=''; $d=$sf[[string]$c.Location]; "
+                "if ($d -and (Test-Path -LiteralPath $d)) { $m = Get-ChildItem -LiteralPath $d -File -ErrorAction SilentlyContinue | "
+                "Where-Object { $_.Name -eq $c.Command -or $_.BaseName -eq $c.Name -or $_.Name -eq $c.Name } | Select-Object -First 1; "
+                "if ($m) { $fn=$m.Name } }; [pscustomobject]@{Name=$c.Name; Command=$c.Command; Location=$c.Location; User=$c.User; FileName=$fn} } "
+                "| ConvertTo-Json -Depth 2", timeout=60)
             items = []
             for r in rows:
                 res = A.resolve(r.get("Command") or "")
                 e = A.judge({"category": "Startup", "command": r.get("Command") or "", "image": res["image"], "file": res["file"]})
-                items.append({"name": r.get("Name"), "command": r.get("Command") or "", "location": r.get("Location") or "",
-                              "user": r.get("User") or "", "file": res["file"],
-                              "flags": [f for f in e["flags"] if f["short"] != "Unsigned"]})
+                flags = [f for f in e["flags"] if f["short"] != "Unsigned"]
+                missing = _missing(res["file"])
+                if missing:
+                    flags.append({"tone": "warn", "short": "File missing", "text": "The file this entry starts doesn't exist."})
+                row = {"name": r.get("Name"), "command": r.get("Command") or "", "location": r.get("Location") or "",
+                       "user": r.get("User") or "", "file": res["file"], "file_name": r.get("FileName") or "",
+                       "flags": flags, "missing": missing, "broken": missing}
+                row["manage"] = M.describe(M.startup_item(row))
+                items.append(row)
             out["startup"] = items
             parts.append(f"{len(items)} startup items")
             await ctx.data("artifacts", out, live=True)  # each section shows as soon as it is read
@@ -175,13 +214,15 @@ class WindowsArtifacts(Tool):
                 "'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
                 "'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; "
                 "Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and $_.SystemComponent -ne 1 } | "
-                "Select-Object DisplayName, DisplayVersion, Publisher, InstallDate, InstallLocation, EstimatedSize, "
+                "Select-Object DisplayName, DisplayVersion, Publisher, InstallDate, InstallLocation, EstimatedSize, UninstallString, "
+                "@{n='Key';e={[string]$_.PSPath}}, "
                 "@{n='Scope';e={ if ($_.PSPath -like '*HKEY_CURRENT_USER*') { 'This user' } elseif ($_.PSPath -like '*WOW6432Node*') { '32-bit' } else { 'All users' } }} "
                 "| ConvertTo-Json -Depth 2", timeout=90)
             seen: set[tuple[str, str]] = set()
             sw = []
             for r in rows:
                 key = ((r.get("DisplayName") or "").strip(), str(r.get("DisplayVersion") or ""))
+                key0 = key[0]
                 if key in seen:
                     continue
                 seen.add(key)
@@ -190,6 +231,16 @@ class WindowsArtifacts(Tool):
                            "installed": A.install_date(r.get("InstallDate")), "location": r.get("InstallLocation") or "",
                            "size_mb": round(int(size) / 1024, 1) if isinstance(size, (int, float)) and size else None,
                            "scope": r.get("Scope") or ""})
+                leftover = config.IS_WINDOWS and M.software_broken(r.get("UninstallString") or "", r.get("InstallLocation") or "")
+                sw[-1]["flags"] = [{"tone": "warn", "short": "Leftover", "text": "Its uninstaller or install folder is gone. "
+                                    "The program was probably removed and only this entry is left."}] if leftover else []
+                sw[-1]["broken"] = leftover
+                try:
+                    key = M.norm_key(r.get("Key") or "")
+                except M.ManageError:
+                    key = ""
+                sw[-1]["manage"] = M.describe({"kind": "software", "key": key, "name": key0, "command": "",
+                                               "uninstaller": bool((r.get("UninstallString") or "").strip()), "broken": leftover}) if key else {"item": None, "actions": []}
             sw.sort(key=lambda s: s["name"].lower())
             out["software"] = sw
             parts.append(f"{len(sw)} programs")
@@ -203,7 +254,7 @@ class WindowsArtifacts(Tool):
 # ---- autoruns ------------------------------------------------------------------------------------------------------
 COLLECT = r"""
 $out = New-Object System.Collections.Generic.List[object]
-function Add-Entry($cat, $loc, $name, $cmd, $enabled=$true) { if ($cmd) { $out.Add([pscustomobject]@{Category=$cat; Location=$loc; Name=[string]$name; Command=[string]$cmd; Enabled=$enabled}) } }
+function Add-Entry($cat, $loc, $name, $cmd, $enabled=$true, $extra=$null) { if ($cmd) { $o = [ordered]@{Category=$cat; Location=$loc; Name=[string]$name; Command=[string]$cmd; Enabled=$enabled}; if ($extra) { foreach ($k in $extra.Keys) { $o[$k] = $extra[$k] } }; $out.Add([pscustomobject]$o) } }
 function Get-Disabled($key) { $d=@{}; $p = Get-Item -LiteralPath $key -ErrorAction SilentlyContinue; if ($p) { foreach ($n in $p.GetValueNames()) { $v=$p.GetValue($n); if ($v -is [byte[]] -and $v.Length -gt 0 -and ($v[0] -band 1)) { $d[$n.ToLower()]=$true } } }; $d }
 $approved = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
 $runKeys = @(
@@ -232,10 +283,12 @@ foreach ($f in @(@([Environment]::GetFolderPath('Startup'), "HKCU:\$approved\Sta
 Get-CimInstance Win32_Service -ErrorAction SilentlyContinue | Where-Object { $_.StartMode -eq 'Auto' } | ForEach-Object {
   $cmd = $_.PathName
   if ($cmd -like '*svchost.exe*') { $dll = (Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\' + $_.Name + '\Parameters') -ErrorAction SilentlyContinue).ServiceDll; if ($dll) { $cmd = $dll } }
-  Add-Entry 'Services' 'HKLM:\SYSTEM\CurrentControlSet\Services' ($_.Name + ' (' + $_.DisplayName + ')') $cmd }
+  Add-Entry 'Services' 'HKLM:\SYSTEM\CurrentControlSet\Services' ($_.Name + ' (' + $_.DisplayName + ')') $cmd $true @{Key=$_.Name; State=[string]$_.State; ExitCode=$_.ExitCode} }
 if (__DRIVERS__) { Get-CimInstance Win32_SystemDriver -ErrorAction SilentlyContinue | Where-Object { $_.StartMode -in 'Boot','System','Auto' } | ForEach-Object { Add-Entry 'Drivers' 'HKLM:\SYSTEM\CurrentControlSet\Services' ($_.Name + ' (' + $_.DisplayName + ')') $_.PathName } }
 Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.State -ne 'Disabled' -or __ALLTASKS__ } | ForEach-Object {
-  $t = $_; foreach ($a in $t.Actions) { if ($a.Execute) { Add-Entry 'Scheduled tasks' $t.TaskPath $t.TaskName (('"' + $a.Execute.Trim('"') + '" ' + $a.Arguments).Trim()) ($t.State -ne 'Disabled') } } }
+  $t = $_; $i = $t | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
+  $x = @{State=[string]$t.State; RunAs=[string]$t.Principal.UserId; LastResult=$(if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastTaskResult })}
+  foreach ($a in $t.Actions) { if ($a.Execute) { Add-Entry 'Scheduled tasks' $t.TaskPath $t.TaskName (('"' + $a.Execute.Trim('"') + '" ' + $a.Arguments).Trim()) ($t.State -ne 'Disabled') $x } } }
 $wl = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue
 if ($wl) { Add-Entry 'Winlogon' 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' 'Shell' $wl.Shell; Add-Entry 'Winlogon' 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' 'Userinit' $wl.Userinit; if ($wl.Taskman) { Add-Entry 'Winlogon' 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' 'Taskman' $wl.Taskman } }
 $wlu = Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue
@@ -303,7 +356,9 @@ class Autoruns(Tool):
             else:
                 res = A.resolve(cmd)
             entries.append({"category": r.get("Category"), "location": r.get("Location") or "", "name": r.get("Name") or "",
-                            "command": cmd, "enabled": r.get("Enabled") is not False, **res})
+                            "command": cmd, "enabled": r.get("Enabled") is not False, **res,
+                            "key": r.get("Key") or "", "state": r.get("State") or "", "exit_code": r.get("ExitCode"),
+                            "last_result": r.get("LastResult"), "run_as": r.get("RunAs") or ""})
 
         files = sorted({e["file"] for e in entries if e["file"] and ("\\" in e["file"] or "/" in e["file"])})
         await ctx.progress(1, 3, f"Checking signatures of {len(files)} files")
@@ -329,7 +384,10 @@ class Autoruns(Tool):
             e.update({"missing": bool(e["file"]) and bool(f) and not f.get("Exists"), "sig_status": f.get("Status") or "",
                       "signer": A.signer_name(f.get("Signer") or ""), "os_file": bool(f.get("OS")), "sha256": f.get("Sha256") or "",
                       "company": f.get("Company") or "", "product": f.get("Product") or "", "version": f.get("Version") or ""})
-            judged.append(A.judge(e))
+            j = A.judge(e)
+            note = M.hands_off(j["category"])
+            j["manage"] = {"item": None, "actions": [], "note": note} if note else M.describe(M.autorun_item(j))
+            judged.append(j)
         summary = A.summarize_autoruns(judged)
         shown = [e for e in judged if not (params.get("hide_microsoft") and e["microsoft"] and e["verdict"] == "ok")]
         shown.sort(key=lambda e: ({"bad": 0, "warn": 1, "ok": 2}[e["verdict"]], e["category"], e["name"].lower()))

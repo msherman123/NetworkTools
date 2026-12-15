@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, capture, config, connections, monitor, oui, watch, processes, scope, sshterm, winactions
+from . import __version__, bt_names, capture, config, connections, manage, monitor, oui, watch, processes, scope, sshterm, winactions
 from .db import Database
 from .jobs import JobManager
 from . import plugins as registry
@@ -110,6 +110,11 @@ class MountIn(SharesIn):
     share: str = Field(min_length=1, max_length=80)
     letter: str = Field(default="", max_length=2)
     open: bool = True
+
+
+class ManageIn(BaseModel):
+    item: dict[str, Any]
+    action: str
 
 
 class ProcessActionIn(BaseModel):
@@ -487,6 +492,34 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     async def process_restart(pid: int, body: ProcessActionIn) -> dict[str, Any]:
         return await _proc(processes.restart, pid, body.tree, body.started)
 
+    # ---- clean-up and control of Windows items (persistence check, artifacts) -----------------
+    async def _manage(fn, *args):
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
+        except manage.ManageError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/manage/plan")
+    async def manage_plan(body: ManageIn) -> dict[str, Any]:
+        return await _manage(manage.plan, body.item, body.action)
+
+    @app.post("/api/manage/run")
+    async def manage_run(body: ManageIn) -> dict[str, Any]:
+        return await _manage(manage.run, body.item, body.action)
+
+    @app.get("/api/manage/backups")
+    async def manage_backups() -> list[dict[str, Any]]:
+        return await _manage(manage.list_backups)
+
+    @app.post("/api/manage/backups/{backup_id}/restore")
+    async def manage_restore(backup_id: str) -> dict[str, Any]:
+        return await _manage(manage.restore, backup_id)
+
+    @app.delete("/api/manage/backups/{backup_id}")
+    async def manage_backup_delete(backup_id: str) -> dict[str, bool]:
+        await _manage(manage.delete_backup, backup_id)
+        return {"deleted": True}
+
     # ---- packet captures --------------------------------------------------------
     @app.post("/api/jobs/{job_id}/stop")
     async def stop_job(job_id: str) -> dict[str, bool]:
@@ -499,6 +532,17 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         if not path.exists():
             raise HTTPException(404, "That capture file no longer exists")
         return FileResponse(path, media_type="application/vnd.tcpdump.pcap", filename=path.name)
+
+    @app.delete("/api/captures/{job_id}/file")
+    def capture_delete(job_id: str) -> dict[str, bool]:
+        path = capture.capture_path(job_id)
+        if not path.exists():
+            raise HTTPException(404, "That capture file no longer exists")
+        try:
+            path.unlink()
+        except OSError as e:
+            raise HTTPException(400, f"Could not delete the capture file: {e}") from None
+        return {"deleted": True}
 
     @app.post("/api/captures/{job_id}/open")
     async def capture_open(job_id: str, body: dict[str, str]) -> dict[str, str]:

@@ -271,6 +271,30 @@ def command_flags(command: str) -> list[dict[str, str]]:
     return flags
 
 
+# Task Scheduler results that are not failures: ready, running, disabled, has not run yet, no more runs, ended by
+# the person, queued, already running, and "not started because its conditions were not met".
+TASK_NOT_FAILED = {0, 0x41300, 0x41301, 0x41302, 0x41303, 0x41304, 0x41305, 0x41306, 0x41325, 0x8004131F, 0x800710E0}
+
+
+def task_failed(code: Any) -> bool:
+    if code is None or code == "":
+        return False
+    try:
+        c = int(code) & 0xFFFFFFFF
+    except (TypeError, ValueError):
+        return False
+    return c not in TASK_NOT_FAILED
+
+
+def service_failed(entry: dict[str, Any]) -> bool:
+    """An automatic service that is stopped with an error code: it failed to start or crashed."""
+    try:
+        code = int(entry.get("exit_code") or 0)
+    except (TypeError, ValueError):
+        code = 0
+    return (entry.get("state") or "").lower() == "stopped" and code not in (0, 1077)
+
+
 def judge(entry: dict[str, Any]) -> dict[str, Any]:
     """Add flags and a verdict (ok / warn / bad) to one autorun entry that already has its file's signature facts."""
     flags: list[dict[str, str]] = []
@@ -296,6 +320,12 @@ def judge(entry: dict[str, Any]) -> dict[str, Any]:
         if sig != "notsupportedfileformat":
             flags.append({"tone": "bad" if sig == "nottrusted" else "warn", "short": "Untrusted signature",
                           "text": f"Windows does not trust the signature ({entry.get('sig_status')})."})
+    if entry.get("category") == "Services" and service_failed(entry):
+        flags.append({"tone": "warn", "short": "Failed to start",
+                      "text": f"Set to start automatically but stopped with error {entry.get('exit_code')}. It failed to start or crashed."})
+    if entry.get("category") == "Scheduled tasks" and task_failed(entry.get("last_result")):
+        flags.append({"tone": "warn", "short": "Last run failed",
+                      "text": f"The task's last run ended with result 0x{int(entry['last_result']) & 0xFFFFFFFF:08X}."})
     if path and is_user_place(path):
         flags.append({"tone": "warn", "short": "User folder", "text": "Runs from a folder any program can write to (AppData, Temp, ProgramData, Public...)."})
     if ntpath.basename(entry.get("image") or "").lower() in SCRIPT_HOSTS and entry.get("category") not in ("Image hijack",):
@@ -309,7 +339,11 @@ def judge(entry: dict[str, Any]) -> dict[str, Any]:
     flags = [f for f in flags if not (f["short"] in seen or seen.add(f["short"]))]
     verdict = "bad" if any(f["tone"] == "bad" for f in flags) else "warn" if flags else "ok"
     microsoft = sig == "valid" and "microsoft" in (entry.get("signer") or "").lower()
-    return {**entry, "flags": flags, "verdict": verdict, "microsoft": microsoft}
+    broken = any(f["short"] in BROKEN_FLAGS for f in flags)
+    return {**entry, "flags": flags, "verdict": verdict, "microsoft": microsoft, "broken": broken}
+
+
+BROKEN_FLAGS = {"File missing", "Failed to start", "Last run failed"}
 
 
 def summarize_autoruns(entries: Iterable[dict[str, Any]]) -> dict[str, Any]:
@@ -321,6 +355,7 @@ def summarize_autoruns(entries: Iterable[dict[str, Any]]) -> dict[str, Any]:
             "warn": sum(e["verdict"] == "warn" for e in entries),
             "unsigned": sum(any(f["short"] == "Unsigned" for f in e["flags"]) for e in entries),
             "missing": sum(bool(e.get("missing")) for e in entries),
+            "broken": sum(bool(e.get("broken")) for e in entries),
             "microsoft": sum(bool(e.get("microsoft")) for e in entries), "categories": cats}
 
 

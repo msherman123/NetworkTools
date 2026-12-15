@@ -590,3 +590,10 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .netpick:has(select:focus-visible) { border-color: var(--accent); }
 @media (max-width: 1100px) { .netpick-lbl { display: none; } }
 .nowrap { white-space: nowrap; }
+
+/* clean-up lists (bulk confirmation, backups) */
+.mlist { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 10px; max-height: 46vh; overflow-y: auto; }
+.mrow { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.mrow:last-child { border-bottom: 0; }
+.mrow.off { opacity: .6; }
+.mrow input[type=checkbox] { margin-top: 3px; }
