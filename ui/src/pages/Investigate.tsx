@@ -391,6 +391,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
           </section>
         )}
 
+        {(data.tls_identity?.length > 0 || data.dns_check) && <TlsIdentity list={data.tls_identity || []} dns={data.dns_check} />}
         {data.services?.length > 0 && <Services list={data.services} />}
         {data.mail && <Mail mail={data.mail} />}
         {data.infra && <Infra infra={data.infra} />}
@@ -463,6 +464,43 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
         )}
       </div>
     </>
+  );
+}
+
+function TlsIdentity({ list, dns }: { list: any[]; dns: any }) {
+  const bad = list.some((t) => t.cert?.expired || t.cert?.name_mismatch) || dns?.match === false;
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1" }}>
+      <div className="card-head"><h2>TLS and identity</h2>{bad && <Chip tone="warn">needs attention</Chip>}</div>
+      {dns && (
+        <div className="list-row"><b style={{ minWidth: 130 }}>Reverse vs forward DNS</b>
+          <span className="grow mono" style={{ fontSize: 12 }}>{dns.ptr} → {dns.forward?.length ? dns.forward.join(", ") : "no forward record"}</span>
+          {dns.match === true && <Chip tone="ok" sm>matches</Chip>}
+          {dns.match === false && <Chip tone="warn" sm>does not resolve back to this IP</Chip>}
+          {dns.match === null && <Chip sm>unresolved</Chip>}</div>
+      )}
+      {list.map((t: any) => {
+        const c = t.cert, f = t.fingerprint, leaf = c?.leaf;
+        return (
+          <div key={t.port} style={{ marginTop: 12 }}>
+            <div className="row wrap" style={{ gap: 8 }}><Chip tone="accent" sm><span className="mono">{t.port}</span></Chip>
+              {leaf && <b>{leaf.subject}</b>}
+              {c?.self_signed && <Chip tone="warn" sm>self-signed</Chip>}
+              {c?.expired && <Chip tone="bad" sm>expired</Chip>}
+              {c && !c.expired && c.days_until_expiry <= 30 && <Chip tone="warn" sm>expires in {c.days_until_expiry} days</Chip>}
+              {c?.name_mismatch && <Chip tone="warn" sm>name does not match host</Chip>}</div>
+            <dl className="kv" style={{ gridTemplateColumns: "130px minmax(0,1fr)", marginTop: 6 }}>
+              {leaf && <><dt>Issuer</dt><dd>{leaf.issuer}</dd>
+                <dt>Valid</dt><dd>{leaf.valid_from} to {leaf.expires} ({c.days_until_expiry} days left)</dd>
+                <dt>Key / signature</dt><dd>{leaf.key} · {leaf.signature}</dd>
+                <dt>SHA-256</dt><dd className="mono" style={{ fontSize: 11, overflowWrap: "anywhere" }}>{c.sha256}</dd></>}
+              {c?.chain_length > 1 && <><dt>Chain ({c.chain_length})</dt><dd style={{ fontSize: 12 }}>{c.chain.map((x: any, i: number) => <div key={i}>{x.subject} <span className="muted">← {x.issuer}</span></div>)}</dd></>}
+              {f && <><dt>JA3S</dt><dd><span className="mono" style={{ fontSize: 12 }}>{f.ja3s}</span> <span className="muted">· {f.tls_version}</span></dd></>}
+            </dl>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -658,6 +696,7 @@ function downloadReport(ip: string, data: any) {
   const cves = (data.cves || []).flatMap((m: any) => (m.cves || []).map((c: any) => `<tr><td>${esc(m.product)} ${esc(m.version)}</td><td>${esc(c.id)}</td><td>${esc(c.cvss ?? "")}</td><td>${esc(c.summary)}</td></tr>`)).join("");
   const dc = (data.default_creds || []).map((h: any) => `<li>${esc(h.service)}:${esc(h.port)} — ${esc(h.username)} / ${esc(h.password || "(blank)")}</li>`).join("");
   const svcHtml = (data.services || []).length ? `<table><tr><th>Port</th><th>Service</th><th>Version</th><th>Access</th></tr>${(data.services).map((s: any) => `<tr><td>${esc(s.port)}</td><td>${esc(s.service)}</td><td>${esc(s.version || "")}</td><td>${s.auth_required === false || s.anonymous || s.exposed ? "no authentication" : s.auth_required ? "auth required" : ""}</td></tr>`).join("")}</table>` : "";
+  const tlsHtml = (data.tls_identity || []).map((t: any) => `<p><b>Port ${esc(t.port)}</b>: ${esc(t.cert?.leaf?.subject || "")}${t.cert?.self_signed ? " (self-signed)" : ""}${t.cert?.expired ? " EXPIRED" : ""}${t.cert?.name_mismatch ? " (name mismatch)" : ""}, expires ${esc(t.cert?.leaf?.expires || "")}, SHA-256 ${esc(t.cert?.sha256 || "")}${t.fingerprint ? ", JA3S " + esc(t.fingerprint.ja3s) : ""}</p>`).join("") + (data.dns_check ? `<p>PTR ${esc(data.dns_check.ptr)} → ${esc((data.dns_check.forward || []).join(", ") || "none")} (${data.dns_check.match === true ? "matches" : data.dns_check.match === false ? "MISMATCH" : "unresolved"})</p>` : "");
   const m = data.mail;
   const mailHtml = m ? `${(m.smtp || []).map((s: any) => `<p><b>SMTP ${s.port}</b>: ${esc(s.banner)} — ${s.open_relay ? "OPEN RELAY" : "relay closed"}${s.starttls ? ", STARTTLS" : ", no STARTTLS"}</p>`).join("")}${m.dns ? `<table>${rows([["SPF", m.dns.spf?.missing ? "none" : m.dns.spf?.policy], ["DMARC", m.dns.dmarc?.missing ? "none" : `policy ${m.dns.dmarc?.policy}`], ["DKIM", (m.dns.dkim_selectors || []).join(", ")]])}</table>` : ""}` : "";
   const inf = data.infra;
@@ -684,6 +723,7 @@ ${section("RDP", fp.rdp ? `<table>${rows([["Security", fp.rdp.security], ["NLA",
 ${section("UPnP device", ssdp)}
 ${section("Web", web)}
 ${section("Public-IP context", data.netinfo ? `<table>${rows([["ASN", data.netinfo.asn?.asn && ("AS" + data.netinfo.asn.asn + (data.netinfo.asn.as_name ? " " + data.netinfo.asn.as_name : ""))], ["Country", data.netinfo.whois?.country || data.netinfo.asn?.country], ["Organisation", data.netinfo.whois?.org], ["Range", data.netinfo.whois?.range]])}</table>` : "")}
+${section("TLS and identity", tlsHtml)}
 ${section("Database and service detail", svcHtml)}
 ${section("Mail", mailHtml)}
 ${section("Infrastructure services", infraHtml)}

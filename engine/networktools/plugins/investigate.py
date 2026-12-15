@@ -6,7 +6,7 @@ import re
 import time
 from typing import Any, Awaitable, Callable
 
-from .. import authcheck, config, cve, keys as apikeys, mail, netinfo, netnames, netsvc, oui, probes, reputation, services, webdepth, winactions
+from .. import authcheck, certs, config, cve, keys as apikeys, mail, netinfo, netnames, netsvc, oui, probes, reputation, services, tlsfp, webdepth, winactions
 from ..parsers import parse_neighbors
 from ..recon import upnp_label
 from . import register
@@ -19,6 +19,7 @@ WEB = {80: False, 443: True, 5000: False, 5001: True, 8000: False, 8008: False, 
        8888: False, 9000: False, 3000: False, 32400: False}
 BANNERS = {21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 110: "POP3", 143: "IMAP", 587: "SMTP"}
 MAX_RANGE = 1024
+TLS_PORTS = {465, 636, 993, 995, 5986, 8883}
 # ports tried to find hosts that ignore ping
 ALIVE_PORTS = (445, 80, 443, 22, 139, 3389, 8080, 554, 53, 62078)
 PARALLEL_HOSTS = 8
@@ -207,6 +208,22 @@ class Investigate(Tool):
                     banners.append({"port": port, "service": label, "banner": text})
         await emit("web", web)
         await emit("banners", banners)
+
+        # TLS and identity: full certificate chain, expiry, name mismatch, JA3S, and PTR vs forward DNS
+        host_label = rdns or local.get("name")
+        tls_ports = sorted({w["port"] for w in web if w["scheme"] == "https"} | (open_set & TLS_PORTS))
+        if tls_ports:
+            sni = host_label if host_label and "." in host_label else None
+            certs_r, fps_r = await asyncio.gather(
+                asyncio.gather(*(certs.scan(ip, p, sni) for p in tls_ports)),
+                asyncio.gather(*(tlsfp.fingerprint(ip, p, sni) for p in tls_ports)))
+            tls_identity = [{"port": p, **({"cert": c} if c else {}), **({"fingerprint": f} if f else {})}
+                            for p, c, f in zip(tls_ports, certs_r, fps_r) if c or f]
+            if tls_identity:
+                await emit("tls_identity", tls_identity)
+        dnsc = await certs.dns_consistency(ip, rdns)
+        if dnsc:
+            await emit("dns_check", dnsc)
 
         await step(3, "Fingerprinting services")
         deep = await self._fingerprint(ip, open_set, web, rdns or local.get("name"))
