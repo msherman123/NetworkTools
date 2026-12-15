@@ -5,6 +5,7 @@ import { AddrMenu, DataGrid } from "../grid";
 import { Icon } from "../icons";
 import { Btn, Chip, Empty, PageHead, Tabs, TimeRange, Tone, useTimeRange } from "../ui";
 import { NetworkWatch } from "./Watch";
+import { ConfirmDialog } from "../manage";
 
 interface Target { id: number; name: string; host: string; kind: "ping" | "tcp"; port: number | null; interval_s: number; fail_after: number;
   enabled: boolean; status: string; since: number | null; last_check: number | null; last_latency: number | null; uptime_24h: number | null;
@@ -157,6 +158,7 @@ export default function Monitor({ arg }: { arg?: string }) {
   const [targets, setTargets] = useState<Target[] | null>(null);
   const [sel, setSel] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<Target | null>(null);
   const pending = useRef<number | null>(null);
   const load = useCallback(() => { api<Target[]>("/api/monitor").then(setTargets).catch(() => setTargets([])); }, []);
   useEffect(() => {
@@ -204,7 +206,7 @@ export default function Monitor({ arg }: { arg?: string }) {
                     <span className="nowrap" onClick={(e) => e.stopPropagation()}>
                       <button className="iconbtn sm" title="Check now" aria-label={`Check ${t.host} now`} onClick={() => post(`/api/monitor/${t.id}/check`, {}).then(() => setTimeout(load, 1500))}><Icon name="refresh" size={14} /></button>
                       <button className="iconbtn sm" title={t.enabled ? "Pause" : "Resume"} aria-label={t.enabled ? `Pause ${t.host}` : `Resume ${t.host}`} onClick={() => patch(`/api/monitor/${t.id}`, { enabled: !t.enabled }).then(load)}><Icon name={t.enabled ? "stop" : "play"} size={14} /></button>
-                      <button className="iconbtn sm" title="Remove" aria-label={`Remove ${t.host}`} onClick={() => del(`/api/monitor/${t.id}`).then(load)}><Icon name="trash" size={14} /></button>
+                      <button className="iconbtn sm" title="Remove" aria-label={`Remove ${t.host}`} onClick={() => setRemoving(t)}><Icon name="trash" size={14} /></button>
                     </span>) },
                 ]} />
               )}
@@ -217,6 +219,10 @@ export default function Monitor({ arg }: { arg?: string }) {
             )}
         </div>
       )}
+      {removing && <ConfirmDialog title={`Stop monitoring ${removing.name || removing.host}?`} confirm="Remove" onClose={() => setRemoving(null)}
+        onConfirm={async () => { await del(`/api/monitor/${removing.id}`); if (sel === removing.id) setSel(null); load(); }}>
+        Its check history is deleted too. Use Pause instead to stop checking but keep the history.
+      </ConfirmDialog>}
     </div>
   );
 }

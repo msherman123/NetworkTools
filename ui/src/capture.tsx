@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { post } from "./api";
+import { del, post } from "./api";
+import { ConfirmDialog } from "./manage";
 import { useApp } from "./App";
 import { AddrMenu, DataGrid } from "./grid";
 import { Btn, Chip } from "./ui";
@@ -58,6 +59,8 @@ const TABS = ["Conversations", "Programs", "Protocols", "Endpoints", "DNS", "DHC
 export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
   const { toast } = useApp();
   const [tab, setTab] = useState<(typeof TABS)[number]>("Conversations");
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [deleted, setDeleted] = useState(false);
 
   const save = async () => {
     try {
@@ -94,9 +97,14 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
         <span style={{ marginLeft: "auto" }} className="row">
           <Btn sm icon="download" onClick={save}>Save pcap</Btn>
           <Btn sm icon="external" onClick={() => open("wireshark")}>Open in Wireshark</Btn>
-          <Btn sm icon="folder" onClick={() => open("folder")}>Show file</Btn>
+          <Btn sm icon="folder" onClick={() => open("folder")} disabled={deleted}>Show file</Btn>
+          <Btn sm kind="ghost" icon="trash" onClick={() => setConfirmDel(true)} disabled={deleted} title="Delete the saved capture file">{deleted ? "File deleted" : "Delete file"}</Btn>
         </span>
       </div>
+      {confirmDel && <ConfirmDialog title="Delete this capture file?" confirm="Delete file" onClose={() => setConfirmDel(false)}
+        onConfirm={async () => { await del(`/api/captures/${jobId}/file`); setDeleted(true); toast("Capture file deleted"); }}>
+        The packets saved on disk are removed. The summary on this page stays in the run history. Save a copy first if you may need it in Wireshark.
+      </ConfirmDialog>}
       <Timeline points={r.timeline} />
       <div className="tabs" role="tablist">
         {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t} <span className="muted">{counts[t]}</span></button>)}

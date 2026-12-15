@@ -3,6 +3,7 @@ import { DataGrid } from "./grid";
 import { post } from "./api";
 import { useApp } from "./App";
 import { Btn, Chip, FilterChip, Search } from "./ui";
+import { BackupsDialog, ManageButtons, ManageDialog, REMOVE, itemKey, useDone } from "./manage";
 
 // ---- shared bits ------------------------------------------------------------------------------------------------
 type Col = { key: string; label: string; render?: (r: any) => ReactNode; cls?: string; text?: (r: any) => string };
@@ -81,13 +82,32 @@ const SECTIONS: { key: string; label: string; cols: Col[]; empty: string; warn?:
   { key: "startup", label: "Startup items", empty: "Nothing starts at sign-in.", warn: (r) => r.flags?.length > 0, cols: [
     { key: "name", label: "Name" }, { key: "command", label: "Command", render: (r) => <span>{small(r.command)} <Flags flags={r.flags} /></span> },
     { key: "location", label: "From" }, { key: "user", label: "User" }] },
-  { key: "software", label: "Installed software", empty: "No programs listed.", cols: [
-    { key: "name", label: "Program" }, { key: "version", label: "Version" }, { key: "publisher", label: "Publisher" },
+  { key: "software", label: "Installed software", empty: "No programs listed.", warn: (r) => r.flags?.length > 0, cols: [
+    { key: "name", label: "Program", render: (r) => <span>{r.name} <Flags flags={r.flags} /></span> }, { key: "version", label: "Version" }, { key: "publisher", label: "Publisher" },
     { key: "installed", label: "Installed", cls: "nowrap" }, { key: "size_mb", label: "Size (MB)", cls: "num" }, { key: "scope", label: "For" }] },
 ];
 
+const doneCol = (done: Record<string, string>): Col => ({ key: "_done", label: "Status", text: (r) => (r.manage?.item && done[itemKey(r.manage.item)]) || (r.broken ? "Broken" : ""),
+  render: (r) => { const m = r.manage?.item && done[itemKey(r.manage.item)]; return m ? <Chip sm tone="ok" icon="check">Changed</Chip> : r.broken ? <Chip sm tone="warn">Broken</Chip> : null; } });
+
+const MANAGED = new Set(["services", "tasks", "startup", "software"]);
+
+/** Clean-up buttons shown in a row's details, plus anything worth reading there. */
+function RowManage({ r, done, mark }: { r: any; done: Record<string, string>; mark: (it: any, msg: string) => void }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 2px", fontSize: 13 }}>
+      {r.description && <div className="muted">{r.description}</div>}
+      {r.flags?.length > 0 && <ul style={{ margin: 0, paddingLeft: 18 }}>{r.flags.map((f: any) => <li key={f.short}><b>{f.short}:</b> {f.text}</li>)}</ul>}
+      {r.manage?.item ? <ManageButtons m={r.manage} done={done[itemKey(r.manage.item)]} onDone={mark} />
+        : <span className="muted">This one can't be changed from NetworkTools.</span>}
+    </div>);
+}
+
 export function ArtifactsView({ d }: { d: any }) {
   const present = SECTIONS.filter((s) => Array.isArray(d[s.key]));
+  const { done, mark } = useDone();
+  const [bulk, setBulk] = useState(false);
+  const [backups, setBackups] = useState(false);
   const [tab, setTab] = useState(present[0]?.key || "events");
   const [q, setQ] = useState("");
   const [onlyFlagged, setOnlyFlagged] = useState(false);
@@ -96,6 +116,8 @@ export function ArtifactsView({ d }: { d: any }) {
   const all: any[] = d[sec.key];
   const rows = all.filter(matches(q)).filter((r) => !onlyFlagged || !sec.warn || sec.warn(r));
   const flaggedCount = sec.warn ? all.filter(sec.warn).length : 0;
+  const managed = MANAGED.has(sec.key);
+  const broken = managed ? all.filter((r) => r.broken && r.manage?.item && !done[itemKey(r.manage.item)]) : [];
   const s = d.logon_summary;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -127,14 +149,22 @@ export function ArtifactsView({ d }: { d: any }) {
       <div className="row wrap" style={{ gap: 10 }}>
         <Search value={q} onChange={setQ} placeholder={`Filter ${sec.label.toLowerCase()}`} />
         {sec.warn && <FilterChip label="Only flagged" icon="alert" on={onlyFlagged} count={flaggedCount} onClick={() => setOnlyFlagged(!onlyFlagged)} />}
+        {broken.length > 0 && <Btn sm kind="danger" icon="trash" onClick={() => setBulk(true)}
+          title="Broken or failed items: missing files, failed services and tasks, leftover program entries">Clean up broken ({broken.length})</Btn>}
+        {managed && <Btn sm kind="ghost" icon="history" onClick={() => setBackups(true)}>Backups and undo</Btn>}
         <span style={{ marginLeft: "auto" }} className="row">
           <span className="muted" style={{ fontSize: 12.5 }}>{rows.length.toLocaleString()} of {all.length.toLocaleString()}</span>
           <Btn sm icon="download" onClick={() => exportCsv(`${sec.key}-${stamp()}.csv`, sec.cols, rows)} title="The rows shown, as a spreadsheet">Export CSV</Btn>
           <Btn sm icon="download" onClick={() => save(`windows-artifacts-${stamp()}.json`, JSON.stringify(d, null, 2), "application/json")} title="Every section, as JSON">Export all (JSON)</Btn>
         </span>
       </div>
-      <Table key={sec.key} id={sec.key} cols={sec.cols} rows={rows} empty={q || onlyFlagged ? "Nothing matches the filter." : sec.empty}
-        rowClass={(r) => (sec.warn?.(r) && sec.key !== "logons" ? "warnrow" : "")} />
+      {managed && <div className="muted" style={{ fontSize: 12.5, marginTop: -4 }}>Click a row for actions (start, stop, disable, delete, uninstall). Every change is confirmed first, and removals are backed up.</div>}
+      <Table key={sec.key} id={sec.key} cols={managed ? [...sec.cols, doneCol(done)] : sec.cols} rows={rows} empty={q || onlyFlagged ? "Nothing matches the filter." : sec.empty}
+        rowClass={(r) => (sec.warn?.(r) && sec.key !== "logons" ? "warnrow" : "")}
+        detail={managed ? (r) => <RowManage r={r} done={done} mark={mark} /> : undefined} />
+      {bulk && <ManageDialog title="Clean up" entries={broken.map((r) => ({ item: r.manage.item, action: REMOVE[r.manage.item.kind] }))}
+        onClose={() => setBulk(false)} onDone={(it, r) => r.ok && mark(it, r.message)} />}
+      {backups && <BackupsDialog onClose={() => setBackups(false)} />}
     </div>
   );
 }
@@ -154,7 +184,7 @@ const sigText = (e: any) => {
 
 const AUTO_COLS: Col[] = [
   { key: "verdict", label: "", render: (e) => <Chip sm tone={VERDICT[e.verdict].tone}>{VERDICT[e.verdict].label}</Chip>, text: (e) => VERDICT[e.verdict].label },
-  { key: "name", label: "Entry", render: (e) => <span>{e.name}{!e.enabled && <> <Chip sm>Disabled</Chip></>}<br /><small className="muted">{e.category}</small></span> },
+  { key: "name", label: "Entry", render: (e) => <span>{e.name}{!e.enabled && <> <Chip sm>Disabled</Chip></>}{e.broken && <> <Chip sm tone="warn">Broken</Chip></>}<br /><small className="muted">{e.category}</small></span> },
   { key: "command", label: "Runs", render: (e) => <span>{small(e.file || e.command)}{e.company && <><br /><small className="muted">{e.company}{e.product && e.product !== e.company ? ` · ${e.product}` : ""}</small></>}</span>, text: (e) => e.command },
   { key: "signer", label: "Signed by", render: (e) => {
     const t = sigText(e); const s = (e.sig_status || "").toLowerCase();
@@ -169,13 +199,20 @@ export function AutorunsView({ r }: { r: any }) {
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
   const [only, setOnly] = useState(false);
+  const [onlyBroken, setOnlyBroken] = useState(false);
+  const { done, mark } = useDone();
+  const [bulk, setBulk] = useState(false);
+  const [backups, setBackups] = useState(false);
+  const isDone = (e: any) => !!(e.manage?.item && done[itemKey(e.manage.item)]);
+  const broken = r.entries.filter((e: any) => e.broken);
+  const cleanable = broken.filter((e: any) => e.manage?.item && !isDone(e));
   const s = r.summary;
   const cats = useMemo(() => {
     const m: Record<string, number> = {};
     r.entries.forEach((e: any) => { m[e.category] = (m[e.category] || 0) + 1; });
     return Object.entries(m).sort((a, b) => b[1] - a[1]);
   }, [r]);
-  const rows = r.entries.filter(matches(q)).filter((e: any) => (!cat || e.category === cat) && (!only || e.verdict !== "ok"));
+  const rows = r.entries.filter(matches(q)).filter((e: any) => (!cat || e.category === cat) && (!only || e.verdict !== "ok") && (!onlyBroken || e.broken));
   const reveal = (path: string) => post("/api/reveal", { path }).catch((e) => toast(e.message, "bad"));
   const copy = (t: string) => navigator.clipboard.writeText(t).then(() => toast("Copied"));
   return (
@@ -186,7 +223,7 @@ export function AutorunsView({ r }: { r: any }) {
         <div><b style={{ color: s.bad ? "var(--bad)" : undefined }}>{s.bad}</b><small>look suspicious</small></div>
         <div><b style={{ color: s.warn ? "var(--warn)" : undefined }}>{s.warn}</b><small>worth a look</small></div>
         <div><b>{s.unsigned}</b><small>unsigned files</small></div>
-        <div><b>{s.missing}</b><small>point at missing files</small></div>
+        <div><b style={{ color: s.broken ? "var(--warn)" : undefined }}>{s.broken ?? s.missing}</b><small>broken or failed</small></div>
         <div><b>{s.hidden_microsoft}</b><small>Microsoft entries hidden</small></div>
       </div>
       <div className="row wrap" style={{ gap: 6 }}>
@@ -196,6 +233,10 @@ export function AutorunsView({ r }: { r: any }) {
       <div className="row wrap" style={{ gap: 10 }}>
         <Search value={q} onChange={setQ} placeholder="Filter by name, path, signer, hash" />
         <FilterChip label="Only flagged" icon="alert" on={only} count={s.bad + s.warn} onClick={() => setOnly(!only)} />
+        <FilterChip label="Only broken" icon="alert" on={onlyBroken} count={broken.length} onClick={() => setOnlyBroken(!onlyBroken)} />
+        {cleanable.length > 0 && <Btn sm kind="danger" icon="trash" onClick={() => setBulk(true)}
+          title="Entries whose file is missing, services that failed to start, tasks whose last run failed">Clean up broken ({cleanable.length})</Btn>}
+        <Btn sm kind="ghost" icon="history" onClick={() => setBackups(true)}>Backups and undo</Btn>
         <span style={{ marginLeft: "auto" }} className="row">
           <span className="muted" style={{ fontSize: 12.5 }}>{rows.length} shown · click a row for details</span>
           <Btn sm icon="download" onClick={() => exportCsv(`autoruns-${stamp()}.csv`, [...AUTO_COLS, ...CSV_EXTRA], rows)}>Export CSV</Btn>
@@ -215,6 +256,10 @@ export function AutorunsView({ r }: { r: any }) {
             <span className="muted">SHA-256</span><span>{e.sha256 ? small(e.sha256) : r.hashes ? "—" : "Not worked out (turned off)"}</span>
             {e.flags.length > 0 && <><span className="muted">Why flagged</span>
               <ul style={{ margin: 0, paddingLeft: 18 }}>{e.flags.map((f: any) => <li key={f.short}><b>{f.short}:</b> {f.text}</li>)}</ul></>}
+            <span className="muted">Clean up</span>
+            <span>{e.manage?.note ? <ManageButtons m={e.manage} onDone={mark} />
+              : e.manage?.item ? <ManageButtons m={e.manage} done={done[itemKey(e.manage.item)]} onDone={mark} />
+              : <span className="muted">This entry can't be changed from NetworkTools.</span>}</span>
             <span />
             <span className="row wrap" style={{ gap: 6, marginTop: 4 }}>
               {e.file && !e.missing && <Btn sm icon="folder" onClick={() => reveal(e.file)}>Show file</Btn>}
@@ -224,6 +269,9 @@ export function AutorunsView({ r }: { r: any }) {
               <Btn sm icon="copy" onClick={() => copy(e.command)}>Copy command</Btn>
             </span>
           </div>)} />
+      {bulk && <ManageDialog title="Clean up" entries={cleanable.map((e: any) => ({ item: e.manage.item, action: REMOVE[e.manage.item.kind] }))}
+        onClose={() => setBulk(false)} onDone={(it, res) => res.ok && mark(it, res.message)} />}
+      {backups && <BackupsDialog onClose={() => setBackups(false)} />}
     </div>
   );
 }
