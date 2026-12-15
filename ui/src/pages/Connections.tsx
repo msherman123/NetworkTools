@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { AddrMenu, DataGrid } from "../grid";
 import { useApp } from "../App";
@@ -20,7 +20,7 @@ interface Group { key: string; title: string; sub: string; rows: Row[]; pid: num
 
 /** Split view: a quiet list on the left, everything about the selected process or host on the right.
  *  End and Restart live only in the detail pane, next to what they act on. */
-export default function Connections() {
+export default function Connections({ arg }: { arg?: string }) {
   const [snap, setSnap] = useState<Snap | null>(null);
   const [paused, setPaused] = useState(false);
   const [view, setView] = useState<View>("process");
@@ -30,6 +30,7 @@ export default function Connections() {
   const [sel, setSel] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const [act, setAct] = useState<{ pid: number; action: ProcAction } | null>(null);
+  const { setTrail, toast } = useApp();
 
   useEffect(() => {
     if (paused) return;
@@ -70,8 +71,21 @@ export default function Connections() {
     }).sort((a, b) => b.rows.length - a.rows.length);
   }, [rows, view]);
 
+  // #/connections/<pid> (from Processes): open that process, in Listening if it only listens
+  const wanted = useRef<number | null>(null);
+  useEffect(() => { const n = Number(arg); wanted.current = arg && Number.isInteger(n) && n > 0 ? n : null; }, [arg]);
+  useEffect(() => {
+    if (!snap || wanted.current === null) return;
+    const pid = wanted.current;
+    wanted.current = null;
+    const mine = snap.rows.filter((r) => r.pid === pid);
+    const r = mine.find((x) => x.remote) || mine[0];
+    if (!r) { toast(`Process ${pid} has no network connections right now.`, "bad"); return; }
+    const v: View = r.remote ? "process" : "listening";
+    setExt(false); setProto(""); setQ(""); setView(v); setSel(keyOf(r, v));
+  }, [snap]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const selected = groups.find((g) => g.key === sel) || null;
-  const { setTrail } = useApp();
   const trail = selected ? selected.title : null;
   useEffect(() => { setTrail(trail); }, [trail]); // eslint-disable-line react-hooks/exhaustive-deps
   const s = snap?.stats;
@@ -202,11 +216,12 @@ function ProcessDetail({ g, view, onAct }: { g: Group; view: View; onAct: (pid: 
       <div className="grid g2">
         <section className="card">
           <div className="card-head"><h2>Process</h2></div>
-          <ProcessDetails key={`${g.pid}`} pid={g.pid} />
+          <ProcessDetails key={`${g.pid}`} pid={g.pid} onPick={(pid) => go(`processes/${pid}`)} />
         </section>
         <section className="card">
           <div className="card-head"><h2>Next steps</h2></div>
           <div className="col" style={{ gap: 8, alignItems: "flex-start" }}>
+            {g.pid ? <Btn icon="cpu" onClick={() => go(`processes/${g.pid}`)}>Open in Processes</Btn> : null}
             <Btn icon="capture" onClick={() => runTool("packet_capture", { process: g.title }, false)}>Capture its traffic</Btn>
             <Btn icon="shield" onClick={() => go("tools/persistence_check")}>Open Persistence check</Btn>
             {exe && <Btn kind="ghost" icon="copy" onClick={() => navigator.clipboard.writeText(exe)}>Copy program path</Btn>}
