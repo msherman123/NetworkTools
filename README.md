@@ -11,7 +11,9 @@ cd D:\Projects\NetworkTools
 
 The first run creates `engine\.venv` and installs the engine (needs Python 3.11+); later runs update it when dependencies change. The app opens in your browser, normally at http://127.0.0.1:8765. If another program uses that port, it picks the next free one and says so. Stop it with Ctrl+C. Settings has a button that puts a NetworkTools shortcut on your desktop.
 
-Run as administrator to see every process on the Connections page and to allow Nmap SYN scans and OS detection.
+Run as administrator to see every process on the Connections and Processes pages and to allow Nmap SYN scans and OS detection.
+
+**Processes** lists everything running on this PC (Task Manager style: CPU, memory, user, services, network use) with the same End and Restart as Connections. Core Windows processes, processes that host a core Windows service, and the engine itself are refused. Anything you end from the app is listed under **Recently ended** until the engine stops, so you can start it again with the same command line (or start its services again).
 
 Optional extras, installed from inside the app (Settings, or the Install add-ons tool, which uses winget):
 - **Nmap** for full port and service scans. Without it a built-in scanner checks about 50 common ports.

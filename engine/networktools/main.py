@@ -543,12 +543,30 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     async def live_connections() -> dict[str, Any]:
         return await asyncio.get_running_loop().run_in_executor(None, connections.snapshot)
 
-    # ---- processes (from Connections) ---------------------------------------------
+    # ---- processes (Processes page and Connections) --------------------------------
     async def _proc(fn, *args):
         try:
             return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
         except processes.ProcessError as e:
             raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/processes")
+    async def process_list() -> dict[str, Any]:
+        return await _proc(processes.listing)
+
+    # declared before /api/processes/{pid} so "ended" is not read as a PID
+    @app.get("/api/processes/ended")
+    async def processes_ended() -> list[dict[str, Any]]:
+        return processes.ended_list()
+
+    @app.post("/api/processes/ended/{eid}/start")
+    async def process_start_again(eid: str) -> dict[str, Any]:
+        return await _proc(processes.start_ended, eid)
+
+    @app.delete("/api/processes/ended/{eid}")
+    async def process_forget(eid: str) -> dict[str, Any]:
+        processes.forget_ended(eid)
+        return {"ok": True}
 
     @app.get("/api/processes/{pid}")
     async def process_details(pid: int) -> dict[str, Any]:
