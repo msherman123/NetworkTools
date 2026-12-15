@@ -138,8 +138,8 @@ function KeyValue({ title, rows, cols }: { title: string; rows: any[]; cols: any
   );
 }
 
-/** Export, copy and run again, the same on every tool's results. */
-export function ResultsToolbar({ jobId, tool, onRunAgain }: { jobId: string; tool: { id: string; name: string }; onRunAgain?: () => void }) {
+/** Export, copy, run again and clear, the same on every tool's results. */
+export function ResultsToolbar({ jobId, tool, onRunAgain, onClear }: { jobId: string; tool: { id: string; name: string }; onRunAgain?: () => void; onClear?: () => void }) {
   const { toast } = useApp();
   const [menu, setMenu] = useState(false);
   const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
@@ -182,6 +182,7 @@ export function ResultsToolbar({ jobId, tool, onRunAgain }: { jobId: string; too
       </span>
       <button type="button" className="iconbtn sm" title="Copy results" aria-label="Copy results" onClick={copy}><Icon name="copy" size={15} /></button>
       <a className="iconbtn sm" href={`#/jobs/${jobId}`} title="Open in Run history" aria-label="Open in Run history"><Icon name="external" size={15} /></a>
+      {onClear && <Btn sm icon="x" onClick={onClear} title="Clear these results from the page. Run history keeps the run.">Clear results</Btn>}
     </span>
   );
 }
