@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import oui, snmp
+from .. import oui, snmp, snmp_profiles
+from . import base as _base
 from . import register
 from ._util import check_host
 from .base import Field, Tool, ToolError
@@ -24,7 +25,7 @@ class SnmpWalk(Tool):
     id = "snmp_walk"
     section = "infrastructure"
     order = 10
-    basic = ['host', 'version', 'community', 'user', 'auth', 'auth_key', 'priv', 'priv_key']
+    basic = ['host', 'profile', 'version', 'community', 'user', 'auth', 'auth_key', 'priv', 'priv_key', 'save_as']
     subgroup = "Switches and routers"
     name = "SNMP walk"
     category = "Infrastructure"
@@ -34,14 +35,19 @@ class SnmpWalk(Tool):
                    "and traffic, LLDP and CDP neighbors, VLANs, the MAC address table and the ARP table.")
     fields = [
         Field("host", "Device", required=True, placeholder="192.168.1.2"),
+        Field("profile", "Credentials", "select", "", [{"value": "", "label": "Type them in"}],
+              help="Saved credentials are kept encrypted for your Windows account. Manage them in Settings > Integrations."),
         Field("version", "SNMP version", "select", "v2c", [{"value": "v2c", "label": "v2c"}, {"value": "v1", "label": "v1"},
-                                                          {"value": "v3", "label": "v3"}]),
-        Field("community", "Community", "password", "", help="Leave empty to use 'public'. Never saved.", show_if={"version": ["v1", "v2c"]}),
-        Field("user", "v3 user name", show_if={"version": ["v3"]}),
-        Field("auth", "v3 authentication", "select", "SHA", [{"value": k, "label": k} for k in snmp.AUTH], show_if={"version": ["v3"]}),
-        Field("auth_key", "v3 authentication password", "password", show_if={"version": ["v3"]}),
-        Field("priv", "v3 encryption", "select", "AES", [{"value": k, "label": k} for k in snmp.PRIV], show_if={"version": ["v3"]}),
-        Field("priv_key", "v3 encryption password", "password", show_if={"version": ["v3"]}),
+                                                          {"value": "v3", "label": "v3"}], show_if={"profile": [""]}),
+        Field("community", "Community", "password", "", help="Leave empty to use 'public'.",
+              show_if={"version": ["v1", "v2c"], "profile": [""]}),
+        Field("user", "v3 user name", show_if={"version": ["v3"], "profile": [""]}),
+        Field("auth", "v3 authentication", "select", "SHA", [{"value": k, "label": k} for k in snmp.AUTH], show_if={"version": ["v3"], "profile": [""]}),
+        Field("auth_key", "v3 authentication password", "password", show_if={"version": ["v3"], "profile": [""]}),
+        Field("priv", "v3 encryption", "select", "AES", [{"value": k, "label": k} for k in snmp.PRIV], show_if={"version": ["v3"], "profile": [""]}),
+        Field("priv_key", "v3 encryption password", "password", show_if={"version": ["v3"], "profile": [""]}),
+        Field("save_as", "Save these credentials as", placeholder="Core switches", show_if={"profile": [""]},
+              help="Optional. Saved only if the device answers, encrypted for your Windows account."),
         Field("port", "Port", "int", 161),
         Field("interfaces", "Interfaces and IP addresses", "bool", True),
         Field("neighbors", "LLDP and CDP neighbors", "bool", True),
@@ -52,8 +58,27 @@ class SnmpWalk(Tool):
               help="Any subtree, shown raw under 'Custom walk'"),
     ]
 
+    def describe(self) -> dict[str, Any]:
+        d = super().describe()
+        db = _base.CONTEXT_DB
+        try:
+            saved = snmp_profiles.public(db) if db is not None else []
+        except Exception:  # the app's database is closed (tests, shutdown)
+            saved = []
+        for f in d["fields"]:
+            if f["name"] == "profile":
+                f["options"] = [{"value": "", "label": "Type them in"}] + [
+                    {"value": p["name"], "label": f"{p['name']} ({p['version']}{', ' + p['user'] if p['user'] else ''})"} for p in saved]
+        return d
+
     async def run(self, ctx, params: dict[str, Any]) -> str:
         host = check_host(params["host"])
+        if params.get("profile"):
+            try:
+                params = {**params, **snmp_profiles.load(ctx.db, params["profile"])}
+            except ValueError as e:
+                raise ToolError(str(e)) from None
+            await ctx.log(f"Using saved credentials '{params['profile']}'")
         oid = (params.get("oid") or "").strip().lstrip(".")
         if oid and not all(p.isdigit() for p in oid.split(".")):
             raise ToolError("The extra OID must be numbers and dots, for example 1.3.6.1.2.1.47")
@@ -104,6 +129,12 @@ class SnmpWalk(Tool):
         ctx.db.upsert_device({"ip": host, "name": None, "hostname": name if name != host else None,
                               "kind": "Network device", "extra": {"snmp": {k: sysinfo.get(k) for k in ("name", "description", "location")}}}, "LAN")
         await ctx.data("snmp", out)
+        if params.get("save_as") and not params.get("profile"):
+            try:
+                snmp_profiles.save(ctx.db, params["save_as"], params)
+                await ctx.log(f"Saved these credentials as '{params['save_as'].strip()}'. Pick them under Credentials next time.")
+            except ValueError as e:
+                await ctx.log(f"Could not save the credentials: {e}")
         parts = [f"{len(ifs)} interfaces" if params.get("interfaces") else "",
                  f"{len(out.get('neighbors', []))} neighbors" if params.get("neighbors") else "",
                  f"{len(out.get('vlans', []))} VLANs" if params.get("vlans") else "",

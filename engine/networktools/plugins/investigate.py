@@ -6,7 +6,7 @@ import re
 import time
 from typing import Any, Awaitable, Callable
 
-from .. import authcheck, certs, config, cve, keys as apikeys, mail, netinfo, netnames, netpos, netsvc, oui, probes, reputation, risk, services, tlsfp, webdepth, winactions
+from .. import authcheck, certs, config, cve, domain, keys as apikeys, mail, netinfo, netnames, netpos, netsvc, oui, probes, reputation, risk, services, tlsfp, webdepth, winactions
 from ..parsers import parse_neighbors
 from ..recon import upnp_label
 from . import register
@@ -64,7 +64,18 @@ class Investigate(Tool):
         ip = await resolve(host)
         started = time.time()
         await ctx.data("target", {"host": host, "ip": ip})
+        dom_task = None
+        if domain.is_domain(host):
+            async def dom() -> None:
+                try:
+                    info = await domain.gather(host)
+                except Exception as e:  # never stop the dossier for this
+                    info = {"name": host, "error": str(e)[:200]}
+                await ctx.data("domain", info)
+            dom_task = asyncio.create_task(dom())
         r = await self._one(ctx, ip, params, ctx.data, progress=True)
+        if dom_task:
+            await dom_task
         await ctx.progress(5, 5, "Done")
         return f"{r['name'] or ip}: {self._summary(r)} ({time.time() - started:.0f} s)"
 

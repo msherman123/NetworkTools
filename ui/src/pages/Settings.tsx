@@ -7,6 +7,7 @@ import { Icon } from "../icons";
 import { THEMES } from "../theme";
 import { Btn, Chip, PageHead, Segmented, Tabs } from "../ui";
 import { ADDON_LABEL } from "./Tools";
+import { FirewallBlocksCard } from "../security";
 
 const TABS = [{ id: "general", label: "General", icon: "settings" }, { id: "appearance", label: "Appearance", icon: "palette" },
   { id: "addons", label: "Add-ons", icon: "install" }, { id: "integrations", label: "Integrations", icon: "external" },
@@ -148,10 +149,11 @@ export default function Settings({ arg }: { arg?: string }) {
           <p className="dim" style={{ marginTop: 0 }}>Every startup entry, service, task or program entry removed from NetworkTools is backed up first. Restore puts it back.</p>
           <div><Btn icon="history" onClick={() => setBackups(true)}>Open backups</Btn></div>
         </section>
+        <FirewallBlocksCard />
         <section className="card">
           <div className="card-head"><h2>Online lookups</h2></div>
           <ul className="dim" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
-            <li>Owner lookups (Traceroute, Host dossier, DNS leak test) ask Team Cymru's public DNS service, for public addresses only.</li>
+            <li>Owner lookups (Traceroute, Host dossier, DNS leak test, Connections) ask Team Cymru's public DNS service, for public addresses only.</li>
             <li>CVE checks in the Host dossier ask the NIST NVD service, only when you tick that option.</li>
             <li>The DNS tools query the public resolvers they list.</li>
           </ul>
@@ -242,6 +244,38 @@ function Integrations({ toast }: { toast: (m: string, t?: "ok" | "bad") => void 
         </div>
         <p className="dim" style={{ marginBottom: 0 }}>The Host dossier uses these for public addresses only. Private addresses never leave this PC.</p>
       </section>
+      <SnmpProfiles />
     </div>
+  );
+}
+
+/** Saved SNMP credentials (made with "Save these credentials as" in SNMP walk). Secrets are never sent to the UI. */
+function SnmpProfiles() {
+  const { toast, go } = useApp();
+  const [d, setD] = useState<{ profiles: any[]; encrypted: boolean } | null>(null);
+  const load = () => api("/api/snmp/profiles").then(setD).catch(() => {});
+  useEffect(() => { load(); }, []);
+  const remove = async (name: string) => {
+    try { await del(`/api/snmp/profiles/${encodeURIComponent(name)}`); toast(`Removed ${name}`); load(); } catch (e: any) { toast(e.message, "bad"); }
+  };
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1" }}>
+      <div className="card-head"><h2>Saved SNMP credentials</h2>
+        <span className="muted" style={{ fontSize: 13 }}>{d?.encrypted ? "Encrypted for your Windows account" : "Stored on this PC"}</span></div>
+      {!d || d.profiles.length === 0 ? (
+        <div className="dim">None yet. In <button className="linkbtn" onClick={() => go("tools/snmp_walk")}>SNMP walk</button>, fill in a community or v3 user and use "Save these credentials as".</div>
+      ) : (
+        <div className="col" style={{ gap: 8 }}>
+          {d.profiles.map((p) => (
+            <div key={p.name} className="row" style={{ gap: 10 }}>
+              <b style={{ flex: 1 }}>{p.name}</b>
+              <Chip sm>{p.version}</Chip>
+              {p.user && <span className="mono muted" style={{ fontSize: 12.5 }}>{p.user}</span>}
+              <Btn sm icon="trash" onClick={() => remove(p.name)}>Remove</Btn>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

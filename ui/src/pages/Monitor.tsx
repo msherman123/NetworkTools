@@ -8,7 +8,7 @@ import { NetworkWatch } from "./Watch";
 import { ConfirmDialog } from "../manage";
 import { Rechecks } from "./Investigate";
 
-interface Target { id: number; name: string; host: string; kind: "ping" | "tcp"; port: number | null; interval_s: number; fail_after: number;
+interface Target { id: number; name: string; host: string; kind: "ping" | "tcp" | "http" | "cert"; port: number | null; note?: string; interval_s: number; fail_after: number;
   enabled: boolean; status: string; since: number | null; last_check: number | null; last_latency: number | null; uptime_24h: number | null;
   loss_1h: number | null; avg_1h: number | null; spark: number[] }
 export interface Alert { id: number; ts: number; source: string; level: string; title: string; detail: string; seen: boolean; data: any }
@@ -21,6 +21,8 @@ function dur(s: number): string {
   if (s < 172800) return `${(s / 3600).toFixed(1)} h`;
   return `${Math.floor(s / 86400)} days`;
 }
+
+const checkLabel = (t: Target) => (t.kind === "tcp" ? `TCP ${t.port}` : t.kind === "http" ? "Web page" : t.kind === "cert" ? `Certificate ${t.port || 443}` : "Ping");
 
 function Spark({ values }: { values: number[] }) {
   if (values.length < 2) return <span className="muted">—</span>;
@@ -81,7 +83,8 @@ function AddForm({ onAdded }: { onAdded: () => void }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await post("/api/monitor", { name: f.name, host: f.host.trim(), kind: f.kind, port: f.kind === "tcp" ? Number(f.port) : null,
+      await post("/api/monitor", { name: f.name, host: f.host.trim(), kind: f.kind,
+        port: f.kind === "tcp" || (f.kind === "cert" && f.port) ? Number(f.port) : null,
         interval_s: Number(f.interval_s), fail_after: Number(f.fail_after) });
       setF((s) => ({ ...s, name: "", host: "", port: "" }));
       onAdded();
@@ -93,15 +96,17 @@ function AddForm({ onAdded }: { onAdded: () => void }) {
   };
   return (
     <form className="formgrid" onSubmit={submit} style={{ alignItems: "end" }}>
-      <label className="field span2"><span>Device</span>
-        <input className="input" list="mon-devices" required placeholder="IP address or host name" value={f.host}
+      <label className="field span2"><span>{f.kind === "http" ? "Web address" : "Device"}</span>
+        <input className="input" list="mon-devices" required placeholder={f.kind === "http" ? "https://192.168.1.10:8443/health" : "IP address or host name"} value={f.host}
           onChange={(e) => { set("host", e.target.value); pick(e.target.value); }} />
         <datalist id="mon-devices">{devices.filter((d) => d.ip).map((d) => <option key={d.id} value={d.ip!}>{d.name || d.hostname || d.vendor || ""}</option>)}</datalist>
       </label>
       <label className="field"><span>Name <span className="opt">(optional)</span></span><input className="input" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="NAS" /></label>
       <label className="field"><span>Check</span>
-        <select className="input" value={f.kind} onChange={(e) => set("kind", e.target.value)}><option value="ping">Ping</option><option value="tcp">TCP port</option></select></label>
-      {f.kind === "tcp" && <label className="field"><span>Port</span><input className="input" type="number" min={1} max={65535} required value={f.port} onChange={(e) => set("port", e.target.value)} placeholder="443" /></label>}
+        <select className="input" value={f.kind} onChange={(e) => set("kind", e.target.value)}>
+          <option value="ping">Ping</option><option value="tcp">TCP port</option><option value="http">Web page</option>
+          <option value="cert">Certificate expiry</option></select></label>
+      {(f.kind === "tcp" || f.kind === "cert") && <label className="field"><span>Port</span><input className="input" type="number" min={1} max={65535} required={f.kind === "tcp"} value={f.port} onChange={(e) => set("port", e.target.value)} placeholder="443" /></label>}
       <label className="field"><span>Every (seconds)</span><input className="input" type="number" min={5} max={3600} value={f.interval_s} onChange={(e) => set("interval_s", e.target.value)} /></label>
       <label className="field"><span>Alert after failures</span><input className="input" type="number" min={1} max={20} value={f.fail_after} onChange={(e) => set("fail_after", e.target.value)} /></label>
       <Btn type="submit" kind="primary" icon="plus">Add</Btn>
@@ -202,7 +207,7 @@ export default function Monitor({ arg }: { arg?: string }) {
                   { key: "status", label: "Status", value: (t) => (STATUS[t.status] || ["—"])[0], render: (t) => { const [label, tone] = STATUS[t.status] || ["—", "neutral"];
                     return <span className="nowrap"><Chip sm tone={tone}>{label}</Chip>{t.since && t.status !== "paused" && t.status !== "pending" ? <small className="muted"> {dur(Date.now() / 1000 - t.since)}</small> : null}</span>; } },
                   { key: "host", label: "Device", value: (t) => t.name || t.host, addr: false, render: (t) => <span className="addrcell"><span className="stack"><b style={{ fontWeight: 600 }}>{t.name || t.host}</b>{t.name && <small className="mono">{t.host}</small>}</span><AddrMenu value={t.host} /></span> },
-                  { key: "kind", label: "Check", value: (t) => (t.kind === "tcp" ? `TCP ${t.port}` : "Ping"), render: (t) => <span className="nowrap">{t.kind === "tcp" ? `TCP ${t.port}` : "Ping"} <small className="muted">every {t.interval_s}s</small></span> },
+                  { key: "kind", label: "Check", value: (t) => checkLabel(t), render: (t) => <span className="stack"><span className="nowrap">{checkLabel(t)} <small className="muted">every {t.interval_s}s</small></span>{t.note && <small className="muted ellipsis" style={{ maxWidth: 260, display: "block" }} title={t.note}>{t.note}</small>}</span> },
                   { key: "last_latency", label: "Last", num: true, render: (t) => (t.last_latency !== null ? `${t.last_latency} ms` : "—") },
                   { key: "avg_1h", label: "Avg 1 h", num: true, render: (t) => (t.avg_1h !== null ? `${t.avg_1h} ms` : "—") },
                   { key: "loss_1h", label: "Loss 1 h", num: true, render: (t) => (t.loss_1h !== null ? `${t.loss_1h}%` : "—") },

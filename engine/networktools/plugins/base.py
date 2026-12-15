@@ -35,6 +35,10 @@ class ToolError(Exception):
     """A failure with a message meant for the person using the app."""
 
 
+# The database of the running app, for tools whose settings list saved items (set by main.create_app)
+CONTEXT_DB: "Database | None" = None
+
+
 class Tool:
     id: str = ""
     name: str = ""

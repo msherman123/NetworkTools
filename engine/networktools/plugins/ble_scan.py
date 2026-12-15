@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from .. import bt_names
+from .. import bt_names, netcheck
 from . import register
 from .base import Field, Tool, ToolError
 
@@ -15,7 +16,8 @@ class BleScan(Tool):
     name = "Bluetooth LE scanner"
     category = "Wireless"
     icon = "bluetooth"
-    description = "Bluetooth LE devices nearby with product names (AirTag, AirPods, trackers, watches), maker and signal."
+    description = ("Bluetooth LE devices nearby with product names (AirTag, AirPods, Galaxy Buds, trackers, watches), maker, "
+                   "signal, and devices that keep turning up wherever you go.")
     fields = [Field("seconds", "Scan time (seconds)", "int", 10)]
 
     async def run(self, ctx, params: dict[str, Any]) -> str:
@@ -27,16 +29,30 @@ class BleScan(Tool):
         await ctx.log(f"Scanning for {seconds} seconds…")
         cols = [
             {"key": "name", "label": "Name"}, {"key": "product", "label": "Product"}, {"key": "maker", "label": "Maker"},
-            {"key": "rssi", "label": "Signal"}, {"key": "address", "label": "Address"}, {"key": "lan", "label": "Also on LAN at"},
+            {"key": "rssi", "label": "Signal"}, {"key": "seen", "label": "Seen with me", "kind": "status"},
+            {"key": "address", "label": "Address"}, {"key": "lan", "label": "Also on LAN at"},
         ]
-        lan_by_ip = {d["ip"]: d for d in ctx.db.list_devices() if d.get("ip")}
+        devices = ctx.db.list_devices()
+        lan_by_ip = {d["ip"]: d for d in devices if d.get("ip")}
+        places_before = {d["bt_address"]: (d.get("extra") or {}).get("places") or {} for d in devices if d.get("bt_address")}
+        place = await netcheck.place_id()
+        now = int(time.time())
+
+        def seen_with_me(address: str) -> tuple[str, dict[str, int]]:
+            places = dict(places_before.get(address) or {})
+            if place:
+                places[place] = now
+            n = len(places)
+            return (f"Check: {n} places" if n >= 2 else ""), places
         found: dict[str, tuple[Any, Any]] = {}
 
         def rows_of(save: bool) -> list[dict[str, Any]]:
             rows = []
             for address, (device, adv) in list(found.items()):
                 info = bt_names.describe(adv.manufacturer_data or {}, list(adv.service_uuids or []),
-                                         {k: bytes(v) for k, v in (adv.service_data or {}).items()})
+                                         {k: bytes(v) for k, v in (adv.service_data or {}).items()},
+                                         adv.local_name or device.name)
+                seen, places = seen_with_me(address)
                 lan = lan_by_ip.get(info["ip"]) if info["ip"] else None
                 lan_name = (lan.get("name") or lan.get("hostname")) if lan else None
                 name = adv.local_name or device.name or lan_name or ""
@@ -46,10 +62,12 @@ class BleScan(Tool):
                              "manufacturer_data": {f"0x{k:04X}": bytes(v).hex() for k, v in (adv.manufacturer_data or {}).items()}}
                     if info["ip"]:
                         extra["lan_ip"] = info["ip"]
+                    if places:
+                        extra["places"] = dict(sorted(places.items(), key=lambda kv: -kv[1])[:20])
                     ctx.db.upsert_device({"bt_address": address, "name": name or None, "kind": product or "Bluetooth LE device",
                                           "rssi": adv.rssi, "vendor": info["vendor"], "extra": extra}, "Bluetooth LE")
                 rows.append({"name": name or "(no name)", "product": product or "—", "maker": info["vendor"] or "—",
-                             "address": address, "rssi": f"{adv.rssi} dBm", "lan": info["ip"] or "—"})
+                             "address": address, "rssi": f"{adv.rssi} dBm", "lan": info["ip"] or "—", "seen": seen})
             rows.sort(key=lambda r: -int(r["rssi"].split()[0]))
             return rows
 
@@ -73,9 +91,16 @@ class BleScan(Tool):
         rows = rows_of(True)
         await ctx.table("Bluetooth LE devices", cols, rows)
         named = sum(1 for r in rows if r["product"] != "—")
+        following = [r for r in rows if r["seen"]]
+        if not place:
+            await ctx.log("Could not tell where this PC is (no gateway), so 'Seen with me' was not updated this time.")
+        if following:
+            await ctx.log(f"{len(following)} device(s) were also heard at other places you scanned from. Your own phone and "
+                          "watch will show here; anything else that follows you is worth a look. Apple and Samsung trackers "
+                          "change address every few minutes, so also check for 'away from its owner'.")
         if not bt_names.available():
             await ctx.log("Tip: run MAC vendor lookup once to download the Bluetooth maker list for more names.")
-        return f"{len(rows)} Bluetooth LE devices, {named} identified"
+        return f"{len(rows)} Bluetooth LE devices, {named} identified" + (f", {len(following)} seen at other places" if following else "")
 
 
 register(BleScan())

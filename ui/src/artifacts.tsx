@@ -186,7 +186,7 @@ const sigText = (e: any) => {
 
 const AUTO_COLS: Col[] = [
   { key: "verdict", label: "", render: (e) => <Chip sm tone={VERDICT[e.verdict].tone}>{VERDICT[e.verdict].label}</Chip>, text: (e) => VERDICT[e.verdict].label },
-  { key: "name", label: "Entry", render: (e) => <span>{e.name}{!e.enabled && <> <Chip sm>Disabled</Chip></>}{e.broken && <> <Chip sm tone="warn">Broken</Chip></>}<br /><small className="muted">{e.category}</small></span> },
+  { key: "name", label: "Entry", render: (e) => <span>{e.name}{e.new && <> <Chip sm tone="accent">New</Chip></>}{!e.enabled && <> <Chip sm>Disabled</Chip></>}{e.broken && <> <Chip sm tone="warn">Broken</Chip></>}<br /><small className="muted">{e.category}</small></span> },
   { key: "command", label: "Runs", render: (e) => <span>{small(e.file || e.command)}{e.company && <><br /><small className="muted">{e.company}{e.product && e.product !== e.company ? ` · ${e.product}` : ""}</small></>}</span>, text: (e) => e.command },
   { key: "signer", label: "Signed by", render: (e) => {
     const t = sigText(e); const s = (e.sig_status || "").toLowerCase();
@@ -197,6 +197,8 @@ const CSV_EXTRA: Col[] = [{ key: "category", label: "Category" }, { key: "locati
   { key: "sha256", label: "SHA-256" }, { key: "enabled", label: "Enabled" }];
 
 export function AutorunsView({ r }: { r: any }) {
+  const [onlyNew, setOnlyNew] = useState(false);
+  const [unsigned, setUnsigned] = useState(false);
   const { toast } = useApp();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
@@ -207,7 +209,8 @@ export function AutorunsView({ r }: { r: any }) {
   const [backups, setBackups] = useState(false);
   const isDone = (e: any) => !!(e.manage?.item && done[itemKey(e.manage.item)]);
   const broken = r.entries.filter((e: any) => e.broken);
-  const clearAll = () => { setCat(""); setOnly(false); setOnlyBroken(false); setQ(""); };
+  const clearAll = () => { setCat(""); setOnly(false); setOnlyBroken(false); setOnlyNew(false); setUnsigned(false); setQ(""); };
+  const isUnsigned = (e: any) => !!e.file && (e.sig_status || "").toLowerCase() !== "valid";
   const cleanable = broken.filter((e: any) => e.manage?.item && !isDone(e));
   const s = r.summary;
   const cats = useMemo(() => {
@@ -215,7 +218,7 @@ export function AutorunsView({ r }: { r: any }) {
     r.entries.forEach((e: any) => { m[e.category] = (m[e.category] || 0) + 1; });
     return Object.entries(m).sort((a, b) => b[1] - a[1]);
   }, [r]);
-  const rows = r.entries.filter(matches(q)).filter((e: any) => (!cat || e.category === cat) && (!only || e.verdict !== "ok") && (!onlyBroken || e.broken));
+  const rows = r.entries.filter(matches(q)).filter((e: any) => (!cat || e.category === cat) && (!only || e.verdict !== "ok") && (!onlyBroken || e.broken) && (!onlyNew || e.new) && (!unsigned || isUnsigned(e)));
   const reveal = (path: string) => post("/api/reveal", { path }).catch((e) => toast(e.message, "bad"));
   const copy = (t: string) => navigator.clipboard.writeText(t).then(() => toast("Copied"));
   return (
@@ -227,17 +230,20 @@ export function AutorunsView({ r }: { r: any }) {
         <div><b style={{ color: s.warn ? "var(--warn)" : undefined }}>{s.warn}</b><small>worth a look</small></div>
         <div><b>{s.unsigned}</b><small>unsigned files</small></div>
         <div><b style={{ color: s.broken ? "var(--warn)" : undefined }}>{s.broken ?? s.missing}</b><small>broken or failed</small></div>
+        {s.new !== undefined && <div><b style={{ color: s.new ? "var(--accent)" : undefined }}>{s.first_scan ? "—" : s.new}</b><small>{s.first_scan ? "first scan: remembered for next time" : "new since the last scan"}</small></div>}
         <div><b>{s.hidden_microsoft}</b><small>Microsoft entries hidden</small></div>
       </div>
       <div className="row wrap" style={{ gap: 6 }}>
-        <FilterChip label="All" on={!cat && !only && !onlyBroken && !q} count={r.entries.length} onClick={clearAll} />
+        <FilterChip label="All" on={!cat && !only && !onlyBroken && !onlyNew && !unsigned && !q} count={r.entries.length} onClick={clearAll} />
         {cats.map(([c, n]) => <FilterChip key={c} label={c} on={cat === c} count={n} onClick={() => setCat(cat === c ? "" : c)} />)}
       </div>
       <div className="row wrap" style={{ gap: 10 }}>
         <Search value={q} onChange={setQ} placeholder="Filter by name, path, signer, hash" />
         <FilterChip label="Only flagged" icon="alert" on={only} count={s.bad + s.warn} onClick={() => setOnly(!only)} />
         <FilterChip label="Only broken" icon="alert" on={onlyBroken} count={broken.length} onClick={() => setOnlyBroken(!onlyBroken)} />
-        {(cat || only || onlyBroken || q) && <Btn sm kind="ghost" icon="x" onClick={clearAll}>Clear filters</Btn>}
+        {!s.first_scan && s.new !== undefined && <FilterChip label="New since last scan" icon="star" on={onlyNew} count={s.new} onClick={() => setOnlyNew(!onlyNew)} />}
+        <FilterChip label="Not signed" icon="shield" on={unsigned} count={r.entries.filter(isUnsigned).length} onClick={() => setUnsigned(!unsigned)} />
+        {(cat || only || onlyBroken || onlyNew || unsigned || q) && <Btn sm kind="ghost" icon="x" onClick={clearAll}>Clear filters</Btn>}
         {cleanable.length > 0 && <Btn sm kind="danger" icon="trash" onClick={() => setBulk(true)}
           title="Entries whose file is missing, services that failed to start, tasks whose last run failed">Clean up broken ({cleanable.length})</Btn>}
         <Btn sm kind="ghost" icon="history" onClick={() => setBackups(true)}>Backups and undo</Btn>

@@ -5,6 +5,7 @@ import { Col, DataGrid, MenuItem, RowMenu } from "../grid";
 import { Icon } from "../icons";
 import { Ended, ProcAction, ProcessActionDialog, ProcessDetails, ProcResult, StartAgainDialog, useEnded, useProcess } from "../process";
 import { Btn, Chip, PageHead, Tabs, Tile } from "../ui";
+import { ProgramFile } from "../security";
 
 interface PRow {
   pid: number; ppid: number | null; name: string; exe: string; user: string; cmdline: string; started: number | null; status: string;
@@ -231,6 +232,13 @@ function ProcPanel({ r, onClose, onPick, onAct }: { r: PRow; onClose: () => void
         <div className="card-head"><h2>Process</h2></div>
         <ProcessDetails pid={r.pid} onPick={onPick} />
       </section>
+
+      {r.exe && (
+        <section className="card">
+          <div className="card-head"><h2>Program file</h2><span className="muted" style={{ fontSize: 13 }}>Signature, hash and reputation</span></div>
+          <ProgramFile pid={r.pid} name={r.name} />
+        </section>
+      )}
 
       <section className="card">
         <div className="card-head"><h2>Next steps</h2></div>

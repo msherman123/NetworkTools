@@ -4,7 +4,7 @@ import { ago, api, clock, dedupeJobs, del, Device, Job, JobEvent, onEvent, patch
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { JobView, statusChip } from "../jobview";
-import { DataGrid, MenuItem, RowMenu } from "../grid";
+import { AddrMenu, DataGrid, MenuItem, RowMenu } from "../grid";
 import { Btn, Chip, deviceIcon, Empty, inCidr, PageHead, realName, Tile } from "../ui";
 
 export default function Investigate({ arg }: { arg?: string }) {
@@ -294,6 +294,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
         {nothing.length > 0 && <div className="dz-nothing"><Icon name="check" size={14} /><span><b>Checked, nothing found:</b> {nothing.join(", ")}</span></div>}
       </div>
       <DzGroup id="identity" title="Identity">
+        {data.domain && <DomainCard d={data.domain} />}
         <section className="card">
           <div className="card-head"><h2>Identity</h2></div>
           {!id ? <div className="muted">Looking…</div> : (
@@ -863,6 +864,7 @@ function reportHtml(ip: string, data: any, extras: Extras = {}): string {
 <style>body{font:14px/1.5 system-ui,Segoe UI,Arial;margin:40px;color:#111;max-width:900px}h1{margin:0}h2{margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ddd;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f5f5f5;width:200px}.muted{color:#666}</style></head><body>
 <h1>Host dossier</h1><p class="muted">${esc(ip)} · generated ${esc(new Date().toLocaleString())}</p>
 ${section("Risk summary", riskHtml)}
+${data.domain && !data.domain.error ? section(`Domain ${data.domain.name}`, `<table>${rows([["Registered as", data.domain.registered], ["Registrar", data.domain.whois?.registrar], ["Registrant", data.domain.whois?.registrant], ["Registered", data.domain.whois?.created], ["Expires", data.domain.whois?.expires], ["Name servers", (data.domain.name_servers || []).join(", ")], ["Addresses", (data.domain.addresses || []).map((a: any) => a.ip + (a.as_name ? ` (${a.as_name})` : "")).join(", ")], ["Mail servers", (data.domain.mail || []).join(", ")], ["SPF", data.domain.spf], ["Subdomains in CT logs", (data.domain.subdomains || []).join(", ")]])}</table>`) : ""}
 ${section("Identity", `<table>${rows([["IP", id.ip], ["Name", id.local_name || id.reverse_dns], ["NetBIOS", id.netbios?.name], ["Workgroup", id.netbios?.workgroup], ["Logged-on user", id.logged_on_user], ["MAC", id.mac], ["Maker", id.vendor], ["Likely OS", id.os_hint]])}</table>`)}
 ${section("Open ports", ports ? `<p>${esc(ports)}</p>` : "")}
 ${section("SSH", fp.ssh ? `<table>${rows([["Version", fp.ssh.banner], ["Host key", fp.ssh.host_key_type], ["Fingerprint", fp.ssh.fingerprint_sha256], ["Auth methods", (fp.ssh.auth_methods || []).join(", ")]])}</table>` : "")}
@@ -917,6 +919,48 @@ function printReport(ip: string, data: any, extras: Extras = {}) {
 interface Extras { connections?: any[]; monitor?: any[]; rechecks?: any[]; tools?: Job[] }
 
 /** A titled group of dossier cards; left out entirely when none of its cards apply. */
+/** A dossier started from a domain name: registration, records, addresses and subdomains from CT logs. */
+function DomainCard({ d }: { d: any }) {
+  const [all, setAll] = useState(false);
+  if (d.error) return <section className="card"><div className="card-head"><h2>Domain {d.name}</h2></div><div className="muted">{d.error}</div></section>;
+  const w = d.whois || {};
+  const expDays = w.expires && /^\d{4}-\d{2}-\d{2}/.test(w.expires) ? Math.floor((Date.parse(w.expires) - Date.now()) / 86400000) : null;
+  const subs: string[] = d.subdomains || [];
+  const recs = d.records || {};
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1" }}>
+      <div className="card-head"><h2>Domain {d.name}</h2>
+        {d.registered !== d.name && <span className="muted" style={{ fontSize: 13 }}>registered as {d.registered}</span>}
+        {expDays !== null && expDays < 30 && <Chip tone={expDays < 0 ? "bad" : "warn"}>{expDays < 0 ? "Registration expired" : `Expires in ${expDays} days`}</Chip>}</div>
+      <div className="grid g2" style={{ gap: 18 }}>
+        <dl className="kv" style={{ gridTemplateColumns: "130px minmax(0,1fr)", margin: 0 }}>
+          <dt>Registrar</dt><dd>{w.registrar || <span className="muted">not given</span>}</dd>
+          {w.registrant && <><dt>Registrant</dt><dd>{w.registrant}{w.country ? ` · ${w.country}` : ""}</dd></>}
+          <dt>Registered</dt><dd>{w.created || "—"}</dd>
+          <dt>Expires</dt><dd>{w.expires || "—"}</dd>
+          {w.updated && <><dt>Updated</dt><dd>{w.updated}</dd></>}
+          <dt>Name servers</dt><dd className="mono" style={{ fontSize: 12.5 }}>{(d.name_servers || []).join(", ") || "—"}</dd>
+          {w.dnssec && <><dt>DNSSEC</dt><dd>{w.dnssec}</dd></>}
+          {w.status?.length > 0 && <><dt>Status</dt><dd style={{ fontSize: 12.5 }}>{w.status.join(", ")}</dd></>}
+        </dl>
+        <dl className="kv" style={{ gridTemplateColumns: "130px minmax(0,1fr)", margin: 0 }}>
+          <dt>Addresses</dt><dd>{(d.addresses || []).length === 0 ? <span className="muted">none</span> : d.addresses.map((a: any) => (
+            <div key={a.ip} className="addrcell"><span className="mono">{a.ip}</span>{a.as_name && <small className="muted"> · {a.as_name}{a.country ? ` · ${a.country}` : ""}</small>}<AddrMenu value={a.ip} /></div>))}</dd>
+          {recs.CNAME && <><dt>Alias of</dt><dd className="mono">{recs.CNAME.join(", ")}</dd></>}
+          <dt>Mail servers</dt><dd className="mono" style={{ fontSize: 12.5 }}>{(d.mail || []).join(", ") || "—"}</dd>
+          <dt>SPF</dt><dd className="mono" style={{ fontSize: 12, overflowWrap: "anywhere" }}>{d.spf || <span className="muted">none</span>}</dd>
+          {recs.CAA && <><dt>CAA</dt><dd className="mono" style={{ fontSize: 12 }}>{recs.CAA.join("; ")}</dd></>}
+        </dl>
+      </div>
+      <div className="label" style={{ marginTop: 16 }}>Subdomains in certificate logs <span className="muted">{d.subdomain_count}</span></div>
+      {subs.length === 0 ? <div className="muted">None found (or crt.sh did not answer).</div> : <>
+        <div className="row wrap" style={{ gap: 6 }}>{(all ? subs : subs.slice(0, 40)).map((n) => <span key={n} className="addrcell"><Chip sm><span className="mono">{n}</span></Chip><AddrMenu value={n} /></span>)}</div>
+        {subs.length > 40 && <button className="linkbtn" style={{ marginTop: 8 }} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${subs.length}`}</button>}
+      </>}
+    </section>
+  );
+}
+
 function DzGroup({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   if (Children.toArray(children).length === 0) return null;
   return (

@@ -18,7 +18,7 @@ def test_port_scan_profiles_without_nmap(monkeypatch):
     d = port_scan.PortScan().describe()
     opts = {o["value"]: o["label"] for f in d["fields"] if f["name"] == "profile" for o in f["options"]}
     assert opts["standard"] == f"Built-in: {len(port_scan.COMMON_PORTS)} common ports"
-    assert all("needs Nmap" in v for k, v in opts.items() if k != "standard")
+    assert all("needs Nmap" in v for k, v in opts.items() if k not in ("standard", "custom"))
     # the class's own field options are left untouched
     assert port_scan.PortScan.fields[1].options[1]["label"] == "Standard: top 1,000 ports"
 

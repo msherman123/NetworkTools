@@ -66,7 +66,7 @@ def test_sections_place_every_tool(tmp_path):
     assert by["troubleshoot"]["tools"] == ["network_check", "ping", "traceroute", "web_request"]
     assert set(by["thispc"]["tools"]) >= {"windows_artifacts", "persistence_check"}
     assert by["utilities"]["tools"][-1] == "install_component"
-    assert tools["traceroute"]["tab"] == "Traceroute" and tools["traceroute"]["basic"] == ["host"]
+    assert tools["traceroute"]["tab"] == "Traceroute" and tools["traceroute"]["basic"] == ["host", "method", "port"]
 
 
 def test_section_menu_from_seven_tools():

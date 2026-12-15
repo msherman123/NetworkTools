@@ -284,6 +284,8 @@ tr:hover .rowacts, .rowacts:focus-within { opacity: 1; }
 .hist .avg { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .hist .band { stroke: var(--accent); opacity: .25; stroke-width: 3; vector-effect: non-scaling-stroke; }
 .hist .loss { fill: var(--bad); }
+.hist .avgdot { fill: var(--accent); }
+.statrow .warn-text { color: var(--warn-text); }
 .hist text { fill: var(--text3); font-size: 10px; }
 .key { display: inline-block; width: 14px; height: 4px; border-radius: 2px; }
 .key.avg { background: var(--accent); } .key.band { background: var(--accent); opacity: .3; height: 8px; } .key.loss { background: var(--bad); opacity: .6; height: 10px; }
