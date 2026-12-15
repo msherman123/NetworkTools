@@ -6,11 +6,11 @@ import { CaptureLive, CaptureView } from "./capture";
 import { RouteView } from "./route";
 import { PingView } from "./ping";
 import { DnsLeakView, DnsView } from "./dns";
-import { WifiView } from "./wifi";
+import { WifiScanView, WifiView } from "./wifi";
 import { HardeningView } from "./hardening";
 import { DrivesView, PartitionsView, RecoveredView, RecycleBinView, VersionsView } from "./recover";
 import { NeighborsView, SnmpView } from "./infra";
-import { Btn, Chip, ErrorBoundary } from "./ui";
+import { Btn, Chip, ErrorBoundary, Signal } from "./ui";
 import { DataGrid, download, toCsv } from "./grid";
 import { Icon } from "./icons";
 
@@ -23,6 +23,7 @@ export const VIEWS: Record<string, (props: { value: any; jobId: string; running:
   dns: ({ value }) => <DnsView d={value} />,
   dnsleak: ({ value }) => <DnsLeakView d={value} />,
   wifi: ({ value }) => <WifiView r={value} />,
+  wifiscan: ({ value }) => <WifiScanView d={value} />,
   snmp: ({ value }) => <SnmpView d={value} />,
   neighbors: ({ value }) => <NeighborsView d={value} />,
   artifacts: ({ value }) => <ArtifactsView d={value} />,
@@ -84,7 +85,8 @@ export function JobView({ jobId }: { jobId: string }) {
   // a tool sends a table again as rows arrive; show only the newest copy of each title, in first-seen order
   const byTitle = new Map<string, JobEvent>();
   events.forEach((e) => { if (e.kind === "table") byTitle.set(String(e.data.title), e); });
-  const tables = [...byTitle.values()];
+  // hidden tables are for exports only: a custom view already shows those rows
+  const tables = [...byTitle.values()].filter((e) => !e.data.hidden);
   const tool = tools.find((t) => t.id === job.tool);
   // newest value of each custom-view data key; a finished view hides its live one
   // only the tool's own view keys count, so another tool's data that happens to share a key is never drawn with it
@@ -122,7 +124,8 @@ export function JobView({ jobId }: { jobId: string }) {
         <DataGrid key={String(t.data.title)} id={`${job.tool}-${String(t.data.title).replace(/ on .*| in .*/, "")}`} title={String(t.data.title)}
           live={t.data.live && running} search={t.data.rows.length > 12}
           cols={t.data.columns.map((c: any) => ({ key: c.key, label: c.label, mono: c.kind !== "status" && /ip|mac|bssid|address|port|value/.test(c.key),
-            render: c.kind === "status" ? (r: any) => statusCell(r[c.key]) : undefined }))}
+            render: c.kind === "status" ? (r: any) => statusCell(r[c.key])
+              : c.kind === "signal" ? (r: any) => <Signal value={r[c.key]} ble={/dbm/i.test(String(r[c.key] ?? ""))} /> : undefined }))}
           rows={t.data.rows} />
       ))}
       {lines.length > 0 && (

@@ -44,7 +44,10 @@ It runs these checks:
 - **Network settings** (This PC): adapters, addresses, gateways, routes, DNS servers and cache, ARP table, hosts file, proxy and saved Wi-Fi profiles, with Flush DNS, Renew DHCP, Restart adapter and Clear ARP cache.
 - **Hardening check** (This PC): firewall, LLMNR, NetBIOS, SMBv1 and signing, Remote Desktop NLA, Guest account, UAC, AutoRun, Remote Registry, WDigest, Defender and BitLocker. Each problem has a Fix (run as administrator) that saves an undo in Settings > Data > Backups and undo.
 - **Serial console** (Connect > Serial): open a COM port in the built-in terminal, with line settings, Find the speed and Send break. **Serial ports** (Infrastructure) lists ports and the cable chip behind each.
-- **Bluetooth paired devices** and **Bluetooth GATT explorer** (Wireless): paired Classic and LE devices with their services, and a read-only walk of an LE device's services and characteristics.
+- **Bluetooth devices** (Wireless): devices paired with this PC load as soon as the page opens, with Rescan, Connect and Disconnect; Scan nearby finds Bluetooth LE devices. **Bluetooth GATT explorer**: a read-only walk of an LE device's services and characteristics, with a note on what GATT is.
+- **Wi-Fi scanner** (Wireless): shows what this PC is connected to, and Connect or Disconnect on every network (asks for the password only when Windows has none saved; the password goes to Windows' own profile store, never to this app's logs or history).
+- **Signal colours**: Wi-Fi and Bluetooth signal values have a green (strong), yellow (fair) or red (weak) dot. Wi-Fi: 66% and up / 40 to 65% / under 40%. Bluetooth LE: -70 dBm and up / -71 to -85 / under -85.
+- **TFTP server** (Infrastructure): serves a folder for firmware, configs and PXE until you press Stop; uploads are off unless you allow them, names can never leave the folder, existing files are kept unless you allow replacing them. Supports the blksize, tsize and timeout options.
 - Tool tweaks: custom and UDP ports, ranges and vuln scripts in Port scan; continuous Ping with a chart; TCP traceroute and route comparison; evil-twin and randomized-MAC flags in Wi-Fi analyzer; program signatures, VirusTotal and firewall blocks in Connections and Processes; web page and certificate checks in Monitor; saved SNMP profiles; domain lookups in Host dossier.
 
 ## Recover files

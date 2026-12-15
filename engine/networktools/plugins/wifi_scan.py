@@ -17,8 +17,11 @@ class WifiScan(Tool):
     name = "Wi-Fi scanner"
     category = "Wireless"
     icon = "wifi"
-    description = "Nearby Wi-Fi networks with SSID, BSSID, channel, band, signal and security."
+    description = ("Nearby Wi-Fi networks with SSID, BSSID, channel, band, signal and security, and Connect and "
+                   "Disconnect for each.")
     windows_only = True
+    view = "wifiscan"
+    panel = "wifi"
     fields = []
 
     async def run(self, ctx, params: dict[str, Any]) -> str:
@@ -63,6 +66,7 @@ class WifiScan(Tool):
             return None
 
         rows = []
+        view: list[dict[str, Any]] = []
         for ap in sorted(aps, key=lambda a: -(a["signal_pct"] or 0)):
             if ap["ssid"]:
                 label = ap["ssid"]
@@ -81,11 +85,16 @@ class WifiScan(Tool):
             rows.append({"ssid": label, "bssid": ap["bssid"], "signal": f"{ap['signal_pct']}%",
                          "channel": ap["channel"] or "—", "band": ap["band"] or "—", "security": ap["auth"],
                          "radio": ap["radio"], "vendor": vendor or "—"})
+            view.append({"label": label, "ssid": ap["ssid"], "bssid": ap["bssid"], "signal": ap["signal_pct"],
+                         "channel": ap["channel"], "band": ap["band"], "auth": ap["auth"], "encryption": ap["encryption"],
+                         "radio": ap["radio"], "vendor": vendor, "mine": ap["ssid"] in owned_ssids if ap["ssid"] else False})
+        # the view draws the networks with Connect buttons; the table stays for CSV export and copy
+        await ctx.data("wifiscan", {"networks": view})
         await ctx.table("Nearby networks", [
-            {"key": "ssid", "label": "SSID"}, {"key": "bssid", "label": "BSSID"}, {"key": "signal", "label": "Signal"},
+            {"key": "ssid", "label": "SSID"}, {"key": "bssid", "label": "BSSID"}, {"key": "signal", "label": "Signal", "kind": "signal"},
             {"key": "channel", "label": "Channel"}, {"key": "band", "label": "Band"}, {"key": "security", "label": "Security"},
             {"key": "radio", "label": "Radio"}, {"key": "vendor", "label": "Maker"},
-        ], rows)
+        ], rows, hidden=True)
         ssids = {a["ssid"] for a in aps if a["ssid"]}
         hidden = sum(1 for a in aps if not a["ssid"])
         return f"{len(ssids)} named networks, {hidden} hidden ({len(aps)} access points)"

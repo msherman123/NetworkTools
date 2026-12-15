@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, wifictl, btctl, sshterm, winactions
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -154,6 +154,22 @@ class PickFolderIn(BaseModel):
 class OpenRecoveryIn(BaseModel):
     program: str  # testdisk | photorec
     disk: int | None = None
+
+
+class WifiConnectIn(BaseModel):
+    ssid: str
+    password: str | None = None
+    auth: str = ""
+    encryption: str = ""
+    interface: str | None = None
+
+
+class WifiDisconnectIn(BaseModel):
+    interface: str | None = None
+
+
+class BtLinkIn(BaseModel):
+    le: bool = False
 
 
 class ManageIn(BaseModel):
@@ -487,6 +503,39 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     async def ssh_close(sid: str) -> dict[str, bool]:
         await asyncio.get_running_loop().run_in_executor(None, state.ssh.close, sid)
         return {"closed": True}
+
+    # ---- Wi-Fi and Bluetooth connections ---------------------------------------------------------
+    async def _link(fn, *args, **kw):
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, lambda: fn(*args, **kw))
+        except (wifictl.WifiError, btctl.BtError) as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/wifi/status")
+    async def wifi_status() -> dict[str, Any]:
+        return await _link(wifictl.status)
+
+    @app.post("/api/wifi/connect")
+    async def wifi_connect(body: WifiConnectIn) -> dict[str, Any]:
+        # the password goes to Windows' profile store only: it is not logged or kept by this app
+        return await _link(wifictl.connect, body.ssid, password=body.password or None, auth=body.auth,
+                           encryption=body.encryption, interface=body.interface)
+
+    @app.post("/api/wifi/disconnect")
+    async def wifi_disconnect(body: WifiDisconnectIn) -> dict[str, Any]:
+        return await _link(wifictl.disconnect, body.interface)
+
+    @app.get("/api/bluetooth/paired")
+    async def bt_paired() -> dict[str, Any]:
+        return await _link(btctl.paired)
+
+    @app.post("/api/bluetooth/{address}/connect")
+    async def bt_connect(address: str, body: BtLinkIn) -> dict[str, Any]:
+        return await _link(btctl.connect, address, body.le)
+
+    @app.post("/api/bluetooth/{address}/disconnect")
+    async def bt_disconnect(address: str, body: BtLinkIn) -> dict[str, Any]:
+        return await _link(btctl.disconnect, address, body.le)
 
     @app.get("/api/serial/ports")
     async def serial_ports() -> list[dict[str, Any]]:

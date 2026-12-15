@@ -738,3 +738,18 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .keyrow.head { border-top: 0; padding-top: 0; font-size: 12px; color: var(--text2); font-weight: 600; }
 .keyrow .stack small { display: block; margin-top: 2px; font-size: 12px; }
 @media (max-width: 900px) { .keyrow { grid-template-columns: 1fr; gap: 8px; } .keyrow.head { display: none; } }
+
+/* Signal strength: a dot in the status colours before the value (green strong, yellow fair, red weak) */
+.signal { display: inline-flex; align-items: center; gap: 7px; }
+.sigdot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--border2); box-shadow: 0 0 0 2px var(--surface); }
+.sigdot.ok { background: var(--ok); }
+.sigdot.warn { background: var(--warn); }
+.sigdot.bad { background: var(--bad); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* A short "what is this" note at the top of a tool's settings */
+.toolnote { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft, var(--surface2)); font-size: 12.5px; line-height: 1.5; }
+.toolnote b { font-weight: 600; }
+.toolnote svg { flex: none; margin-top: 2px; }
+/* Live panels above a tool's settings (paired Bluetooth devices, current Wi-Fi) */
+.linkrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.linkrow .grow { min-width: 200px; }

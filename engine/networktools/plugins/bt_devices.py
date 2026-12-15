@@ -1,4 +1,4 @@
-"""Bluetooth Classic and paired devices, and a GATT explorer for Bluetooth LE devices."""
+"""GATT explorer for Bluetooth LE devices. Paired devices are listed by the Bluetooth devices tool (btctl.py)."""
 
 from __future__ import annotations
 
@@ -13,39 +13,6 @@ from .base import Field, Tool, ToolError
 MAC = re.compile(r"^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$")
 
 
-class BluetoothDevices(Tool):
-    id = "bt_devices"
-    section = "wireless"
-    order = 35
-    subgroup = "Bluetooth"
-    name = "Bluetooth paired devices"
-    category = "Wireless"
-    icon = "bluetooth"
-    windows_only = True
-    basic: list = []
-    description = ("Every Bluetooth device paired with this PC, Classic and LE: what it is, whether it is here now, "
-                   "and the services Windows set up for it (audio, hands-free, serial port, keyboard).")
-    fields: list = []
-
-    async def run(self, ctx, params: dict[str, Any]) -> str:
-        data = (await ctx.powershell(btclassic.SCRIPT, timeout=90) or [{}])[0]
-        radio = data.get("radio") or []
-        if isinstance(radio, dict):
-            radio = [radio]
-        if not radio:
-            await ctx.log("No Bluetooth radio was found. Turn Bluetooth on in Windows settings.")
-        rows = btclassic.parse_devices(data)
-        await ctx.table("Paired Bluetooth devices", [
-            {"key": "name", "label": "Name"}, {"key": "kind", "label": "Kind"}, {"key": "type", "label": "Type"},
-            {"key": "present", "label": "Here now", "kind": "status"}, {"key": "status_text", "label": "State"},
-            {"key": "services", "label": "Services"}, {"key": "address", "label": "Address"},
-            {"key": "last_connected", "label": "Last connected"}], rows)
-        here = sum(r["present"] == "OK" for r in rows)
-        if not rows:
-            return "No paired Bluetooth devices" + ("" if radio else " (no Bluetooth radio found)")
-        return f"{len(rows)} paired device{'s' if len(rows) != 1 else ''}, {here} here now"
-
-
 class GattExplorer(Tool):
     id = "gatt_explorer"
     section = "wireless"
@@ -55,11 +22,15 @@ class GattExplorer(Tool):
     category = "Wireless"
     icon = "bluetooth"
     basic = ["address", "read"]
+    note = ("What is GATT? It is how a Bluetooth LE device lists what it offers: services (such as Battery or Heart "
+            "Rate) made of characteristics, single values that can be read, written or sent on change. Use it to see what "
+            "a device really is (model, firmware, serial number, battery), what it reveals to anyone nearby without "
+            "pairing, and which settings or firmware updates can be written.")
     description = ("Connects to a Bluetooth LE device and lists its services and characteristics, reading the ones that "
                    "allow it: model, firmware, serial number, battery and anything readable without pairing.")
     fields = [
         Field("address", "Device address", required=True, placeholder="AA:BB:CC:DD:EE:FF",
-              help="From the Bluetooth LE scanner. Devices using random addresses change them every few minutes."),
+              help="From the Bluetooth devices scan. Devices using random addresses change them every few minutes."),
         Field("read", "Read values", "bool", True, help="Read every characteristic that allows reading (no writes are ever made)"),
         Field("timeout", "Connect timeout (seconds)", "int", 15),
     ]
@@ -127,5 +98,4 @@ class GattExplorer(Tool):
                 f"{len(writable)} accept writes")
 
 
-register(BluetoothDevices())
 register(GattExplorer())

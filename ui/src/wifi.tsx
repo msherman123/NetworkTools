@@ -1,5 +1,9 @@
+import { useCallback, useEffect, useState } from "react";
+import { api, post } from "./api";
+import { useApp } from "./App";
 import { DataGrid } from "./grid";
-import { Chip } from "./ui";
+import { Icon } from "./icons";
+import { Btn, Chip, Signal, useDialog } from "./ui";
 
 const SERIES = 8;
 const color = (i: number) => `var(--s${(i % SERIES) + 1})`;
@@ -89,12 +93,154 @@ export function WifiView({ r }: { r: any }) {
         { key: "ssid", label: "Network", value: (a: any) => a.ssid || "Hidden", render: (a: any) => <span className="stack"><b style={{ fontWeight: 600 }}>{a.ssid || <i className="muted">Hidden</i>} {a.mine && <Chip sm tone="accent">connected</Chip>}</b><small>{a.vendor || ""}{a.stations !== undefined ? ` · ${a.stations} clients` : ""}</small></span> },
         { key: "bssid", label: "BSSID", addr: "mac" },
         { key: "channel", label: "Band · Ch", value: (a: any) => a.channel ?? "", render: (a: any) => <span className="nowrap">{a.band} · {a.channel ?? "—"}</span> },
-        { key: "signal", label: "Signal", num: true, render: (a: any) => `${a.signal ?? "—"}%` },
+        { key: "signal", label: "Signal", num: true, render: (a: any) => <Signal value={a.signal} unit="pct" /> },
         { key: "range", label: "Range", num: true, value: (a: any) => a.signal_max, render: (a: any) => <span className="muted">{a.signal_min}–{a.signal_max}%</span> },
         { key: "auth", label: "Security", render: (a: any) => <span className="nowrap">{a.auth}<small className="muted"> · {a.encryption}</small></span> },
         { key: "flags", label: "Flags", value: (a: any) => a.flags.map((f: any) => f.short).join(" "), render: (a: any) => <span className="row wrap" style={{ gap: 4 }}>{a.flags.filter((f: any) => f.level !== "info" || !a.ssid || f.text.startsWith("Hidden")).map((f: any, i: number) =>
           <span key={i} title={f.text}><Chip sm tone={tone(f.level)}>{f.short}</Chip></span>)}</span> },
       ]} />
     </div>
+  );
+}
+
+// ---- Connect and disconnect -----------------------------------------------------------------------------------
+export interface WifiIface { name: string; state: string | null; ssid: string | null; bssid: string | null; signal_pct: number | null;
+  channel: number | null; band: string | null; radio: string | null; auth: string | null; rx_mbps: string | null; description: string | null }
+export interface WifiStatus { interfaces: WifiIface[]; profiles: string[] }
+
+const WIFI_CHANGED = "nt-wifi-changed";
+const isUp = (i: WifiIface) => (i.state || "").toLowerCase() === "connected";
+
+/** This PC's Wi-Fi link and saved networks, refreshed after Connect or Disconnect and every 15 seconds. */
+export function useWifiStatus() {
+  const [st, setSt] = useState<WifiStatus | null>(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => api<WifiStatus>("/api/wifi/status").then((s) => { setSt(s); setErr(""); }).catch((e) => setErr(e.message)), []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15000);
+    addEventListener(WIFI_CHANGED, load);
+    return () => { clearInterval(t); removeEventListener(WIFI_CHANGED, load); };
+  }, [load]);
+  return { st, err, reload: load };
+}
+
+const needsKey = (auth: string, enc: string) => !/^open$/i.test(auth || "") || /wep/i.test(enc || "");
+const enterprise = (auth: string) => /enterprise|^wpa2?$|^wpa3$/i.test((auth || "").trim());
+
+function PasswordDialog({ net, onClose, onDone }: { net: any; onClose: () => void; onDone: (msg: string) => void }) {
+  const [pw, setPw] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const ref = useDialog(onClose, !busy);
+  const go = async (e: any) => {
+    e.preventDefault();
+    setBusy(true); setErr("");
+    try {
+      await post("/api/wifi/connect", { ssid: net.ssid, password: pw, auth: net.auth, encryption: net.encryption });
+      onDone(`Connected to ${net.ssid}`);
+      onClose();
+    } catch (e2: any) { setErr(e2.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+      <form className="modal card" role="dialog" aria-modal="true" aria-labelledby="wifi-pw-title" ref={ref as any} tabIndex={-1} style={{ width: "min(440px, 100%)" }} onSubmit={go}>
+        <h2 id="wifi-pw-title" style={{ margin: 0, fontSize: 18 }}>Connect to {net.ssid}</h2>
+        <div className="muted">{net.auth}{net.encryption ? ` · ${net.encryption}` : ""}. Windows saves the network for your account, so next time Connect needs no password.</div>
+        <label className="field"><span>Password</span>
+          <span className="pw">
+            <input className="input" type={show ? "text" : "password"} value={pw} autoComplete="off" onChange={(e) => setPw(e.target.value)} required minLength={8} maxLength={64} />
+            <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={15} /></button>
+          </span>
+        </label>
+        {err && <div className="banner bad" role="alert">{err}</div>}
+        <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+          <Btn onClick={onClose} disabled={busy}>Cancel</Btn>
+          <Btn type="submit" kind="primary" disabled={busy || pw.length < 8}>{busy ? "Connecting…" : "Connect"}</Btn>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Connect or Disconnect for one network; asks for a password only when Windows has none saved. */
+function LinkButton({ net, status }: { net: any; status: WifiStatus | null }) {
+  const { toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(false);
+  const link = status?.interfaces.find((i) => isUp(i) && i.ssid === net.ssid);
+  const here = status?.interfaces.find((i) => isUp(i) && i.bssid === net.bssid);
+  const done = (msg: string) => { toast(msg); dispatchEvent(new Event(WIFI_CHANGED)); };
+  if (!net.ssid) return <span className="muted" title="Hidden networks need their name: connect from the Windows Wi-Fi menu">—</span>;
+  if (link) return (
+    <Btn sm icon="x" disabled={busy} title={here ? "Disconnect this PC from the network" : `Connected to ${net.ssid} through another access point`}
+      onClick={async () => { setBusy(true); try { await post("/api/wifi/disconnect", { interface: link.name }); done(`Disconnected from ${net.ssid}`); } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(false); } }}>
+      {busy ? "Disconnecting…" : "Disconnect"}
+    </Btn>
+  );
+  const saved = !!status?.profiles.includes(net.ssid);
+  const connect = async () => {
+    if (!saved && enterprise(net.auth)) { toast(`${net.ssid} needs a user name or certificate. Connect once from the Windows Wi-Fi menu; after that Connect works here.`, "bad"); return; }
+    if (!saved && needsKey(net.auth, net.encryption)) { setAsk(true); return; }
+    setBusy(true);
+    try { await post("/api/wifi/connect", { ssid: net.ssid, auth: net.auth, encryption: net.encryption }); done(`Connected to ${net.ssid}`); }
+    catch (e: any) { toast(e.message, "bad"); if (saved && needsKey(net.auth, net.encryption)) setAsk(true); }
+    finally { setBusy(false); }
+  };
+  return (
+    <>
+      <Btn sm icon="connect" disabled={busy} onClick={connect} title={saved ? "Connect with the saved settings" : "Connect (asks for the password)"}>{busy ? "Connecting…" : "Connect"}</Btn>
+      {ask && <PasswordDialog net={net} onClose={() => setAsk(false)} onDone={done} />}
+    </>
+  );
+}
+
+/** Wi-Fi scanner results: every network with its signal and a Connect or Disconnect button. */
+export function WifiScanView({ d }: { d: any }) {
+  const { st } = useWifiStatus();
+  const nets: any[] = d?.networks || [];
+  const up = (n: any) => !!st?.interfaces.some((i) => isUp(i) && i.bssid === n.bssid);
+  return (
+    <DataGrid id="wifi-scan" rows={nets} title="Nearby networks" search={nets.length > 12} maxHeight={600} rowKey={(n: any) => n.bssid} rowClass={(n: any) => (up(n) ? "sel" : "")} cols={[
+      { key: "label", label: "Network", render: (n: any) => <span className="stack"><b style={{ fontWeight: 600 }}>{n.ssid || <i className="muted">{n.label}</i>} {up(n) && <Chip sm tone="accent">connected</Chip>}{st?.profiles.includes(n.ssid) && !up(n) && <span className="muted" style={{ fontWeight: 400 }}> · saved</span>}</b><small>{n.vendor || ""}</small></span> },
+      { key: "signal", label: "Signal", num: true, render: (n: any) => <Signal value={n.signal} unit="pct" /> },
+      { key: "channel", label: "Band · Ch", value: (n: any) => n.channel ?? "", render: (n: any) => <span className="nowrap">{n.band || "—"} · {n.channel ?? "—"}</span> },
+      { key: "auth", label: "Security", render: (n: any) => <span className="nowrap">{n.auth}<small className="muted"> · {n.encryption}</small></span> },
+      { key: "bssid", label: "BSSID", addr: "mac" },
+      { key: "radio", label: "Radio" },
+      { key: "act", label: "", value: () => "", render: (n: any) => <LinkButton net={n} status={st} /> },
+    ]} />
+  );
+}
+
+/** Shown above the Wi-Fi scanner without a scan: what this PC is connected to, with Disconnect. */
+export function WifiPanel() {
+  const { toast } = useApp();
+  const { st, err, reload } = useWifiStatus();
+  const [busy, setBusy] = useState("");
+  const disconnect = async (i: WifiIface) => {
+    setBusy(i.name);
+    try { await post("/api/wifi/disconnect", { interface: i.name }); toast(`Disconnected from ${i.ssid}`); dispatchEvent(new Event(WIFI_CHANGED)); }
+    catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
+  };
+  return (
+    <section className="card" aria-label="This PC's Wi-Fi">
+      <div className="card-head"><h2>This PC's Wi-Fi</h2>
+        <button type="button" className="iconbtn sm" title="Refresh" aria-label="Refresh" onClick={reload}><Icon name="refresh" size={15} /></button></div>
+      {err ? <div className="muted">{err}</div> : !st ? <div className="muted">Reading Wi-Fi…</div>
+        : !st.interfaces.length ? <div className="muted">No Wi-Fi adapter found.</div>
+        : st.interfaces.map((i) => (
+          <div key={i.name} className="linkrow">
+            <Icon name="wifi" size={18} />
+            <span className="grow" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <b>{isUp(i) ? i.ssid : "Not connected"}</b>
+              <small className="muted">{i.name}{isUp(i) ? ` · ${i.band || i.radio || ""}${i.channel ? ` · channel ${i.channel}` : ""}${i.rx_mbps ? ` · ${i.rx_mbps} Mbps` : ""}` : ` · ${st.profiles.length} saved networks. Scan, then press Connect on one.`}</small>
+            </span>
+            {isUp(i) && <Signal value={i.signal_pct} unit="pct" />}
+            {isUp(i) && <Btn sm icon="x" disabled={busy === i.name} onClick={() => disconnect(i)}>{busy === i.name ? "Disconnecting…" : "Disconnect"}</Btn>}
+          </div>
+        ))}
+    </section>
   );
 }

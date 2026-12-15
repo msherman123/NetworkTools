@@ -114,17 +114,47 @@ export function FilterChip({ label, on, icon, count, onClick }: { label: string;
   );
 }
 
+/** How strong a signal is: Wi-Fi as Windows' percent, Bluetooth and estimates as dBm.
+ *  Wi-Fi: 66% and up is strong (about -67 dBm, enough for calls and video), 40 to 65% fair, under 40% weak.
+ *  dBm: -67 and up strong, -68 to -80 fair, under -80 weak (Bluetooth LE: -70 and -85). */
+export type SignalLevel = "ok" | "warn" | "bad";
+export function signalLevel(v: number | string | null | undefined, unit?: "pct" | "dbm", ble = false): SignalLevel | null {
+  if (v === null || v === undefined || v === "") return null;
+  const text = String(v).replace("\u2212", "-");
+  const n = parseFloat(text.replace(/[^\d.-]/g, ""));
+  if (!isFinite(n)) return null;
+  const u = unit || (/%/.test(text) ? "pct" : /dbm/i.test(text) || n < 0 ? "dbm" : "pct");
+  if (u === "pct") return n >= 66 ? "ok" : n >= 40 ? "warn" : "bad";
+  const [strong, fair] = ble ? [-70, -85] : [-67, -80];
+  return n >= strong ? "ok" : n >= fair ? "warn" : "bad";
+}
+const SIGNAL_WORD: Record<SignalLevel, string> = { ok: "Strong", warn: "Fair", bad: "Weak" };
+
+/** A signal value with a green, yellow or red dot in front; the dot's meaning is also in the tooltip and for screen readers. */
+export function Signal({ value, unit, ble, children }: { value: number | string | null | undefined; unit?: "pct" | "dbm"; ble?: boolean; children?: ReactNode }) {
+  const level = signalLevel(value, unit, ble);
+  if (!level) return <span className="muted">{children ?? "—"}</span>;
+  const text = children ?? (typeof value === "number" ? (unit === "dbm" ? `${value} dBm` : `${value}%`) : String(value));
+  return (
+    <span className="signal nowrap" title={`${SIGNAL_WORD[level]} signal`}>
+      <span className={`sigdot ${level}`} aria-hidden="true" />
+      <span className="mono">{text}</span><span className="sr-only"> ({SIGNAL_WORD[level].toLowerCase()})</span>
+    </span>
+  );
+}
+
 export function Bars({ rssi }: { rssi: number | null }) {
   if (rssi === null || rssi === undefined) return <span className="muted">—</span>;
   const n = rssi >= -50 ? 4 : rssi >= -60 ? 3 : rssi >= -70 ? 2 : 1;
+  const level = signalLevel(rssi, "dbm") as SignalLevel;
   return (
-    <span className="row nowrap" style={{ gap: 8, flexWrap: "nowrap" }}>
+    <span className="row nowrap" style={{ gap: 8, flexWrap: "nowrap" }} title={`${SIGNAL_WORD[level]} signal`}>
       <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 2, height: 14 }} aria-hidden="true">
         {[0, 1, 2, 3].map((i) => (
-          <span key={i} style={{ width: 3, height: 5 + i * 3, borderRadius: 1, background: i < n ? "var(--accent)" : "var(--border2)" }} />
+          <span key={i} style={{ width: 3, height: 5 + i * 3, borderRadius: 1, background: i < n ? `var(--${level})` : "var(--border2)" }} />
         ))}
       </span>
-      <span className="mono nowrap">{`−${Math.abs(rssi)}\u00a0dBm`}</span>
+      <span className="mono nowrap">{`\u2212${Math.abs(rssi)}\u00a0dBm`}</span>
     </span>
   );
 }

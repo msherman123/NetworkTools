@@ -13,10 +13,13 @@ class BleScan(Tool):
     order = 30
     basic = []
     subgroup = "Bluetooth"
-    name = "Bluetooth LE scanner"
+    name = "Bluetooth devices"
     category = "Wireless"
     icon = "bluetooth"
-    description = ("Bluetooth LE devices nearby with product names (AirTag, AirPods, Galaxy Buds, trackers, watches), maker, "
+    panel = "bluetooth"
+    run_label = "Scan nearby"
+    description = ("The devices paired with this PC, shown straight away, with Connect and Disconnect; and a scan for "
+                   "Bluetooth LE devices nearby with product names (AirTag, AirPods, Galaxy Buds, trackers, watches), maker, "
                    "signal, and devices that keep turning up wherever you go.")
     fields = [Field("seconds", "Scan time (seconds)", "int", 10)]
 
@@ -29,7 +32,7 @@ class BleScan(Tool):
         await ctx.log(f"Scanning for {seconds} seconds…")
         cols = [
             {"key": "name", "label": "Name"}, {"key": "product", "label": "Product"}, {"key": "maker", "label": "Maker"},
-            {"key": "rssi", "label": "Signal"}, {"key": "seen", "label": "Seen with me", "kind": "status"},
+            {"key": "rssi", "label": "Signal", "kind": "signal"}, {"key": "seen", "label": "Seen with me", "kind": "status"},
             {"key": "address", "label": "Address"}, {"key": "lan", "label": "Also on LAN at"},
         ]
         devices = ctx.db.list_devices()

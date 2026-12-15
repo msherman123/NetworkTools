@@ -60,6 +60,9 @@ class Tool:
     raw_open: bool = False  # show the raw output open by default (tools whose output is the result)
     stoppable: bool = False  # shows a Stop button that ends the run normally and keeps its results
     view: str = ""  # a custom results view in the UI (for example "capture"), shown above the tables
+    panel: str = ""  # a live panel the UI shows above the settings without a run (for example paired Bluetooth devices)
+    note: str = ""  # a short explanation shown at the top of the settings: what this is and what it is useful for
+    run_label: str = ""  # text of the Run button, when "Run" says too little (for example "Scan nearby")
 
     def status(self) -> tuple[bool, str]:
         """(ready, message). Override to report missing requirements."""
@@ -105,7 +108,7 @@ class Tool:
         return {
             "id": self.id, "name": self.name, "category": self.category, "description": self.description,
             "icon": self.icon, "fields": [f.to_dict() for f in self.fields], "admin_note": self.admin_note,
-            "stoppable": self.stoppable, "view": self.view, "raw_open": self.raw_open, "ready": ready, "status": message,
+            "stoppable": self.stoppable, "view": self.view, "panel": self.panel, "note": self.note, "run_label": self.run_label, "raw_open": self.raw_open, "ready": ready, "status": message,
             "section": section_for(self), "tab": self.tab or self.name, "order": self.order, "subgroup": self.subgroup,
             "basic": self.basic, "nav": self.nav, "addon": None if ready else self.setup_addon(),
         }
@@ -194,11 +197,15 @@ class JobContext:
         await self._emit("progress", {"done": done, "total": total, "text": text})
 
     async def table(self, title: str, columns: list[dict[str, str]], rows: list[dict[str, Any]], *,
-                    live: bool = False) -> None:
+                    live: bool = False, hidden: bool = False) -> None:
         """columns: [{"key": "ip", "label": "IP address"}]. A table with the same title replaces the earlier one
         in the UI, so a tool can send it again as rows arrive (live=True throttles those partial updates;
-        always finish with one call without live)."""
-        await self._send("t:" + title, "table", {"title": title, "columns": columns, "rows": rows, "live": live}, live)
+        always finish with one call without live). hidden=True keeps a table for exports only, for tools whose
+        custom view already shows the same rows. A column with kind "signal" ("72%" or "-60 dBm") gets a strength colour."""
+        payload = {"title": title, "columns": columns, "rows": rows, "live": live}
+        if hidden:
+            payload["hidden"] = True
+        await self._send("t:" + title, "table", payload, live)
 
     async def data(self, key: str, value: Any, *, live: bool = False) -> None:
         """A structured result for a page that draws its own view (for example Investigate).

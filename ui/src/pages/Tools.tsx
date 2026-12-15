@@ -6,13 +6,18 @@ import { Icon } from "../icons";
 import { JobView, ResultsToolbar, statusChip } from "../jobview";
 import { noteRecentTool, Skeleton } from "../shell";
 import { FolderInput, LiveSelect } from "../recover";
-import { Btn, Chip, Empty, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
+import { BluetoothPanel } from "../bluetooth";
+import { WifiPanel } from "../wifi";
+import { Btn, Chip, Empty, ErrorBoundary, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
 
 /** Settings shown up front come from the engine (Tool.basic); the rest fold under "Advanced options". */
 export function isBasic(tool: Tool, f: ToolField, i: number) {
   if (tool.basic) return tool.basic.includes(f.name);
   return f.required || i === 0;
 }
+
+/** Live panels a tool shows above its settings without a run (Tool.panel in the engine). */
+const PANELS: Record<string, () => JSX.Element> = { bluetooth: BluetoothPanel, wifi: WifiPanel };
 
 /** Friendly names of the add-ons the engine can install (Install add-ons tool items). */
 export const ADDON_LABEL: Record<string, string> = { wireshark: "Wireshark", npcap: "Npcap", nmap: "Nmap", testdisk: "TestDisk and PhotoRec", winfr: "Windows File Recovery" };
@@ -319,6 +324,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
         </span>
       </div>
       <form onSubmit={run} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {tool.note && <div className="toolnote"><Icon name="info" size={16} /><span>{tool.note}</span></div>}
         {tool.fields.length === 0 && <div className="muted">This tool has no settings. Press Run.</div>}
         {basic.length === 0 && tool.fields.length > 0 && <div className="muted">Ready to run with the usual settings.</div>}
         {basic.map(fieldEl)}
@@ -332,7 +338,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
           </div>
         )}
         {tool.admin_note && <div className="muted" style={{ fontSize: 12 }}>{tool.admin_note}</div>}
-        <Btn type="submit" kind="primary" icon="play" disabled={busy}>Run</Btn>
+        <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>
       </form>
     </section>
   );
@@ -361,12 +367,15 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     </section>
   );
 
+  const Panel = tool.panel ? PANELS[tool.panel] : undefined;
+  const panel = Panel && tool.ready ? <ErrorBoundary label="This panel"><Panel /></ErrorBoundary> : null;
   const setup = <SetupPanel title={`${tool.name} needs setup`} text={tool.status} addon={tool.addon} />;
 
   const body = !tool.ready ? (
     <>{setup}{jobId && results}</>
   ) : collapsed && jobId ? (
     <>
+      {panel}
       <div className="runbar card">
         <Icon name={tool.icon} size={16} />
         <span className="grow ellipsis"><b>{tool.name}</b> <span className="muted">{summary}</span></span>
@@ -376,10 +385,13 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
       {results}
     </>
   ) : (
-    <div className="ws">
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>{settingsCard}</div>
-      {results}
-    </div>
+    <>
+      {panel}
+      <div className="ws">
+        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>{settingsCard}</div>
+        {results}
+      </div>
+    </>
   );
 
   return (
