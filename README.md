@@ -20,6 +20,17 @@ Optional extras, installed from inside the app (Settings, or the Install add-ons
 
 Tests: `.\start.ps1 -Test`. Rebuild the UI after changing it: `.\start.ps1 -BuildUi` (needs Node.js).
 
+## Investigate checks
+
+Investigate runs these for a host or a range, filling in live. A **Risk summary** at the top ranks everything found, and a single host can be exported as HTML, JSON or PDF (the PDF button opens the print dialog; choose Save as PDF).
+
+- **Reputation and exposure** (public IPs): DNS blocklists, Shodan InternetDB, GreyNoise, certificate transparency and passive DNS need no key. AbuseIPDB, VirusTotal and Censys run only when a key is saved in Settings > Integrations.
+- **Services**: MySQL, PostgreSQL, Redis, Memcached, MongoDB, Elasticsearch, CouchDB, MQTT, Docker, Kubernetes; SMTP banner and open-relay test, SPF/DKIM/DMARC; SNMP community sweep, NTP, TFTP, LDAP.
+- **Web depth**: favicon hash, technology stack, CORS, cookie flags, HTTP methods, exposed `.git`/`.env`/backups, and a screenshot when Chrome or Edge is installed.
+- **TLS and identity**: certificate chain and expiry, self-signed and name-mismatch flags, JA3S fingerprint, reverse-vs-forward DNS.
+- **Network position**: TTL OS guess and distance, path MTU, path from this PC, shared MAC or name, MAC randomization.
+- **Watch for changes**: re-runs Investigate on a schedule while the app is open and raises an alert under Monitor > Alerts when something changed.
+
 ## Safety model
 
 The engine listens on 127.0.0.1 only and requires a per-session token. Every tool (scans, sweeps, Investigate, Connect) works against any host or network you enter; there is no ownership check. **My networks** holds optional labels and saved subnets for convenience only. Passwords are used once and never saved; job history masks them. SSH host keys are checked and kept in `known_hosts` in the data folder; keys you create live in its `keys` folder.

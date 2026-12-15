@@ -159,7 +159,7 @@ async def gather(ip: str, open_ports: set[int], domain: str | None) -> dict[str,
     if smtp_ports:
         servers = await asyncio.gather(*(smtp(ip, p) for p in smtp_ports), return_exceptions=True)
         out["smtp"] = [s for s in servers if isinstance(s, dict)]
-    if domain:
+    if domain and smtp_ports:  # SPF/DKIM/DMARC only matter for a host that actually runs a mail server
         dns_rec = await mail_dns(domain)
         if dns_rec:
             out["dns"] = dns_rec

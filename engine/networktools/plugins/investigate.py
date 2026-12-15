@@ -6,7 +6,7 @@ import re
 import time
 from typing import Any, Awaitable, Callable
 
-from .. import authcheck, certs, config, cve, keys as apikeys, mail, netinfo, netnames, netpos, netsvc, oui, probes, reputation, services, tlsfp, webdepth, winactions
+from .. import authcheck, certs, config, cve, keys as apikeys, mail, netinfo, netnames, netpos, netsvc, oui, probes, reputation, risk, services, tlsfp, webdepth, winactions
 from ..parsers import parse_neighbors
 from ..recon import upnp_label
 from . import register
@@ -158,6 +158,13 @@ class Investigate(Tool):
         async def step(n: int, text: str) -> None:
             if progress:
                 await ctx.progress(n, 6, text)
+
+        seen: dict[str, Any] = {}  # everything emitted for this host, for the risk summary
+        send = emit
+
+        async def emit(key: str, value: Any) -> None:  # noqa: F811 - records each result as it is sent
+            seen[key] = value
+            await send(key, value)
 
         await step(0, "Names and address")
         rdns, local = await asyncio.gather(reverse_dns(ip), netnames.best_name(ip))
@@ -353,8 +360,15 @@ class Investigate(Tool):
                                     "name": name, "extra": extra}, "LAN")
         await emit("device_id", dev["id"])
 
-        # save a compact snapshot so a later run can be compared with this one
-        snap = {"name": name, "os": identity.get("os_hint"),
+        findings = risk.assess(seen)
+        await emit("risk", {"findings": findings, **risk.summarize(findings)})
+
+        # save a compact snapshot so a later run can be compared with this one (and by scheduled re-checks)
+        snap = {"name": name, "os": identity.get("os_hint"), "mac": mac,
+                "risk_ids": sorted(f["id"] for f in findings),
+                "risk_titles": {f["id"]: f"{f['title']} [{f['severity']}]" for f in findings},
+                "cert_sha": {str(t["port"]): t["cert"]["sha256"] for t in seen.get("tls_identity") or [] if t.get("cert")},
+                "ja3s": {str(t["port"]): t["fingerprint"]["ja3s"] for t in seen.get("tls_identity") or [] if t.get("fingerprint")},
                 "ports": sorted(p["port"] for p in ports),
                 "services": {p["port"]: p["service"] for p in ports},
                 "shares": sorted(s["name"] for s in shares if s["type"] == "Disk"),

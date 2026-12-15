@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ago, api, clock, dedupeJobs, del, Device, Job, JobEvent, onEvent, post } from "../api";
+import { ago, api, clock, dedupeJobs, del, Device, Job, JobEvent, onEvent, patch, post } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { statusChip } from "../jobview";
@@ -127,6 +127,8 @@ export default function Investigate({ arg }: { arg?: string }) {
         )}
       </section>
 
+      {!jobId && <Rechecks toast={toast} onOpen={(t) => { setTarget(t); start(undefined, t); }} />}
+
       {!jobId && (
         <section className="card">
           {history.length === 0 && <Empty icon="investigate" title="Start with an address or range">Enter an IP, host name or range above, or pick one below. Add a user name and password under Advanced checks to see shares that need a sign-in.</Empty>}
@@ -207,6 +209,8 @@ function RangeResults({ label, count, alive, hosts, running, go, onOpen }: any) 
           { key: "name", label: "Name", value: (r: any) => r.h?.identity?.local_name || r.h?.identity?.reverse_dns || "", render: (r: any) => r.h?.identity?.local_name || r.h?.identity?.reverse_dns || <span className="muted">{r.h ? "—" : "…"}</span> },
           { key: "os", label: "OS", value: (r: any) => r.h?.identity?.os_hint?.split(" (")[0] || "" },
           { key: "ports", label: "Open ports", num: true, value: (r: any) => (r.h ? r.h.ports?.length || 0 : "…") },
+          { key: "risk", label: "Risk", value: (r: any) => ["info", "low", "medium", "high", "critical"].indexOf(r.h?.risk?.worst) + 1,
+            render: (r: any) => r.h?.risk ? (r.h.risk.total ? <Chip tone={SEV_TONE[r.h.risk.worst]} sm>{r.h.risk.worst} · {r.h.risk.total}</Chip> : <Chip tone="ok" sm>clean</Chip>) : <span className="muted">{r.h ? "—" : "…"}</span> },
           { key: "findings", label: "Findings", value: (r: any) => findingsOf(r.h).join(", "), render: (r: any) => findingsOf(r.h).length ? findingsOf(r.h).map((f) => <Chip key={f} sm>{f}</Chip>) : <span className="muted">—</span> },
           { key: "open", label: "", addr: false, render: (r: any) => r.h ? <Btn sm icon="investigate" onClick={() => onOpen(r.h)}>Open</Btn>
             : <Btn sm icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(r.ip)}`)}>Scan</Btn> },
@@ -222,9 +226,9 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
   const [cmp, setCmp] = useState<any>(null);
   const compare = async () => {
     try {
-      const snaps = await api<any[]>(`/api/snapshots/${encodeURIComponent(ip)}`);
-      if (snaps.length < 2) { toast("No earlier run to compare with yet.", "warn"); return; }
-      setCmp(diffSnapshots(snaps[1].data, snaps[0].data, snaps[1].created));
+      const r = await api<any>(`/api/snapshots/${encodeURIComponent(ip)}/diff`);
+      if (!r.available) { toast("No earlier run to compare with yet.", "warn"); return; }
+      setCmp({ when: new Date(r.since * 1000).toLocaleString(), lines: r.changes });
     } catch (x: any) { toast(x.message, "bad"); }
   };
   return (
@@ -237,7 +241,11 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
         <Btn sm icon="scan" onClick={async () => { const r = await post("/api/jobs", { tool: "port_scan", params: { target: ip, profile: "standard" } }); go(`jobs/${r.id}`); }}>Full port scan</Btn>
         <Btn sm icon="history" onClick={compare}>Compare with previous</Btn>
         <Btn sm icon="download" onClick={() => downloadReport(ip, data)}>Save report</Btn>
+        <Btn sm icon="download" onClick={() => downloadJson(ip, data)}>Export JSON</Btn>
+        <Btn sm icon="download" onClick={() => { if (!printReport(ip, data)) toast("Allow pop-ups to export a PDF.", "warn"); }} title="Opens the report; choose Save as PDF in the print dialog">Export PDF</Btn>
+        {!running && <Schedule target={ip} toast={toast} />}
       </div>}
+      {data.risk && <RiskSummary risk={data.risk} />}
       {cmp && (
         <section className="card" style={{ borderColor: "var(--accent)" }}>
           <div className="card-head"><h2>Changes since {cmp.when}</h2><Btn sm onClick={() => setCmp(null)}>Dismiss</Btn></div>
@@ -532,6 +540,74 @@ function TlsIdentity({ list, dns }: { list: any[]; dns: any }) {
   );
 }
 
+const SEV_TONE: Record<string, any> = { critical: "bad", high: "bad", medium: "warn", low: "neutral", info: "neutral" };
+
+function RiskSummary({ risk }: { risk: any }) {
+  const [all, setAll] = useState(false);
+  const list = all ? risk.findings : risk.findings.slice(0, 8);
+  const order = ["critical", "high", "medium", "low", "info"];
+  return (
+    <section className="card" style={{ borderColor: risk.worst === "critical" || risk.worst === "high" ? "var(--bad)" : risk.worst === "medium" ? "var(--warn)" : undefined }}>
+      <div className="card-head"><h2>Risk summary</h2>
+        <span className="row wrap" style={{ gap: 6 }}>
+          {risk.total === 0 ? <Chip tone="ok" icon="check">No findings</Chip> :
+            order.filter((k) => risk.counts[k]).map((k) => <Chip key={k} tone={SEV_TONE[k]}>{risk.counts[k]} {k}</Chip>)}
+        </span></div>
+      {risk.total === 0 && <div className="muted">Nothing in the checks that ran stood out.</div>}
+      {list.map((f: any) => (
+        <div key={f.id} className="list-row">
+          <span style={{ width: 66, flex: "none" }}><Chip tone={SEV_TONE[f.severity]} sm>{f.severity}</Chip></span>
+          <span className="muted" style={{ width: 110, flex: "none", fontSize: 12 }}>{f.area}</span>
+          <span className="grow"><b>{f.title}</b>{f.detail && <span className="muted" style={{ fontSize: 12 }}> · {f.detail}</span>}</span>
+          {f.port ? <span className="mono muted" style={{ fontSize: 12 }}>:{f.port}</span> : null}
+        </div>
+      ))}
+      {risk.findings.length > 8 && <div style={{ marginTop: 8 }}><Btn sm onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${risk.findings.length}`}</Btn></div>}
+    </section>
+  );
+}
+
+const INTERVALS = [{ h: 1, label: "every hour" }, { h: 6, label: "every 6 hours" }, { h: 24, label: "every day" }, { h: 168, label: "every week" }];
+const intervalLabel = (h: number) => INTERVALS.find((i) => i.h === h)?.label || `every ${h} hours`;
+
+function Schedule({ target, toast }: { target: string; toast: (m: string, t?: "ok" | "bad") => void }) {
+  const [open, setOpen] = useState(false);
+  const [hours, setHours] = useState(24);
+  const add = async () => {
+    try { await post("/api/rechecks", { target, interval_hours: hours }); toast(`Re-checking ${target} ${intervalLabel(hours)}`); setOpen(false); }
+    catch (x: any) { toast(x.message, "bad"); }
+  };
+  if (!open) return <Btn sm icon="refresh" onClick={() => setOpen(true)} title="Re-run this investigation on a schedule and alert when something changes">Watch for changes</Btn>;
+  return <span className="row" style={{ gap: 6 }}>
+    <select className="input" style={{ width: "auto" }} value={hours} onChange={(e) => setHours(Number(e.target.value))} aria-label="Re-check interval">
+      {INTERVALS.map((i) => <option key={i.h} value={i.h}>{i.label}</option>)}</select>
+    <Btn sm kind="primary" onClick={add}>Schedule</Btn><Btn sm onClick={() => setOpen(false)}>Cancel</Btn></span>;
+}
+
+function Rechecks({ toast, onOpen }: { toast: (m: string, t?: "ok" | "bad") => void; onOpen: (t: string) => void }) {
+  const [items, setItems] = useState<any[]>([]);
+  const load = () => api<any[]>("/api/rechecks").then(setItems).catch(() => {});
+  useEffect(() => { load(); const off = onEvent((m: any) => { if (m.type === "rechecks_changed") load(); }); return off; }, []);
+  if (items.length === 0) return null;
+  const act = async (fn: () => Promise<any>) => { try { await fn(); load(); } catch (x: any) { toast(x.message, "bad"); } };
+  return (
+    <section className="card">
+      <div className="card-head"><h2>Scheduled re-checks</h2><span className="muted" style={{ fontSize: 12 }}>Run while NetworkTools is open. Changes appear under Monitor, Alerts.</span></div>
+      {items.map((i) => (
+        <div key={i.id} className="list-row">
+          <button type="button" className="mono linklike" style={{ background: "none", border: 0, color: "var(--accent)", cursor: "pointer", padding: 0 }} onClick={() => onOpen(i.target)}>{i.target}</button>
+          <span className="muted" style={{ fontSize: 12 }}>{intervalLabel(i.interval_hours)}</span>
+          <span className="grow muted" style={{ fontSize: 12 }}>{i.running ? "running…" : i.last_result}{i.last_run ? ` · ${ago(i.last_run)}` : ""}</span>
+          {i.last_changes > 0 && <Chip tone="warn" sm>{i.last_changes} changed</Chip>}
+          <Btn sm icon="refresh" disabled={i.running} onClick={() => act(() => post(`/api/rechecks/${i.id}/run`, {}))}>Run now</Btn>
+          <Btn sm onClick={() => act(() => patch(`/api/rechecks/${i.id}`, { enabled: !i.enabled }))}>{i.enabled ? "Pause" : "Resume"}</Btn>
+          <Btn sm icon="trash" onClick={() => act(() => del(`/api/rechecks/${i.id}`))}>Remove</Btn>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function exposed(s: any): boolean {
   return s.auth_required === false || s.anonymous === true || s.exposed === true || s.anonymous_version === true;
 }
@@ -694,25 +770,9 @@ function Reputation({ rep }: { rep: any }) {
   );
 }
 
-function diffSnapshots(prev: any, now: any, prevTs: number) {
-  const lines: { tag: string; tone: any; text: string }[] = [];
-  const setA = new Set<number>(prev.ports || []);
-  const setB = new Set<number>(now.ports || []);
-  for (const p of now.ports || []) if (!setA.has(p)) lines.push({ tag: "opened", tone: "warn", text: `Port ${p} (${now.services?.[p] || "?"}) is now open` });
-  for (const p of prev.ports || []) if (!setB.has(p)) lines.push({ tag: "closed", tone: "ok", text: `Port ${p} (${prev.services?.[p] || "?"}) is no longer open` });
-  const shA = new Set<string>(prev.shares || []); const shB = new Set<string>(now.shares || []);
-  for (const s of now.shares || []) if (!shA.has(s)) lines.push({ tag: "share+", tone: "warn", text: `New share: ${s}` });
-  for (const s of prev.shares || []) if (!shB.has(s)) lines.push({ tag: "share-", tone: "neutral", text: `Share gone: ${s}` });
-  if (prev.smbv1 !== now.smbv1) lines.push({ tag: "smb", tone: now.smbv1 ? "bad" : "ok", text: `SMBv1 is now ${now.smbv1 ? "enabled" : "disabled"}` });
-  if (prev.smb_signing !== now.smb_signing) lines.push({ tag: "smb", tone: "warn", text: `SMB signing changed: ${prev.smb_signing || "?"} → ${now.smb_signing || "?"}` });
-  if (prev.ssh_hostkey && now.ssh_hostkey && prev.ssh_hostkey !== now.ssh_hostkey) lines.push({ tag: "ssh", tone: "bad", text: "SSH host key changed since last run" });
-  const d = new Date(prevTs * 1000);
-  return { when: d.toLocaleString(), lines };
-}
-
 function esc(s: any): string { return String(s ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string)); }
 
-function downloadReport(ip: string, data: any) {
+function reportHtml(ip: string, data: any): string {
   const id = data.identity || {};
   const fp = data.fingerprint || {};
   const rows = (pairs: [string, any][]) => pairs.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("");
@@ -725,6 +785,8 @@ function downloadReport(ip: string, data: any) {
   const dc = (data.default_creds || []).map((h: any) => `<li>${esc(h.service)}:${esc(h.port)} — ${esc(h.username)} / ${esc(h.password || "(blank)")}</li>`).join("");
   const svcHtml = (data.services || []).length ? `<table><tr><th>Port</th><th>Service</th><th>Version</th><th>Access</th></tr>${(data.services).map((s: any) => `<tr><td>${esc(s.port)}</td><td>${esc(s.service)}</td><td>${esc(s.version || "")}</td><td>${s.auth_required === false || s.anonymous || s.exposed ? "no authentication" : s.auth_required ? "auth required" : ""}</td></tr>`).join("")}</table>` : "";
   const tlsHtml = (data.tls_identity || []).map((t: any) => `<p><b>Port ${esc(t.port)}</b>: ${esc(t.cert?.leaf?.subject || "")}${t.cert?.self_signed ? " (self-signed)" : ""}${t.cert?.expired ? " EXPIRED" : ""}${t.cert?.name_mismatch ? " (name mismatch)" : ""}, expires ${esc(t.cert?.leaf?.expires || "")}, SHA-256 ${esc(t.cert?.sha256 || "")}${t.fingerprint ? ", JA3S " + esc(t.fingerprint.ja3s) : ""}</p>`).join("") + (data.dns_check ? `<p>PTR ${esc(data.dns_check.ptr)} → ${esc((data.dns_check.forward || []).join(", ") || "none")} (${data.dns_check.match === true ? "matches" : data.dns_check.match === false ? "MISMATCH" : "unresolved"})</p>` : "");
+  const rk = data.risk;
+  const riskHtml = rk?.findings?.length ? `<p><b>Highest severity: ${esc(rk.worst)}</b> — ${esc(Object.entries(rk.counts).filter(([, n]: any) => n).map(([k, n]) => `${n} ${k}`).join(", "))}</p><table><tr><th>Severity</th><th>Area</th><th>Finding</th><th>Detail</th></tr>${rk.findings.map((f: any) => `<tr><td>${esc(f.severity)}</td><td>${esc(f.area)}</td><td>${esc(f.title)}</td><td>${esc(f.detail || "")}</td></tr>`).join("")}</table>` : (rk ? "<p>No findings.</p>" : "");
   const pos = data.position;
   const posHtml = pos ? `<table>${rows([["OS guess (TTL)", pos.ttl ? `${pos.ttl.os}, ~${pos.ttl.hops_away} hops` : ""], ["Path MTU", pos.mtu ? `${pos.mtu.bytes} (${pos.mtu.note})` : ""], ["MAC privacy", pos.mac_privacy ? (pos.mac_privacy.randomized ? "randomized" : "hardware address") : ""], ["Same MAC as", (pos.shared_mac || []).join(", ")], ["Same name as", (pos.same_name || []).map((d: any) => d.ip).join(", ")], ["Path", pos.path ? pos.path.hops.map((h: any) => h.ip || "*").join(" > ") : ""]])}</table>` : "";
   const m = data.mail;
@@ -745,6 +807,7 @@ function downloadReport(ip: string, data: any) {
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Investigation of ${esc(ip)}</title>
 <style>body{font:14px/1.5 system-ui,Segoe UI,Arial;margin:40px;color:#111;max-width:900px}h1{margin:0}h2{margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ddd;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f5f5f5;width:200px}.muted{color:#666}</style></head><body>
 <h1>NetworkTools report</h1><p class="muted">${esc(ip)} · generated ${esc(new Date().toLocaleString())}</p>
+${section("Risk summary", riskHtml)}
 ${section("Identity", `<table>${rows([["IP", id.ip], ["Name", id.local_name || id.reverse_dns], ["NetBIOS", id.netbios?.name], ["Workgroup", id.netbios?.workgroup], ["Logged-on user", id.logged_on_user], ["MAC", id.mac], ["Maker", id.vendor], ["Likely OS", id.os_hint]])}</table>`)}
 ${section("Open ports", ports ? `<p>${esc(ports)}</p>` : "")}
 ${section("SSH", fp.ssh ? `<table>${rows([["Version", fp.ssh.banner], ["Host key", fp.ssh.host_key_type], ["Fingerprint", fp.ssh.fingerprint_sha256], ["Auth methods", (fp.ssh.auth_methods || []).join(", ")]])}</table>` : "")}
@@ -763,10 +826,28 @@ ${section("Known CVEs", cves ? `<table><tr><th>Product</th><th>CVE</th><th>CVSS<
 ${section("Default logins found", dc ? `<ul>${dc}</ul>` : "")}
 ${section("File shares", (data.shares || []).filter((s: any) => s.type === "Disk").length ? `<ul>${(data.shares).filter((s: any) => s.type === "Disk").map((s: any) => `<li>${esc(s.name)} ${esc(s.comment || "")}</li>`).join("")}</ul>` : "")}
 </body></html>`;
-  const blob = new Blob([html], { type: "text/html" });
+  return html;
+}
+
+function saveBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url; a.download = `networktools-${ip.replace(/[^\w.-]/g, "_")}.html`;
+  a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const safeName = (ip: string) => ip.replace(/[^\w.-]/g, "_");
+function downloadReport(ip: string, data: any) { saveBlob(new Blob([reportHtml(ip, data)], { type: "text/html" }), `networktools-${safeName(ip)}.html`); }
+function downloadJson(ip: string, data: any) {
+  const out = { tool: "NetworkTools Investigate", target: ip, generated: new Date().toISOString(), risk: data.risk || null, results: data };
+  saveBlob(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }), `networktools-${safeName(ip)}.json`);
+}
+// PDF: open the report in its own window and use the browser's print dialog (choose "Save as PDF")
+function printReport(ip: string, data: any) {
+  const w = window.open("", "_blank");
+  if (!w) return false;
+  w.document.open(); w.document.write(reportHtml(ip, data)); w.document.close();
+  w.focus(); setTimeout(() => w.print(), 300);
+  return true;
 }

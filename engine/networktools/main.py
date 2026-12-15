@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, capture, config, connections, keys as apikeys, monitor, oui, watch, processes, scope, sshterm, winactions
+from . import __version__, bt_names, capture, changes, config, connections, keys as apikeys, recheck, monitor, oui, watch, processes, scope, sshterm, winactions
 from .db import Database
 from .jobs import JobManager
 from . import plugins as registry
@@ -36,6 +36,7 @@ class State:
     ssh: sshterm.SessionManager
     monitor: monitor.Monitor
     watch: watch.NetworkWatch
+    recheck: recheck.Rechecker
     token: str
 
 
@@ -91,6 +92,16 @@ class SshIn(BaseModel):
     fingerprint: str = ""
     cols: int = 120
     rows: int = 32
+
+
+class RecheckIn(BaseModel):
+    target: str = Field(min_length=1, max_length=253)
+    interval_hours: float = Field(default=24, ge=1, le=720)
+
+
+class RecheckPatch(BaseModel):
+    interval_hours: float | None = Field(default=None, ge=1, le=720)
+    enabled: bool | None = None
 
 
 class KeyIn(BaseModel):
@@ -167,11 +178,14 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         state.token = token or secrets.token_urlsafe(24)
         state.monitor = monitor.Monitor(state.db, state.jobs.broadcast)
         state.monitor.start()
+        state.recheck = recheck.Rechecker(state.db, state.jobs, state.jobs.broadcast)
+        state.recheck.start()
         state.watch = watch.NetworkWatch(state.db, state.jobs.broadcast)
         if state.watch.settings()["enabled"]:
             state.watch.start()
         yield
         await state.monitor.stop()
+        await state.recheck.stop()
         await state.watch.stop()
         for task in list(state.jobs.tasks.values()):
             task.cancel()
@@ -290,6 +304,44 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     @app.get("/api/snapshots/{ip}")
     def snapshots(ip: str) -> list[dict[str, Any]]:
         return state.db.list_snapshots(ip)
+
+    @app.get("/api/snapshots/{ip}/diff")
+    def snapshot_diff(ip: str) -> dict[str, Any]:
+        snaps = state.db.list_snapshots(ip, 2)
+        if len(snaps) < 2:
+            return {"available": False, "changes": []}
+        return {"available": True, "since": snaps[1]["created"],
+                "changes": changes.diff_snapshots(snaps[1]["data"], snaps[0]["data"])}
+
+    @app.get("/api/rechecks")
+    async def rechecks_list() -> list[dict[str, Any]]:
+        return [i | {"running": i["id"] in state.recheck.running} for i in state.recheck.list()]
+
+    @app.post("/api/rechecks")
+    async def rechecks_add(body: RecheckIn) -> dict[str, Any]:
+        item = state.recheck.add(body.target, body.interval_hours)
+        await state.jobs.broadcast({"type": "rechecks_changed"})
+        return item
+
+    @app.patch("/api/rechecks/{rid}")
+    async def rechecks_patch(rid: str, body: RecheckPatch) -> dict[str, Any]:
+        item = state.recheck.update(rid, **body.model_dump())
+        if item is None:
+            raise HTTPException(404, "No such re-check")
+        return item
+
+    @app.delete("/api/rechecks/{rid}")
+    async def rechecks_delete(rid: str) -> dict[str, bool]:
+        state.recheck.remove(rid)
+        await state.jobs.broadcast({"type": "rechecks_changed"})
+        return {"deleted": True}
+
+    @app.post("/api/rechecks/{rid}/run")
+    async def rechecks_run(rid: str) -> dict[str, bool]:
+        if not any(i["id"] == rid for i in state.recheck.list()):
+            raise HTTPException(404, "No such re-check")
+        asyncio.create_task(state.recheck.run_item(rid))
+        return {"started": True}
 
     @app.delete("/api/jobs/{job_id}")
     async def delete_job(job_id: str) -> dict[str, bool]:
