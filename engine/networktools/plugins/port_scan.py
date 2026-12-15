@@ -21,6 +21,8 @@ COMMON_PORTS = {
     7547: "cwmp", 8000: "http-alt", 8008: "http", 8080: "http-proxy", 8081: "http-alt", 8443: "https-alt",
     8883: "secure-mqtt", 8888: "http-alt", 9000: "http-alt", 9100: "jetdirect", 32400: "plex", 49152: "upnp",
     5985: "winrm", 5986: "winrm-https",
+    2375: "docker", 2376: "docker-tls", 5984: "couchdb", 6443: "kubernetes", 9200: "elasticsearch",
+    10250: "kubelet", 11211: "memcached", 27017: "mongodb",
 }
 PROFILES = {"quick": ("Quick: top 100 ports", ["-F"]), "standard": ("Standard: top 1,000 ports", []),
             "full": ("Full: all 65,535 TCP ports", ["-p-"])}

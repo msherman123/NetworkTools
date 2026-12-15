@@ -6,7 +6,7 @@ import re
 import time
 from typing import Any, Awaitable, Callable
 
-from .. import authcheck, config, cve, keys as apikeys, netinfo, netnames, oui, probes, reputation, winactions
+from .. import authcheck, config, cve, keys as apikeys, mail, netinfo, netnames, netsvc, oui, probes, reputation, services, winactions
 from ..parsers import parse_neighbors
 from ..recon import upnp_label
 from . import register
@@ -247,6 +247,30 @@ class Investigate(Tool):
         await step(4, "Asking SNMP")
         snmp = await probes.snmp(ip, params["snmp_community"] or "public")
         await emit("snmp", snmp)
+
+        # database, message-queue and container services (MySQL, Postgres, Mongo, Redis, Elastic,
+        # MQTT, Docker, Kubernetes, ...). All TCP, so they appear in open_set in single and range scans.
+        svc = await services.gather(ip, open_set)
+        if svc:
+            await emit("services", svc)
+
+        # mail: SMTP banner + open-relay test on open SMTP ports, and SPF/DKIM/DMARC for the domain
+        domain = None
+        host_name = rdns or local.get("name")
+        if host_name and "." in host_name:
+            domain = host_name.rstrip(".").split(".", 1)[1] if host_name.count(".") > 1 else host_name.rstrip(".")
+        mailinfo = await mail.gather(ip, open_set, domain)
+        if mailinfo:
+            await emit("mail", mailinfo)
+
+        # SNMP community sweep, NTP, TFTP and anonymous LDAP. The UDP ones (SNMP/NTP/TFTP) run only for
+        # a single host so a wide range scan stays fast; LDAP is TCP and runs whenever its port is open.
+        infra_ports = set(open_set)
+        if progress:
+            infra_ports |= {69, 123, 161}  # probe the common UDP services on a single host
+        infra = await netsvc.gather(ip, infra_ports, params["snmp_community"] or "")
+        if infra:
+            await emit("infra", infra)
 
         await step(5, "Listing shares")
         shares: list[dict[str, str]] = []

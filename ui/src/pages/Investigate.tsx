@@ -383,6 +383,10 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
           </section>
         )}
 
+        {data.services?.length > 0 && <Services list={data.services} />}
+        {data.mail && <Mail mail={data.mail} />}
+        {data.infra && <Infra infra={data.infra} />}
+
         {data.netinfo && (
           <section className="card">
             <div className="card-head"><h2>Public-IP context</h2></div>
@@ -451,6 +455,92 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
         )}
       </div>
     </>
+  );
+}
+
+function exposed(s: any): boolean {
+  return s.auth_required === false || s.anonymous === true || s.exposed === true || s.anonymous_version === true;
+}
+
+function Services({ list }: { list: any[] }) {
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1" }}>
+      <div className="card-head"><h2>Database and service detail</h2>
+        {list.some(exposed) ? <Chip tone="bad">reachable without auth</Chip> : <Chip>{list.length}</Chip>}</div>
+      {list.map((s: any) => (
+        <div key={s.port} className="list-row">
+          <Chip tone="accent" sm><span className="mono">{s.port}</span></Chip>
+          <span style={{ minWidth: 150 }}><b>{s.service}</b>{s.version ? <span className="muted"> {s.version}</span> : ""}</span>
+          <span className="grow muted" style={{ fontSize: 12 }}>
+            {[s.cluster && `cluster ${s.cluster}`, s.replica_set && `replica set ${s.replica_set}`,
+              s.role, s.os, s.connack, s.pods != null && `${s.pods} pods`, s.api_version && `API ${s.api_version}`,
+              s.platform, s.tls === true && "TLS", s.error].filter(Boolean).join(" · ")}
+          </span>
+          {exposed(s) && <Chip tone="bad" sm>no authentication</Chip>}
+          {s.auth_required === true && <Chip tone="ok" sm>auth required</Chip>}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Mail({ mail }: { mail: any }) {
+  const dns = mail.dns;
+  const relay = (mail.smtp || []).some((s: any) => s.open_relay);
+  const spfMissing = dns?.spf?.missing, dmarcMissing = dns?.dmarc?.missing;
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1", borderColor: relay ? "var(--bad)" : undefined }}>
+      <div className="card-head"><h2>Mail</h2>{relay && <Chip tone="bad">open relay</Chip>}</div>
+      {(mail.smtp || []).map((s: any) => (
+        <div key={s.port} style={{ marginBottom: 10 }}>
+          <div className="row wrap" style={{ gap: 8 }}><Chip sm><span className="mono">{s.port}</span></Chip>
+            <span className="grow mono" style={{ fontSize: 12 }}>{s.banner}</span>
+            {s.open_relay ? <Chip tone="bad" sm>open relay</Chip> : <Chip tone="ok" sm>relay closed</Chip>}
+            {s.starttls ? <Chip sm>STARTTLS</Chip> : <Chip tone="warn" sm>no STARTTLS</Chip>}</div>
+          {s.auth && <div className="muted" style={{ fontSize: 12, marginLeft: 4 }}>{s.auth}</div>}
+        </div>
+      ))}
+      {dns && (
+        <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)", marginTop: 8 }}>
+          <dt>SPF</dt><dd>{spfMissing ? <Chip tone="warn" sm>none</Chip> : <>{dns.spf.policy} <span className="muted mono" style={{ fontSize: 11 }}>{dns.spf.record}</span></>}</dd>
+          <dt>DMARC</dt><dd>{dmarcMissing ? <Chip tone="warn" sm>none</Chip> : <>policy <b>{dns.dmarc.policy}</b>{dns.dmarc.pct ? ` · pct ${dns.dmarc.pct}` : ""}</>}</dd>
+          <dt>DKIM</dt><dd>{dns.dkim_selectors?.length ? dns.dkim_selectors.map((s: string) => <Chip key={s} sm>{s}</Chip>) : <span className="muted">no common selector found</span>}</dd>
+        </dl>
+      )}
+    </section>
+  );
+}
+
+function Infra({ infra }: { infra: any }) {
+  const snmp = infra.snmp_communities || [];
+  const ntp = infra.ntp, tftp = infra.tftp, ldap = infra.ldap;
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1" }}>
+      <div className="card-head"><h2>Infrastructure services</h2></div>
+      <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 12 }}>
+        {snmp.length > 0 && (
+          <div><div className="label">SNMP communities that answer</div>
+            {snmp.map((c: any) => <div key={c.community} className="list-row">
+              <Chip tone={["public", "private"].includes(c.community) ? "warn" : "bad"} sm>{c.community}</Chip>
+              <span className="grow muted" style={{ fontSize: 12 }}>{c.name || c.description}</span></div>)}</div>
+        )}
+        {ntp && (
+          <div><div className="label">NTP</div>
+            <div style={{ fontSize: 13 }}>v{ntp.version} · stratum {ntp.stratum} · ref {ntp.ref_id}</div>
+            {ntp.monlist && <div style={{ marginTop: 4 }}><Chip tone="bad" sm>monlist enabled (amplification)</Chip></div>}</div>
+        )}
+        {tftp?.present && (
+          <div><div className="label">TFTP</div>
+            <div className="row"><Chip tone="warn" sm>server present</Chip></div>
+            {tftp.message && <div className="muted" style={{ fontSize: 12 }}>{tftp.message}</div>}</div>
+        )}
+        {ldap && (
+          <div><div className="label">LDAP</div>
+            {ldap.anonymous_bind && <Chip tone="warn" sm>anonymous bind allowed</Chip>}
+            {ldap.naming_contexts?.length > 0 && <div className="mono" style={{ fontSize: 12, marginTop: 4 }}>{ldap.naming_contexts.map((n: string) => <div key={n}>{n}</div>)}</div>}</div>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -559,6 +649,11 @@ function downloadReport(ip: string, data: any) {
   const ssdp = fp.ssdp ? `<table>${rows([["Name", fp.ssdp.friendlyName], ["Maker", fp.ssdp.manufacturer], ["Model", fp.ssdp.modelName], ["Model number", fp.ssdp.modelNumber]])}</table>` : "";
   const cves = (data.cves || []).flatMap((m: any) => (m.cves || []).map((c: any) => `<tr><td>${esc(m.product)} ${esc(m.version)}</td><td>${esc(c.id)}</td><td>${esc(c.cvss ?? "")}</td><td>${esc(c.summary)}</td></tr>`)).join("");
   const dc = (data.default_creds || []).map((h: any) => `<li>${esc(h.service)}:${esc(h.port)} — ${esc(h.username)} / ${esc(h.password || "(blank)")}</li>`).join("");
+  const svcHtml = (data.services || []).length ? `<table><tr><th>Port</th><th>Service</th><th>Version</th><th>Access</th></tr>${(data.services).map((s: any) => `<tr><td>${esc(s.port)}</td><td>${esc(s.service)}</td><td>${esc(s.version || "")}</td><td>${s.auth_required === false || s.anonymous || s.exposed ? "no authentication" : s.auth_required ? "auth required" : ""}</td></tr>`).join("")}</table>` : "";
+  const m = data.mail;
+  const mailHtml = m ? `${(m.smtp || []).map((s: any) => `<p><b>SMTP ${s.port}</b>: ${esc(s.banner)} — ${s.open_relay ? "OPEN RELAY" : "relay closed"}${s.starttls ? ", STARTTLS" : ", no STARTTLS"}</p>`).join("")}${m.dns ? `<table>${rows([["SPF", m.dns.spf?.missing ? "none" : m.dns.spf?.policy], ["DMARC", m.dns.dmarc?.missing ? "none" : `policy ${m.dns.dmarc?.policy}`], ["DKIM", (m.dns.dkim_selectors || []).join(", ")]])}</table>` : ""}` : "";
+  const inf = data.infra;
+  const infraHtml = inf ? `<table>${rows([["SNMP communities", (inf.snmp_communities || []).map((c: any) => c.community).join(", ")], ["NTP", inf.ntp ? `stratum ${inf.ntp.stratum}${inf.ntp.monlist ? ", monlist enabled" : ""}` : ""], ["TFTP", inf.tftp?.present ? "server present" : ""], ["LDAP anonymous", inf.ldap?.anonymous_bind ? "allowed" : ""], ["LDAP naming contexts", (inf.ldap?.naming_contexts || []).join(", ")]])}</table>` : "";
   const rep = data.reputation;
   const repHtml = rep ? `<table>${rows([
     ["Blocklists", (rep.dnsbl || []).map((b: any) => b.list).join(", ")],
@@ -581,6 +676,9 @@ ${section("RDP", fp.rdp ? `<table>${rows([["Security", fp.rdp.security], ["NLA",
 ${section("UPnP device", ssdp)}
 ${section("Web", web)}
 ${section("Public-IP context", data.netinfo ? `<table>${rows([["ASN", data.netinfo.asn?.asn && ("AS" + data.netinfo.asn.asn + (data.netinfo.asn.as_name ? " " + data.netinfo.asn.as_name : ""))], ["Country", data.netinfo.whois?.country || data.netinfo.asn?.country], ["Organisation", data.netinfo.whois?.org], ["Range", data.netinfo.whois?.range]])}</table>` : "")}
+${section("Database and service detail", svcHtml)}
+${section("Mail", mailHtml)}
+${section("Infrastructure services", infraHtml)}
 ${section("Reputation and exposure", repHtml)}
 ${section("Known CVEs", cves ? `<table><tr><th>Product</th><th>CVE</th><th>CVSS</th><th>Summary</th></tr>${cves}</table>` : "")}
 ${section("Default logins found", dc ? `<ul>${dc}</ul>` : "")}
