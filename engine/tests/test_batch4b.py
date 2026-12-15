@@ -104,9 +104,11 @@ def test_hardening_tool_registered():
 # ---- serial -----------------------------------------------------------------------------------------------------
 def test_serial_settings_checked():
     s = serialterm.check_settings({"port": "COM3", "baud": 115200})
-    assert s["data_bits"] == 8 and s["parity"] == "none" and serialterm.label(s) == "115200 8N1"
+    assert s["data_bits"] == 8 and s["parity"] == "none" and serialterm.label(s) == "115200 8-N-1"
     s = serialterm.check_settings({"port": "COM12", "baud": 9600, "parity": "even", "data_bits": 7, "stop_bits": "2", "flow": "rtscts"})
-    assert serialterm.label(s) == "9600 7E2 RTSCTS"
+    assert serialterm.label(s) == "9600 7-E-2 RTS/CTS"
+    s = serialterm.check_settings({"port": "COM1", "flow": "dsrdtr"})
+    assert s["flow"] == "dsrdtr" and serialterm.label(s).endswith("DSR/DTR")
     for bad in ({"port": "COM3; del"}, {"port": "COM3", "baud": 10}, {"port": "COM3", "data_bits": 9}, {"port": "COM3", "parity": "x"}):
         with pytest.raises(serialterm.SerialError):
             serialterm.check_settings(bad)
@@ -212,3 +214,35 @@ def test_gatt_explorer_rejects_bad_address():
     t = get_tool("gatt_explorer")
     with pytest.raises(ToolError):
         asyncio.run(t.run(None, {"address": "not-a-mac"}))
+
+
+def test_serial_probe_and_port_options():
+    cfg = serialterm.check_settings({"port": "COM3", "baud": 9600})
+    r = serialterm.probe(cfg, listen=0.05, opener=lambda c: FakePort(c, {9600: b"\r\nRouter>"}))
+    assert r["bytes"] == 9 and r["text"] == "Router>" and r["score"] > 0.5
+    opts = serialterm.port_options([{"port": "COM4", "description": "USB Serial Port (COM4)", "chip": "FTDI"}])
+    assert opts[0]["value"] == "*" and opts[1] == {"value": "COM4", "label": "COM4 · USB Serial Port (COM4) · FTDI"}
+
+
+def test_serial_ports_tool_test_action(monkeypatch):
+    from networktools.plugins.base import ToolError
+
+    seen = {}
+    monkeypatch.setattr(serialterm, "list_ports", lambda: [{"port": "COM3", "description": "", "chip": "", "usb": "", "serial_number": "", "hint": ""}])
+
+    def fake_probe(cfg):
+        seen.update(cfg)
+        return {"bytes": 7, "score": 0.9, "text": "Switch>"}
+    monkeypatch.setattr(serialterm, "probe", fake_probe)
+
+    class Ctx:
+        async def table(self, *a, **k): pass
+        async def log(self, *a, **k): pass
+
+    t = get_tool("serial_ports")
+    out = asyncio.run(t.run(Ctx(), {"port": "COM3", "action": "test", "baud": "custom", "custom_baud": 74880, "data_bits": "7",
+                                     "parity": "even", "stop_bits": "1", "flow": "dsrdtr"}))
+    assert seen["baud"] == 74880 and seen["data_bits"] == 7 and seen["flow"] == "dsrdtr" and "works at 74880 7-E-1 DSR/DTR" in out
+    with pytest.raises(ToolError):
+        asyncio.run(t.run(Ctx(), {"port": "*", "action": "test"}))
+    assert "1 serial port" in asyncio.run(t.run(Ctx(), {"port": "*", "action": "list"}))

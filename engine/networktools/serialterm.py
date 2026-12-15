@@ -12,6 +12,8 @@ from typing import Any
 BAUDS = [9600, 115200, 19200, 38400, 57600, 4800, 2400, 1200, 230400, 460800, 921600]
 PARITY = {"none": "N", "even": "E", "odd": "O", "mark": "M", "space": "S"}
 STOPBITS = {"1": 1, "1.5": 1.5, "2": 2}
+FLOWS = {"none": "None", "xonxoff": "XON/XOFF (software)", "rtscts": "RTS/CTS (hardware)", "dsrdtr": "DSR/DTR (hardware)"}
+PRESET_BAUDS = [300, 1200, 2400, 4800, 9600, 14400, 19200, 38400, 57600, 115200, 230400, 460800, 921600]
 PORT_RE = re.compile(r"^(COM\d{1,3}|/dev/[A-Za-z0-9._/-]{1,60})$")
 
 # USB-to-serial chips seen on console cables, by USB vendor id
@@ -77,21 +79,22 @@ def check_settings(p: dict[str, Any]) -> dict[str, Any]:
     parity = str(p.get("parity") or "none")
     stop = str(p.get("stop_bits") or "1")
     flow = str(p.get("flow") or "none")
-    if parity not in PARITY or stop not in STOPBITS or flow not in ("none", "rtscts", "xonxoff"):
+    if parity not in PARITY or stop not in STOPBITS or flow not in FLOWS:
         raise SerialError("Unknown parity, stop bits or flow control")
     return {"port": port, "baud": baud, "data_bits": bits, "parity": parity, "stop_bits": stop, "flow": flow,
             "newline": "crlf" if p.get("newline") == "crlf" else "cr", "break_on_open": bool(p.get("break_on_open"))}
 
 
 def label(s: dict[str, Any]) -> str:
-    return f"{s['baud']} {s['data_bits']}{PARITY[s['parity']]}{s['stop_bits']}" + ("" if s["flow"] == "none" else f" {s['flow'].upper()}")
+    flow = {"rtscts": "RTS/CTS", "xonxoff": "XON/XOFF", "dsrdtr": "DSR/DTR"}.get(s["flow"], "")
+    return f"{s['baud']} {s['data_bits']}-{PARITY[s['parity']]}-{s['stop_bits']}" + (f" {flow}" if flow else "")
 
 
 def open_port(s: dict[str, Any], timeout: float = 0.2):
     serial = _serial()
     try:
         return serial.Serial(s["port"], s["baud"], bytesize=s["data_bits"], parity=PARITY[s["parity"]],
-                             stopbits=STOPBITS[s["stop_bits"]], rtscts=s["flow"] == "rtscts", xonxoff=s["flow"] == "xonxoff",
+                             stopbits=STOPBITS[s["stop_bits"]], rtscts=s["flow"] == "rtscts", xonxoff=s["flow"] == "xonxoff", dsrdtr=s["flow"] == "dsrdtr",
                              timeout=timeout, write_timeout=2)
     except serial.SerialException as e:
         msg = str(e)
@@ -110,6 +113,31 @@ def score(data: bytes) -> float:
     ratio = good / len(data)
     words = len(re.findall(rb"[A-Za-z]{3,}", data))
     return round(min(1.0, ratio * (0.7 + min(words, 10) * 0.03)), 3)
+
+
+def port_options(ports: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Choices for the Serial ports tool's Port field."""
+    opts = [{"value": "*", "label": "Every port (list only)"}]
+    for p in ports:
+        extra = " · ".join(x for x in (p["description"], p["chip"]) if x and x not in p["port"])
+        opts.append({"value": p["port"], "label": p["port"] + (f" · {extra}" if extra else "")})
+    return opts
+
+
+def probe(s: dict[str, Any], listen: float = 1.5, opener=None) -> dict[str, Any]:
+    """Open the port with these settings, send Enter and report what comes back."""
+    port = (opener or open_port)(s)
+    try:
+        port.reset_input_buffer()
+        port.write(b"\r\n" if s.get("newline") == "crlf" else b"\r")
+        port.flush()
+        data = b""
+        end = time.monotonic() + listen
+        while time.monotonic() < end and len(data) < 8192:
+            data += port.read(512)
+    finally:
+        port.close()
+    return {"bytes": len(data), "score": score(data), "text": data.decode("utf-8", "replace").replace("\r", "").strip()[-2000:]}
 
 
 def detect_baud(s: dict[str, Any], bauds: list[int] | None = None, listen: float = 0.8, opener=None) -> list[dict[str, Any]]:
