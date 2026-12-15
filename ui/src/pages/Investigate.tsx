@@ -370,7 +370,15 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age }: any)
               {w.missing_security_headers?.length > 0 && <><dt>Missing headers</dt><dd className="muted" style={{ fontSize: 12 }}>{w.missing_security_headers.join(", ")}</dd></>}
               {w.robots && <><dt>robots.txt</dt><dd className="mono" style={{ fontSize: 11, whiteSpace: "pre-wrap" }}>{w.robots}</dd></>}
               {w.paths?.length > 0 && <><dt>Paths found</dt><dd style={{ fontSize: 12 }}>{w.paths.map((p: any) => <Chip key={p.path} sm><span className="mono">{p.path}</span> {p.status}</Chip>)}</dd></>}
+              {w.tech?.length > 0 && <><dt>Technology</dt><dd>{w.tech.map((t: string) => <Chip key={t} sm>{t}</Chip>)}</dd></>}
+              {w.favicon && <><dt>Favicon hash</dt><dd className="mono" style={{ fontSize: 12 }}>{w.favicon.hash}</dd></>}
+              {w.http_methods && <><dt>HTTP methods</dt><dd style={{ fontSize: 12 }}>{w.http_methods.methods.join(", ")}{w.http_methods.risky?.length > 0 && <div><Chip tone="warn" sm>risky: {w.http_methods.risky.join(", ")}</Chip></div>}</dd></>}
+              {w.cors && <><dt>CORS</dt><dd style={{ fontSize: 12 }}><span className="mono">{w.cors.allow_origin}</span>{w.cors.allow_credentials ? " + credentials" : ""}{w.cors.risk && <div><Chip tone="bad" sm>{w.cors.risk}</Chip></div>}</dd></>}
+              {w.cookies?.insecure?.length > 0 && <><dt>Cookies</dt><dd style={{ fontSize: 12 }}><Chip tone="warn" sm>{w.cookies.insecure.length} missing Secure/HttpOnly</Chip> <span className="muted">{w.cookies.insecure.join(", ")}</span></dd></>}
+              {w.sensitive_files?.length > 0 && <><dt>Sensitive files</dt><dd style={{ fontSize: 12 }}>{w.sensitive_files.map((f: any) => <div key={f.path}><Chip tone={f.looks_real ? "bad" : "warn"} sm><span className="mono">{f.path}</span></Chip> {f.looks_real ? "exposed" : "present"}</div>)}</dd></>}
             </dl>
+            {w.screenshot?.data_url && <div style={{ marginTop: 12 }}><img src={w.screenshot.data_url} alt={`Screenshot of ${w.scheme}:${w.port}`} style={{ maxWidth: "100%", border: "1px solid var(--line)", borderRadius: 8 }} /></div>}
+            {w.screenshot && !w.screenshot.data_url && w.screenshot.path && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>Screenshot saved to <span className="mono">{w.screenshot.path}</span></div>}
           </section>
         ))}
 
@@ -645,7 +653,7 @@ function downloadReport(ip: string, data: any) {
   const section = (title: string, body: string) => body ? `<h2>${esc(title)}</h2>${body}` : "";
   const ports = (data.ports || []).map((p: any) => `${p.port} ${p.service}`).join(", ");
   const certText = (c: any) => c ? `${c.subject}${c.self_signed ? " (self-signed)" : " · issued by " + c.issuer}, expires ${c.expires}${c.names?.length ? " · " + c.names.join(", ") : ""}` : "";
-  const web = (data.web || []).map((w: any) => `<h3>${w.scheme}:${w.port}</h3><table>${rows([["Title", w.title], ["Server", w.server], ["TLS", (w.tls?.versions || []).map((v: any) => v.version).join(", ")], ["TLS weak", (w.tls?.weak || []).join("; ")], ["Certificate", certText(w.cert)], ["Missing headers", (w.missing_security_headers || []).join(", ")], ["Paths", (w.paths || []).map((x: any) => x.path + " " + x.status).join(", ")]])}</table>`).join("");
+  const web = (data.web || []).map((w: any) => `<h3>${w.scheme}:${w.port}</h3><table>${rows([["Title", w.title], ["Server", w.server], ["Technology", (w.tech || []).join(", ")], ["Favicon hash", w.favicon?.hash], ["TLS", (w.tls?.versions || []).map((v: any) => v.version).join(", ")], ["TLS weak", (w.tls?.weak || []).join("; ")], ["Certificate", certText(w.cert)], ["Missing headers", (w.missing_security_headers || []).join(", ")], ["HTTP methods", (w.http_methods?.methods || []).join(", ")], ["Risky methods", (w.http_methods?.risky || []).join(", ")], ["CORS", w.cors ? `${w.cors.allow_origin}${w.cors.risk ? " — " + w.cors.risk : ""}` : ""], ["Insecure cookies", (w.cookies?.insecure || []).join(", ")], ["Sensitive files", (w.sensitive_files || []).map((f: any) => f.path + (f.looks_real ? " (exposed)" : "")).join(", ")], ["Paths", (w.paths || []).map((x: any) => x.path + " " + x.status).join(", ")]])}</table>`).join("");
   const ssdp = fp.ssdp ? `<table>${rows([["Name", fp.ssdp.friendlyName], ["Maker", fp.ssdp.manufacturer], ["Model", fp.ssdp.modelName], ["Model number", fp.ssdp.modelNumber]])}</table>` : "";
   const cves = (data.cves || []).flatMap((m: any) => (m.cves || []).map((c: any) => `<tr><td>${esc(m.product)} ${esc(m.version)}</td><td>${esc(c.id)}</td><td>${esc(c.cvss ?? "")}</td><td>${esc(c.summary)}</td></tr>`)).join("");
   const dc = (data.default_creds || []).map((h: any) => `<li>${esc(h.service)}:${esc(h.port)} — ${esc(h.username)} / ${esc(h.password || "(blank)")}</li>`).join("");

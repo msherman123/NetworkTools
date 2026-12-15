@@ -6,7 +6,7 @@ import re
 import time
 from typing import Any, Awaitable, Callable
 
-from .. import authcheck, config, cve, keys as apikeys, mail, netinfo, netnames, netsvc, oui, probes, reputation, services, winactions
+from .. import authcheck, config, cve, keys as apikeys, mail, netinfo, netnames, netsvc, oui, probes, reputation, services, webdepth, winactions
 from ..parsers import parse_neighbors
 from ..recon import upnp_label
 from . import register
@@ -193,6 +193,12 @@ class Investigate(Tool):
                 w.update(x)
                 if t:
                     w["tls"] = t
+            # deeper web checks per endpoint; the screenshot is taken once, for the primary page of a single host
+            primary = max(web, key=lambda w: (w["scheme"] == "https", w["port"] in (443, 80)))
+            depth = await asyncio.gather(*(webdepth.probe(ip, w["port"], w["scheme"] == "https",
+                                                          want_screenshot=progress and w is primary) for w in web))
+            for w, d in zip(web, depth):
+                w.update(d)
         banners = []
         for port, label in BANNERS.items():
             if port in open_set:
