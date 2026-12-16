@@ -3,7 +3,7 @@ import { ago, api } from "../api";
 import { useApp } from "../App";
 import { Btn, Chip } from "../ui";
 import { AlertStrip } from "./Monitor";
-import { SetupPanel } from "./Tools";
+import { ProgramPanel } from "../programs";
 import { AddrMenu, DataGrid } from "../grid";
 
 async function put(body: any) {
@@ -36,9 +36,9 @@ export function NetworkWatch() {
           </div>
           <p className="dim" style={{ marginTop: 0 }}>Alerts when a device appears on the network for the first time, and when a DHCP server other than the ones you expect hands out addresses.
             The first look learns what is already there without alerting.</p>
-          {!w.passive_available && <div style={{ marginBottom: 14 }}><SetupPanel compact title="DHCP servers need Wireshark"
-            text="Wireshark (with Npcap) listens for DHCP packets. Without it, only new devices are found, from this PC's ARP table every 30 seconds."
-            addon="wireshark" /></div>}
+          {/* hides itself once both are found; Npcap alone can be missing even when Wireshark is there */}
+          <ProgramPanel compact ids={["wireshark", "npcap"]} required
+            title="Rogue DHCP alerts need Wireshark and Npcap. Until then, new devices come from this PC's ARP table every 30 seconds." />
           {s.enabled && (
             <div className="statrow" style={{ marginBottom: 12 }}>
               <div><b>{st.listening ? "Listening" : st.running ? "ARP table only" : "Stopped"}</b><small>{st.running && st.started ? `since ${new Date(st.started * 1000).toLocaleTimeString()}` : "mode"}</small></div>

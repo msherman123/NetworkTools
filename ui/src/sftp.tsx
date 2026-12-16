@@ -265,7 +265,7 @@ function Browser({ sess, folder, setFolder, onClose }: { sess: Sess; folder: str
             <Btn sm kind="primary" icon="upload" onClick={() => fileInput.current?.click()}>Upload files…</Btn>
             <Btn sm icon="download" disabled={!picked.size} onClick={() => download([...picked])}>Download{picked.size ? ` (${picked.size})` : ""}</Btn>
           </div>
-          <div className="tablebox"><div className="scroll" style={{ maxHeight: 520 }}>
+          <div className="tablebox"><div className="scroll">
             <table className="t sticky">
               <thead><tr>
                 <th style={{ width: 28 }}><input type="checkbox" aria-label="Select all" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(entries.map((e) => e.path)))} /></th>

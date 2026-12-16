@@ -33,6 +33,7 @@ async def _none() -> None:
 
 class Investigate(Tool):
     id = "investigate"
+    extra_programs = ["rpcclient", "browser"]
     tagline = "Everything about one host in one place, or a whole range at a glance."
     section = ""
     order = 0

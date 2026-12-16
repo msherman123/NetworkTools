@@ -250,10 +250,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .filter input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: var(--text); }
 
 .tablebox { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; min-width: 0; }
-.tablebox .scroll { overflow-x: auto; }
+.tablebox .scroll { overflow-x: auto; } /* tables grow with their rows; the page scrolls, not the table */
 .t { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 14px; }
 .t thead th { text-align: left; font-weight: 500; color: var(--text3); font-size: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
-.t td, .t tbody th { padding: 12px 16px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; vertical-align: middle; }
+.t td, .t tbody th { padding: 12px 16px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; vertical-align: middle; overflow-wrap: anywhere; }
 .t tbody tr:last-child td, .t tbody tr:last-child th { border-bottom: none; }
 .t tbody tr.clickable { cursor: pointer; }
 .t tbody tr.clickable:hover td, .t tbody tr.clickable:hover th { background: var(--surface2); }
@@ -597,7 +597,6 @@ tr:hover .rowacts, .rowacts:focus-within { opacity: 1; }
 .grid-tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .grid-tools .filter, .grid-tools .search { width: 220px; }
 .t.sticky thead th { position: sticky; top: 0; z-index: 1; }
-.tablebox .scroll { max-height: 70vh; overflow: auto; }
 .sortbtn { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
 .sortbtn:hover { color: var(--text); }
 .sortmark { font-size: 9px; color: var(--accent); width: 8px; }
@@ -772,6 +771,11 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .toolnote { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft, var(--surface2)); font-size: 12.5px; line-height: 1.5; }
 .toolnote b { font-weight: 600; }
 .toolnote svg { flex: none; margin-top: 2px; }
+.toolnote .toolnote-x { flex: none; margin: -4px -6px -4px 0; }
+.toolnote .toolnote-x svg { margin-top: 0; }
+.toolnote:focus { outline: none; }
+.toolnote:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toolnote-show { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
 /* Live panels above a tool's settings (paired Bluetooth devices, current Wi-Fi) */
 .linkrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .linkrow .grow { min-width: 200px; }
@@ -852,3 +856,18 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
   border: 0; border-radius: 8px; background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .backbtn:hover { background: var(--hover, rgba(127, 127, 127, .12)); }
 .backbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* External programs: the "needs X" panel and Settings > Add-ons list (programs.tsx) */
+.setup.prog-panel { align-items: flex-start; }
+.setup.prog-panel.optional { background: var(--accent-soft); }
+.prog-panel .prog-line { gap: 10px; margin-top: 8px; align-items: center; }
+.prog-panel .collapse.inline { margin-top: 4px; }
+.prog-ways { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 2px; }
+.prog-way { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface); }
+.prog-steps { margin: 6px 0 0; padding-left: 20px; color: var(--text2); line-height: 1.55; font-size: 13px; }
+.prog-list { display: flex; flex-direction: column; }
+.prog-row { padding: 12px 0; border-top: 1px solid var(--border); }
+.prog-row:first-child { border-top: 0; padding-top: 4px; }
+.prog-row .collapse.inline { margin: 8px 0 0 44px; }
+.prog-row { padding: 14px 0 10px; }
+.prog-panel .collapse.inline + .prog-line { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }

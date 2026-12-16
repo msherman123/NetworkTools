@@ -37,7 +37,7 @@ export default function Overview() {
   const steps = [
     { done: discovered, text: "Run your first discovery", act: runDiscovery },
     { done: !!status?.oui, text: "Download the vendor lists", act: () => go("tools/mac_vendor") },
-    { done: !!status?.nmap, text: "Install Nmap for deeper port scans (optional)", act: () => go("tools/install_component") },
+    { done: !!status?.nmap, text: "Install Nmap for deeper port scans (optional)", act: () => go("settings/addons") },
   ];
   const doneCount = steps.filter((s) => s.done).length;
   const mediums = Object.entries(o.by_medium as Record<string, number>).sort((a, b) => b[1] - a[1]);

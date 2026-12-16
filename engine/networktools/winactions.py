@@ -230,8 +230,6 @@ def parse_rpc_dominfo(out: str) -> dict[str, Any]:
 def null_session_enum(host: str) -> dict[str, Any]:
     """Anonymously enumerate what a host leaks over a null IPC$ session: shares, and (if rpcclient is present)
     users, groups and the password policy. A locked-down host simply returns little or refuses."""
-    import shutil
-
     _need_windows("Null-session enumeration")
     host = _host(host)
     out: dict[str, Any] = {}
@@ -247,11 +245,16 @@ def null_session_enum(host: str) -> dict[str, Any]:
             _run(["net", "use", f"\\\\{host}\\IPC$", "/delete", "/y"])
     out["anonymous"] = anon
 
-    rpcclient = shutil.which("rpcclient")
+    from .programs import rpcclient_argv
+
+    rpcclient = rpcclient_argv()
     if not rpcclient:
-        out["note"] = "Install Samba's rpcclient to enumerate users, groups and the password policy over a null session."
+        out["note"] = ("Install Samba's rpcclient to enumerate users, groups and the password policy over a null session. "
+                       "Settings > Add-ons shows how (WSL with Ubuntu is the easiest way).")
+        out["needs"] = "rpcclient"
         return out
-    base = [rpcclient, "-U", "%", "-N", host, "-c"]
+    out["rpcclient"] = " ".join(rpcclient)
+    base = rpcclient + ["-U", "%", "-N", host, "-c"]
     _, users = _run(base + ["enumdomusers"], timeout=30)
     _, groups = _run(base + ["enumdomgroups"], timeout=30)
     _, pw = _run(base + ["getdompwinfo"], timeout=30)
@@ -318,8 +321,10 @@ def mounts() -> list[dict[str, str]]:
 
 
 # ---- setup helpers ---------------------------------------------------------------
-WINGET_IDS = {"nmap": "Insecure.Nmap", "npcap": "Insecure.Npcap", "wireshark": "WiresharkFoundation.Wireshark",
-              "testdisk": "CGSecurity.TestDisk", "winfr": "9N26S50LN705"}
+# Checked against microsoft/winget-pkgs in December 2026. Npcap is not in winget (its free licence forbids
+# repackaging); the Wireshark and Nmap installers include it.
+WINGET_IDS = {"nmap": "Insecure.Nmap", "wireshark": "WiresharkFoundation.Wireshark",
+              "testdisk": "CGSecurity.TestDisk", "winfr": "9N26S50LN705", "chrome": "Google.Chrome"}
 
 
 def winget_install_argv(item: str) -> list[str]:
@@ -329,6 +334,9 @@ def winget_install_argv(item: str) -> list[str]:
         return ["winget", "install", "--id", WINGET_IDS[item], "--source", "msstore", "--accept-package-agreements",
                 "--accept-source-agreements"]
     if item == "testdisk":  # a zip that winget unpacks; no setup window
+        return ["winget", "install", "--id", WINGET_IDS[item], "--exact", "--source", "winget", "--accept-package-agreements",
+                "--accept-source-agreements"]
+    if item == "chrome":  # Chrome's installer runs without questions
         return ["winget", "install", "--id", WINGET_IDS[item], "--exact", "--source", "winget", "--accept-package-agreements",
                 "--accept-source-agreements"]
     # --interactive: these installers show their own setup window (Nmap's free installer has no silent mode)
@@ -381,6 +389,26 @@ def pick_folder(title: str = "", initial: str = "") -> str:
               + (f"if (Test-Path -LiteralPath '{q(initial)}') {{ $f.SelectedPath = '{q(initial)}' }}; " if initial else "")
               + "$owner = New-Object System.Windows.Forms.Form -Property @{TopMost=$true; ShowInTaskbar=$false}; "
               "if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($f.SelectedPath) }")
+    code, out = _run(["powershell", "-NoProfile", "-STA", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], timeout=900)
+    lines = [ln for ln in out.strip().splitlines() if ln.strip()]
+    path = lines[-1].strip() if lines else ""
+    return path if re.match(r"^([A-Za-z]:\\|\\\\)", path) else ""
+
+
+def pick_file(title: str, names: list[str], initial: str = "") -> str:
+    """Show Windows' Open dialog on this PC, limited to the given file names (rpcclient.exe ...). '' when cancelled."""
+    _need_windows("Choosing a file")
+    q = lambda s: (s or "").replace("'", "''")[:300]  # noqa: E731  PowerShell single-quoted string
+    safe = [n for n in names if re.fullmatch(r"[A-Za-z0-9_.\-]+", n)]
+    pattern = ";".join(safe) or "*.exe"
+    start = os.path.dirname(initial) if initial and os.path.isfile(initial) else ""
+    script = ("Add-Type -AssemblyName System.Windows.Forms; "
+              "$f = New-Object System.Windows.Forms.OpenFileDialog; "
+              f"$f.Title = '{q(title) or 'Choose a file'}'; $f.Filter = '{q(' or '.join(safe))}|{q(pattern)}|All programs|*.exe'; "
+              "$f.CheckFileExists = $true; "
+              + (f"$f.InitialDirectory = '{q(start)}'; " if start else "")
+              + "$owner = New-Object System.Windows.Forms.Form -Property @{TopMost=$true; ShowInTaskbar=$false}; "
+              "if ($f.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($f.FileName) }")
     code, out = _run(["powershell", "-NoProfile", "-STA", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], timeout=900)
     lines = [ln for ln in out.strip().splitlines() if ln.strip()]
     path = lines[-1].strip() if lines else ""

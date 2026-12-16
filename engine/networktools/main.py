@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
+from . import programs, progpaths
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -179,6 +180,10 @@ class PickFolderIn(BaseModel):
     initial: str = ""
 
 
+class ProgramPathIn(BaseModel):
+    path: str = Field(default="", max_length=600)
+
+
 class OpenRecoveryIn(BaseModel):
     program: str  # testdisk | photorec
     disk: int | None = None
@@ -263,6 +268,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     async def lifespan(app: FastAPI):
         state.db = Database(db_path or config.data_dir() / "networktools.db")
         plugin_base.CONTEXT_DB = state.db
+        progpaths.load(state.db.get_setting("program_paths", {}))
         state.jobs = JobManager(state.db)
         state.ssh = sshterm.SessionManager()
         state.xfer = sftpxfer.XferManager()
@@ -319,6 +325,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             "oui": oui.available(),
             "bt_names": bt_names.available(),
             "winget": bool(__import__("shutil").which("winget")),
+            "wsl": bool(programs.wsl_exe()),
             "interfaces": connections.interfaces(),
             "data_dir": str(config.data_dir()),
         }
@@ -367,6 +374,61 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     @app.get("/api/tools")
     def tools() -> list[dict[str, Any]]:
         return [t.describe() for t in registry.all_tools()]
+
+    # ---- external programs: what each unlocks, whether it's found, and how to get it ----------------
+    def _tool_names() -> dict[str, str]:
+        return {t.id: t.name for t in registry.all_tools()}
+
+    @app.get("/api/programs")
+    async def list_programs(fresh: bool = False) -> dict[str, Any]:
+        """Every external program with its status. fresh=1 checks WSL again (Check again)."""
+        if fresh:
+            programs.forget_wsl()
+        names = _tool_names()
+        items = await asyncio.get_running_loop().run_in_executor(None, programs.describe_all, names)
+        import shutil as _sh
+        return {"programs": items, "winget": bool(_sh.which("winget")), "wsl": programs.wsl_has_distro(),
+                "winget_help": programs.WINGET_HELP, "windows": config.IS_WINDOWS}
+
+    def _save_paths() -> None:
+        state.db.set_setting("program_paths", progpaths.all_paths())
+
+    @app.put("/api/programs/{program_id}/path")
+    def set_program_path(program_id: str, body: ProgramPathIn) -> dict[str, Any]:
+        try:
+            path = programs.check_path(program_id, body.path)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        progpaths.put(program_id, path)
+        _save_paths()
+        return programs.describe(program_id, _tool_names())
+
+    @app.post("/api/programs/{program_id}/browse")
+    async def browse_program(program_id: str) -> dict[str, Any]:
+        """Windows' Open dialog, limited to the program's file names. Cancel returns {"cancelled": true}."""
+        p = programs.BY_ID.get(program_id)
+        if not p:
+            raise HTTPException(404, "Unknown program")
+        if not p.browse:
+            raise HTTPException(400, f"{p.name} is a driver, so it can't be chosen with Browse. Install it instead.")
+        chosen = await _blocking(winactions.pick_file, f"Find {p.name}", p.browse, progpaths.get(program_id) or "")
+        if not chosen:
+            return {"cancelled": True}
+        try:
+            path = programs.check_path(program_id, chosen)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        progpaths.put(program_id, path)
+        _save_paths()
+        return programs.describe(program_id, _tool_names())
+
+    @app.delete("/api/programs/{program_id}/path")
+    def clear_program_path(program_id: str) -> dict[str, Any]:
+        if program_id not in programs.BY_ID:
+            raise HTTPException(404, "Unknown program")
+        progpaths.clear(program_id)
+        _save_paths()
+        return programs.describe(program_id, _tool_names())
 
     @app.get("/api/sections")
     def sections() -> list[dict[str, Any]]:

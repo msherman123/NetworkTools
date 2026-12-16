@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import progpaths
+
 
 
 class RecoveryError(Exception):
@@ -110,7 +112,7 @@ def group_of(name: str) -> str:
 
 # ---- finding the recovery programs ---------------------------------------------------------------
 def find_winfr() -> str | None:
-    found = shutil.which("winfr")
+    found = progpaths.exe("winfr", "winfr.exe") or shutil.which("winfr")
     if found:
         return found
     local = os.environ.get("LOCALAPPDATA")
@@ -123,7 +125,7 @@ def find_winfr() -> str | None:
 
 def _cgsecurity(name: str) -> str | None:
     """photorec_win.exe / testdisk_win.exe: on PATH, from winget (CGSecurity.TestDisk), or unzipped somewhere usual."""
-    found = shutil.which(name)
+    found = progpaths.exe("testdisk", f"{name}.exe") or shutil.which(name)
     if found:
         return found
     roots = []
