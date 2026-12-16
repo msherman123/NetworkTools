@@ -6,7 +6,11 @@ import { Icon } from "../icons";
 import { JobView, statusChip } from "../jobview";
 import { AddrMenu, DataGrid, MenuItem, RowMenu } from "../grid";
 import { Btn, Chip, Collapsible, deviceIcon, Empty, inCidr, PageHead, realName, Tile } from "../ui";
-import { BackButton, useBackLayer } from "../nav";
+import { BackButton, closeLayersFrom, useBackLayer, useLayers } from "../nav";
+
+/** What the form last held, so going back to the start page (or leaving and coming back) keeps it.
+ *  In memory only, for as long as the app is open; the password is never kept. */
+const form = { target: "", user: "", community: "public", checkCves: false, nullSession: false, defaultCreds: false, showAdv: false };
 
 export default function Investigate({ arg }: { arg?: string }) {
   const { go, toast, setTrail, network } = useApp();
@@ -15,22 +19,30 @@ export default function Investigate({ arg }: { arg?: string }) {
   // named devices first, then the rest, on the active network when one is set
   const known = devices.filter((d) => d.ip && (!network.value || inCidr(d.ip, network.value)))
     .sort((a, b) => Number(!!realName(b)) - Number(!!realName(a))).slice(0, 8);
-  useEffect(() => { setTrail(arg || null); }, [arg]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [target, setTarget] = useState(arg || "");
-  const [user, setUser] = useState("");
+  // the open dossier is a back layer (below), so it supplies its own breadcrumb
+  useEffect(() => { setTrail(null); }, [arg]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [target, setTarget] = useState(arg || form.target);
+  const [user, setUser] = useState(form.user);
   const [password, setPassword] = useState("");
-  const [community, setCommunity] = useState("public");
-  const [checkCves, setCheckCves] = useState(false);
-  const [nullSession, setNullSession] = useState(false);
-  const [defaultCreds, setDefaultCreds] = useState(false);
+  const [community, setCommunity] = useState(form.community);
+  const [checkCves, setCheckCves] = useState(form.checkCves);
+  const [nullSession, setNullSession] = useState(form.nullSession);
+  const [defaultCreds, setDefaultCreds] = useState(form.defaultCreds);
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [history, setHistory] = useState<Job[]>([]);
   const [opened, setOpened] = useState<any>(null);
-  // a host opened from a range result is a back step (Back button, Esc, Alt+Left, mouse Back, breadcrumb)
+  const targetInput = useRef<HTMLInputElement>(null);
+  // A dossier on screen is a back step: "New dossier", the "Host dossier" breadcrumb, Esc, Alt+Left and the mouse
+  // Back button all return to the start page, with the address and advanced options still filled in.
+  useBackLayer(!!jobId, job?.params?.target || "Dossier", () => clearResults());
+  // a host opened from a range result is a further step back to that range
   useBackLayer(!!opened, opened?.target?.ip || "Host", () => setOpened(null));
-  const [showAdv, setShowAdv] = useState(false);
+  const layers = useLayers();
+  const [showAdv, setShowAdv] = useState(form.showAdv);
+  useEffect(() => { Object.assign(form, { target, user, community, checkCves, nullSession, defaultCreds, showAdv }); },
+    [target, user, community, checkCves, nullSession, defaultCreds, showAdv]);
   const optIns = [checkCves && "CVE lookup", nullSession && "null session", defaultCreds && "default logins"].filter(Boolean) as string[];
   const advNote = [user ? `signing in as ${user}` : "", community !== "public" ? "custom SNMP community" : "",
     optIns.length ? `${optIns.join(", ")} on` : "CVE lookup, null session and default logins are off"].filter(Boolean).join(" · ");
@@ -38,7 +50,9 @@ export default function Investigate({ arg }: { arg?: string }) {
   const lastArg = useRef<string | null>(null);
   // Opening a host (e.g. the Open button in a range) routes here with a new arg: load that host's full report.
   useEffect(() => {
-    if (!arg || arg === lastArg.current) return;
+    // a plain link to #/investigate (sidebar, breadcrumb, G I) shows the start page
+    if (!arg) { if (lastArg.current) { lastArg.current = null; setJobId(null); setJob(null); setEvents([]); setOpened(null); } return; }
+    if (arg === lastArg.current) return;
     lastArg.current = arg;
     setTarget(arg);
     // A link to a host shows its latest report from the last hour; older or missing reports are run fresh.
@@ -61,11 +75,25 @@ export default function Investigate({ arg }: { arg?: string }) {
     return () => { alive = false; off(); };
   }, [jobId]);
 
-  /** Back to the empty start page; the run stays in Recent and Run history. */
+  /** Back to the start page; the run stays in Recent and Run history, the form keeps what was typed. */
   const clearResults = () => {
     setJobId(null); setJob(null); setEvents([]); setOpened(null);
-    if (location.hash !== "#/investigate") window.history.replaceState(null, "", "#/investigate");
+    lastArg.current = null;
+    // Leave #/investigate/<ip> for #/investigate once any history step that closed the dossier has landed,
+    // keeping the entry's back-navigation stamp, then tell the router so the same host can be opened again.
+    const fix = () => {
+      removeEventListener("popstate", fix); clearTimeout(timer);
+      if (!location.hash.startsWith("#/investigate/")) return;
+      window.history.replaceState(window.history.state, "", "#/investigate");
+      dispatchEvent(new HashChangeEvent("hashchange"));
+    };
+    addEventListener("popstate", fix);
+    const timer = setTimeout(fix, 150);
+    setTimeout(() => { targetInput.current?.focus(); targetInput.current?.select(); window.scrollTo({ top: 0 }); }, 0);
   };
+  /** "New dossier": close every back step this page opened (range host first, then the dossier). */
+  // (this page's layers are the only ones while it is open, and the dossier's is always the first)
+  const backToStart = () => { if (layers.length) closeLayersFrom(0); else clearResults(); };
   const pickTarget = (t: string) => { setTarget(t); start(undefined, t); };
   const start = async (e?: FormEvent, overrideTarget?: string) => {
     e?.preventDefault();
@@ -97,7 +125,8 @@ export default function Investigate({ arg }: { arg?: string }) {
       <PageHead title="Host dossier" sub="Everything about one host in one place, or a whole range at a glance." />
       <section className="card">
         <form onSubmit={start} className="row wrap" style={{ gap: 12, alignItems: "flex-end" }}>
-          <label className="field" style={{ flex: "1 1 360px" }}><span>IP, host name or range</span><input className="input mono" required value={target} placeholder="192.168.1.20 or 192.168.1.0/24" onChange={(e) => setTarget(e.target.value)} /></label>
+          <label className="field" style={{ flex: "1 1 360px" }}><span>IP, host name or range</span><input ref={targetInput} className="input mono" required value={target}
+            onKeyDown={(e) => { if (e.key === "Escape" && jobId) { e.preventDefault(); backToStart(); } }} placeholder="192.168.1.20 or 192.168.1.0/24" onChange={(e) => setTarget(e.target.value)} /></label>
           <Btn type="submit" kind="primary" icon="investigate" disabled={running}>{running ? "Building dossier…" : "Build dossier"}</Btn>
         </form>
         <div style={{ marginTop: 16 }}>
@@ -172,6 +201,7 @@ export default function Investigate({ arg }: { arg?: string }) {
 
       {jobId && job && !opened && (
         <>
+          <BackButton label="New dossier" onClick={backToStart} />
           {!(!isRange && (!!data.device_id || (!running && !!data.identity))) && <div className="row wrap">{statusChip(job.status)}<span className="dim grow">{job.summary || job.error}</span>
             <Btn sm icon="x" onClick={clearResults} title="Clear these results from the page. Run history keeps the run.">Clear results</Btn></div>}
 
