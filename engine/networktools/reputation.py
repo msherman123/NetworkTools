@@ -192,7 +192,7 @@ async def censys(ip: str, api_id: str, secret: str, timeout: float = 10.0) -> di
 
 
 # ---- Certificate transparency (crt.sh, keyless): other names on shared certs --------
-def parse_crtsh(data: Any, skip: str = "") -> list[str]:
+def parse_crtsh(data: Any, skip: str = "", limit: int = 200) -> list[str]:
     if not isinstance(data, list):
         return []
     names: set[str] = set()
@@ -205,15 +205,15 @@ def parse_crtsh(data: Any, skip: str = "") -> list[str]:
                 n = n.strip().lower().lstrip("*.")
                 if n and "@" not in n and n != skip.lower():
                     names.add(n)
-    return sorted(names)[:200]
+    return sorted(names)[:limit]
 
 
-async def crtsh(domain: str, timeout: float = 12.0) -> list[str]:
+async def crtsh(domain: str, timeout: float = 12.0, limit: int = 200) -> list[str]:
     """Hostnames seen on certificates for %.domain in the public CT logs."""
     if not domain or "." not in domain:
         return []
     data = await httpclient.get_json("https://crt.sh/", params={"q": f"%.{domain}", "output": "json"}, timeout=timeout)
-    return parse_crtsh(data, skip=domain)
+    return parse_crtsh(data, skip=domain, limit=limit)
 
 
 # ---- Reverse-IP / passive DNS (HackerTarget, keyless, rate-limited) ----------------
