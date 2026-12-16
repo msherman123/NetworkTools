@@ -228,14 +228,16 @@ export function Tabs({ items, value, onChange, label, reorderKey, onMove, onRese
   );
 }
 
-/** The page template: title and one-line subtitle on the left, a command bar on the right, tabs underneath. */
-export function PageHead({ title, sub, children, icon, tabs, badges }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; icon?: string;
-  tabs?: ReactNode; badges?: ReactNode }) {
+/** The page template: title and one-line subtitle on the left, a command bar on the right, tabs underneath.
+ *  `eyebrow` is a small line above the title (a tool page's "back to its section" link), and `compact`
+ *  tightens the spacing so a tool page spends its height on settings and results rather than on headings. */
+export function PageHead({ title, sub, children, icon, tabs, badges, eyebrow, compact }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; icon?: string;
+  tabs?: ReactNode; badges?: ReactNode; eyebrow?: ReactNode; compact?: boolean }) {
   return (
-    <div className="pagehead-wrap">
+    <div className={`pagehead-wrap${compact ? " compact" : ""}`}>
       <div className="pagehead">
-        {icon && <Tile icon={icon} size={40} tone="accent" />}
-        <div className="ph-text"><div className="row wrap" style={{ gap: 10 }}><h1>{title}</h1>{badges}</div>{sub && <p>{sub}</p>}</div>
+        {icon && <Tile icon={icon} size={compact ? 36 : 40} tone="accent" />}
+        <div className="ph-text">{eyebrow && <div className="ph-eyebrow">{eyebrow}</div>}<div className="row wrap" style={{ gap: 10 }}><h1>{title}</h1>{badges}</div>{sub && <p>{sub}</p>}</div>
         <div className="actions">{children}</div>
       </div>
       {tabs}
