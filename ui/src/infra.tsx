@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { size } from "./capture";
 import { DataGrid } from "./grid";
-import { Chip } from "./ui";
+import { Chip, Tabs, firstTab } from "./ui";
 
 const TABS: [string, string][] = [["interfaces", "Interfaces"], ["neighbors", "Neighbors"], ["vlans", "VLANs"], ["macs", "MAC table"],
   ["arp", "ARP"], ["ip_addresses", "IP addresses"], ["custom", "Custom walk"]];
 
 export function SnmpView({ d }: { d: any }) {
   const tabs = TABS.filter(([k]) => Array.isArray(d[k]) && (k !== "custom" || d.custom_oid));
-  const [tab, setTab] = useState(tabs[0]?.[0] || "interfaces");
+  const [tab, setTab] = useState(() => firstTab("snmp-walk", tabs.map(([k]) => k)) || "interfaces");
   const s = d.system;
   const ifs = d.interfaces || [];
   const up = ifs.filter((i: any) => i.oper === "up").length;
@@ -23,9 +23,8 @@ export function SnmpView({ d }: { d: any }) {
         {d.macs && <div><b>{d.macs.length}</b><small>MAC addresses learned</small></div>}
       </div>
       {s.description && <div className="muted mono" style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>{s.description}</div>}
-      <div className="tabs" role="tablist">
-        {tabs.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{label} <span className="muted">{d[k].length}</span></button>)}
-      </div>
+      <Tabs label="SNMP results" reorderKey="snmp-walk" className="" value={tab} onChange={setTab}
+        items={tabs.map(([k, label]) => ({ id: k, label, count: d[k].length }))} />
       {tab === "interfaces" && <DataGrid id="snmp-interfaces" rows={ifs} search rowKey={(i: any) => i.index} maxHeight={600} cols={[
         { key: "index", label: "#", mono: true, num: true },
         { key: "name", label: "Name", render: (i: any) => <b style={{ fontWeight: 600 }}>{i.name}</b> },

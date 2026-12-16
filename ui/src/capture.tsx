@@ -3,7 +3,7 @@ import { del, post } from "./api";
 import { ConfirmDialog } from "./manage";
 import { useApp } from "./App";
 import { AddrMenu, DataGrid } from "./grid";
-import { Btn, Chip } from "./ui";
+import { Btn, Chip, Tabs, firstTab } from "./ui";
 import { Icon } from "./icons";
 
 export function size(n: number | null | undefined): string {
@@ -59,7 +59,7 @@ const TABS = ["Conversations", "Programs", "Protocols", "Endpoints", "DNS", "DHC
 /** Results of a finished capture: summary, save/open, and tabs for each view. */
 export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
   const { toast } = useApp();
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Conversations");
+  const [tab, setTab] = useState<(typeof TABS)[number]>(() => (firstTab("capture", [...TABS]) as (typeof TABS)[number]) || "Conversations");
   const [confirmDel, setConfirmDel] = useState(false);
   const [deleted, setDeleted] = useState(false);
 
@@ -111,9 +111,8 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
       {creds.length > 0 && <div className="alertstrip warn" role="note"><Icon name="alert" size={15} />
         <span><b>{creds.length} login{creds.length === 1 ? "" : "s"} or secret{creds.length === 1 ? "" : "s"} sent without encryption.</b> Anyone on the path can read these. <button className="linkbtn" onClick={() => setTab("Clear-text logins")}>Show them</button></span></div>}
       <Timeline points={r.timeline} />
-      <div className="tabs" role="tablist">
-        {TABS.map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t} <span className="muted">{counts[t]}</span></button>)}
-      </div>
+      <Tabs label="Capture results" reorderKey="capture" className="" value={tab} onChange={(t) => setTab(t as (typeof TABS)[number])}
+        items={TABS.map((t) => ({ id: t, label: t, count: counts[t] }))} />
       {tab === "Conversations" && <DataGrid id="cap-conv" rows={r.conversations} search maxHeight={560} pageSize={1000} empty="Nothing of this kind was captured." cols={[
         { key: "process", label: "Program", render: (c: any) => c.process ? <span className="stack"><b style={{ fontWeight: 600 }}>{c.process}</b><small>PID {c.pid}</small></span> : <span className="muted">—</span> },
         { key: "app", label: "Protocol", value: (c: any) => c.app || c.proto, render: (c: any) => <span className="nowrap">{c.app || c.proto}{c.app && c.app !== c.proto ? <small className="muted"> · {c.proto}</small> : null}{c.reset && <> <Chip sm tone="warn">reset</Chip></>}</span> },

@@ -126,7 +126,7 @@ export default function Processes({ arg }: { arg?: string }) {
     <div className="page">
       <PageHead title="Processes"
         sub={s ? `${s.total} running · ${s.services} hosting services · ${s.network} using the network · ${mb(s.memory_mb)} memory` : "Reading processes…"}
-        tabs={<Tabs label="Show" value={view} onChange={(v) => setView(v as View)} items={[
+        tabs={<Tabs label="Show" reorderKey="processes" value={view} onChange={(v) => setView(v as View)} items={[
           { id: "all", label: "All processes", icon: "cpu", count: count("all") },
           { id: "mine", label: "Mine", icon: "devices", count: count("mine") },
           { id: "services", label: "Services", icon: "settings", count: count("services") },

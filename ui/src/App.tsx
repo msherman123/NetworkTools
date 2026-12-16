@@ -91,7 +91,14 @@ export function useToolLayout(tools: Tool[], raw: any[]) {
     setOrder((o) => ({ ...o, sections: ids }));
   };
   const reset = () => setOrder({ sections: [], tools: {} });
-  return { sections, all, sectionOf, moveTool, moveSection, reset };
+  /** Put one section's tabs back in the default order (Reset tab order on its page). */
+  const resetTools = (sec: string) => setOrder((o) => { const tools = { ...o.tools }; delete tools[sec]; return { ...o, tools }; });
+  const toolsCustomized = (sec: string) => {
+    const shown = all.find((s) => s.id === sec)?.tools.map((t) => t.id) || [];
+    const def = (raw.find((s) => s.id === sec)?.tools || []).filter((id: string) => shown.includes(id));
+    return shown.some((id, i) => id !== def[i]);
+  };
+  return { sections, all, sectionOf, moveTool, moveSection, reset, resetTools, toolsCustomized };
 }
 
 export default function App() {

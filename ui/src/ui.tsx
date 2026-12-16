@@ -1,4 +1,5 @@
 import { Component, ErrorInfo, ReactNode, RefObject, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./icons";
 
 export type Tone = "neutral" | "accent" | "ok" | "warn" | "bad";
@@ -80,17 +81,149 @@ export function Collapsible({ title, hint, badge, icon, actions, children, defau
 
 export interface TabItem { id: string; label: ReactNode; icon?: string; count?: number | string; dot?: string; href?: string }
 
-/** Standard page tabs, under the title. Tabs with href are links; otherwise onChange is called. */
-export function Tabs({ items, value, onChange, label, dragProps }: { items: TabItem[]; value: string; onChange?: (id: string) => void;
-  label?: string; dragProps?: (id: string, index: number) => Record<string, any> }) {
-  return (
-    <div className="tabs page-tabs" role="tablist" aria-label={label}>
-      {items.map((t, i) => {
+const tabOrderKey = (key: string) => `nt-tab-order-${key}`;
+/** Items in a saved order: saved ids first, in saved order; anything new keeps its default place after them. */
+export function sortByOrder<T>(items: T[], saved: string[], idOf: (t: T) => string = (t: any) => t.id): T[] {
+  if (!saved.length) return items;
+  const rank = (t: T, i: number) => (saved.indexOf(idOf(t)) + 1) || 900 + i;
+  return items.map((t, i) => [t, rank(t, i)] as const).sort((a, b) => a[1] - b[1]).map(([t]) => t);
+}
+/** The saved order for one tab strip, read once (for picking a first tab before the strip renders). */
+export function savedTabOrder(key: string): string[] {
+  try { const v = JSON.parse(localStorage.getItem(tabOrderKey(key)) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+/** The first id of a tab strip in the user's order, for views that open on their first tab. */
+export function firstTab(key: string, ids: string[]): string | undefined {
+  return sortByOrder(ids, savedTabOrder(key), (x) => x)[0];
+}
+/** Saved tab order for one strip, remembered per page in localStorage (nt-tab-order-<key>). */
+function useTabOrder(key?: string): [string[], (ids: string[]) => void] {
+  const [saved, setSaved] = useState<string[]>(() => (key ? savedTabOrder(key) : []));
+  useEffect(() => { if (key) setSaved(savedTabOrder(key)); }, [key]);
+  const save = (ids: string[]) => {
+    if (!key) return;
+    if (ids.length) localStorage.setItem(tabOrderKey(key), JSON.stringify(ids)); else localStorage.removeItem(tabOrderKey(key));
+    setSaved(ids);
+  };
+  return [saved, save];
+}
+
+/**
+ * Standard tabs. Tabs with href are links; otherwise onChange is called.
+ * Reorderable when given reorderKey (the order is saved per page) or onMove (the caller keeps the order):
+ * drag a tab, press Alt+Left/Right/Home/End on it, or right-click it (or Shift+F10) for Move and Reset tab order.
+ */
+export function Tabs({ items, value, onChange, label, reorderKey, onMove, onReset, customized, className = "page-tabs" }: {
+  items: TabItem[]; value: string; onChange?: (id: string) => void; label?: string;
+  reorderKey?: string; onMove?: (id: string, toIndex: number) => void; onReset?: () => void; customized?: boolean; className?: string }) {
+  const [saved, save] = useTabOrder(reorderKey);
+  const shown = reorderKey ? sortByOrder(items, saved) : items;
+  const move = reorderKey
+    ? (id: string, to: number) => {
+        const ids = shown.map((t) => t.id).filter((x) => x !== id);
+        ids.splice(to, 0, id);
+        // keep the place of saved tabs that are not showing right now (some views only show tabs that have data)
+        save([...ids, ...saved.filter((x) => !ids.includes(x))]);
+      }
+    : onMove;
+  const reset = reorderKey ? () => save([]) : onReset;
+  const isCustom = reorderKey ? shown.some((t, i) => t.id !== items[i].id) : !!customized;
+  const canMove = !!move && shown.length > 1;
+
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const els = useRef(new Map<string, HTMLElement>());
+  const focusAfter = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusAfter.current) { els.current.get(focusAfter.current)?.focus(); focusAfter.current = null; }
+  });
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: Event) => { if (!(e.target as HTMLElement).closest?.(".tabmenu")) setMenu(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); focusAfter.current = menu.id; setMenu(null); } };
+    addEventListener("mousedown", close); addEventListener("keydown", esc); addEventListener("scroll", close, true); addEventListener("resize", close);
+    return () => { removeEventListener("mousedown", close); removeEventListener("keydown", esc); removeEventListener("scroll", close, true); removeEventListener("resize", close); };
+  }, [menu]);
+
+  const moveTo = (id: string, to: number) => {
+    const from = shown.findIndex((t) => t.id === id);
+    const target = Math.max(0, Math.min(to, shown.length - 1));
+    focusAfter.current = id;
+    if (from !== target) move!(id, target);
+  };
+  const openMenu = (id: string, x: number, y: number) => setMenu({ id, x: Math.min(x, innerWidth - 230), y: Math.max(8, Math.min(y, innerHeight - 240)) });
+
+  const reorderProps = (id: string, i: number) => !canMove ? {} : {
+    draggable: true,
+    title: "Drag to reorder. Right-click for more.",
+    onDragStart: (e: any) => { setDrag(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); },
+    onDragEnd: () => { setDrag(null); setOver(null); },
+    onDragOver: (e: any) => {
+      if (!drag) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = "move";
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      const after = e.clientX > r.left + r.width / 2;
+      if (over?.id !== id || over.after !== after) setOver({ id, after });
+    },
+    onDrop: (e: any) => {
+      e.preventDefault();
+      if (drag && drag !== id) {
+        const from = shown.findIndex((t) => t.id === drag);
+        moveTo(drag, i + (over?.id === id && over.after ? 1 : 0) - (from < i ? 1 : 0));
+      }
+      setDrag(null); setOver(null);
+    },
+    onKeyDown: (e: any) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: shown.length - 1 }[e.key as string];
+        if (to !== undefined) { e.preventDefault(); moveTo(id, to); }
+      } else if ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
+        e.preventDefault();
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        openMenu(id, r.left, r.bottom + 4);
+      }
+    },
+    onContextMenu: (e: any) => { e.preventDefault(); openMenu(id, e.clientX, e.clientY); },
+  };
+
+  const strip = (
+    <div className={`tabs ${reorderKey || onMove ? "" : className}`} role="tablist" aria-label={label}>
+      {shown.map((t, i) => {
         const inner = <>{t.icon && <Icon name={t.icon} size={15} />}{t.label}{t.count !== undefined && <span className="muted">{t.count}</span>}
           {t.dot && <span className="tooldot" title={t.dot} />}</>;
-        const common = { key: t.id, role: "tab", "aria-selected": t.id === value, className: t.id === value ? "on" : "", ...(dragProps ? dragProps(t.id, i) : {}) };
+        const cls = [t.id === value ? "on" : "", drag === t.id ? "dragging" : "", over?.id === t.id && drag !== t.id ? (over.after ? "drop-after" : "drop-before") : ""].filter(Boolean).join(" ");
+        const common = { key: t.id, role: "tab", "aria-selected": t.id === value, className: cls || undefined,
+          ref: (el: HTMLElement | null) => { if (el) els.current.set(t.id, el); else els.current.delete(t.id); }, ...reorderProps(t.id, i) };
         return t.href ? <a {...common} href={t.href}>{inner}</a> : <button type="button" {...common} onClick={() => onChange?.(t.id)}>{inner}</button>;
       })}
+    </div>
+  );
+  if (!move) return strip;
+
+  const mi = menu ? shown.findIndex((t) => t.id === menu.id) : -1;
+  const act = (fn: () => void) => () => { setMenu(null); fn(); };
+  const doReset = () => { focusAfter.current = menu?.id ?? value; reset?.(); };
+  return (
+    <div className={`tabbar ${className}`}>
+      {strip}
+      {isCustom && reset && (
+        <button type="button" className="iconbtn sm tabreset" onClick={reset} title="Reset tab order" aria-label={label ? `Reset ${label} tab order` : "Reset tab order"}>
+          <Icon name="refresh" size={14} />
+        </button>
+      )}
+      {menu && mi >= 0 && createPortal(
+        <div className="popover addrmenu rowmenu tabmenu" role="menu" aria-label="Tab order" style={{ position: "fixed", left: menu.x, top: menu.y }}
+          onMouseDown={(e) => e.stopPropagation()}>
+          <div className="pop-head ellipsis">{shown[mi].label}</div>
+          {([["back", "Move left", mi - 1, mi === 0], ["arrow", "Move right", mi + 1, mi === shown.length - 1],
+             ["back", "Move to start", 0, mi === 0], ["arrow", "Move to end", shown.length - 1, mi === shown.length - 1]] as const).map(([icon, text, to, off]) => (
+            <button key={text} type="button" role="menuitem" className="menuitem" disabled={off} onClick={act(() => moveTo(menu.id, to))}>
+              <Icon name={icon} size={15} />{text}</button>
+          ))}
+          <button type="button" role="menuitem" className="menuitem" disabled={!isCustom || !reset} onClick={act(doReset)}>
+            <Icon name="refresh" size={15} />Reset tab order</button>
+        </div>, document.body)}
     </div>
   );
 }

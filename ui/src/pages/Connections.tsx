@@ -96,7 +96,7 @@ export default function Connections({ arg }: { arg?: string }) {
   return (
     <div className="page conn-page">
       <PageHead title="Connections" sub="Every connection on this PC, the program behind it and where it goes."
-        tabs={<Tabs label="Group by" value={view} onChange={(v) => switchView(v as View)} items={[
+        tabs={<Tabs label="Group by" reorderKey="connections" value={view} onChange={(v) => switchView(v as View)} items={[
           { id: "process", label: "Processes", icon: "cpu" }, { id: "remote", label: "Remote hosts", icon: "globe" }, { id: "listening", label: "Listening", icon: "lan" }]} />}>
         <span className="muted" style={{ fontSize: 13 }}>{paused ? "Paused" : snap ? `Live · updated ${new Date(snap.time * 1000).toLocaleTimeString()}` : "Live"}</span>
         <Btn icon={paused ? "play" : "stop"} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</Btn>

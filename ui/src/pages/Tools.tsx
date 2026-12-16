@@ -113,16 +113,9 @@ export function SectionLanding({ arg }: { arg?: string }) {
 /** Tabs across the top for up to 6 tools; a side menu, grouped under headings, from 7 tools. */
 function SectionNavTabs({ section, current }: { section: Section; current: string }) {
   const { layout } = useApp();
-  const [drag, setDrag] = useState<string | null>(null);
   if (section.layout === "menu") return null;
-  const dragProps = (id: string, i: number) => ({
-    draggable: true, title: "Drag to reorder; Alt+Left or Alt+Right also moves it",
-    onDragStart: () => setDrag(id), onDragEnd: () => setDrag(null),
-    onDragOver: (e: any) => { if (drag) e.preventDefault(); },
-    onDrop: (e: any) => { e.preventDefault(); if (drag && drag !== id) layout.moveTool(section.id, drag, i); setDrag(null); },
-    onKeyDown: (e: any) => { if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); layout.moveTool(section.id, id, i + (e.key === "ArrowLeft" ? -1 : 1)); } },
-  });
-  return <Tabs label={`${section.name} tools`} value={current} dragProps={dragProps}
+  return <Tabs label={`${section.name} tools`} value={current}
+    onMove={(id, to) => layout.moveTool(section.id, id, to)} onReset={() => layout.resetTools(section.id)} customized={layout.toolsCustomized(section.id)}
     items={section.tools.map((t) => ({ id: t.id, label: t.name, icon: t.icon, href: `#/tools/${t.id}`, dot: t.ready ? undefined : "Needs setup" }))} />;
 }
 
