@@ -41,7 +41,9 @@ export function useActiveNetwork(status: any) {
 }
 
 /** Slim bar above every page: where you are, the active network, activity, and engine state. */
-export function Topbar({ crumbs, running, alerts }: { crumbs: { label: string; href?: string }[]; running: number; alerts: number }) {
+export interface Crumb { label: string; href?: string; onClick?: () => void }
+
+export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: number; alerts: number }) {
   const { network, status, openShortcuts, go } = useApp();
   const [open, setOpen] = useState(false);
   const iface = (status?.interfaces || []).find((i: any) => i.ip && !i.ip.startsWith("127.")) || status?.interfaces?.[0];
@@ -51,7 +53,10 @@ export function Topbar({ crumbs, running, alerts }: { crumbs: { label: string; h
         {crumbs.map((c, i) => (
           <span key={i} className="crumb">
             {i > 0 && <span className="sep" aria-hidden="true">/</span>}
-            {c.href ? <a href={c.href}>{c.label}</a> : <span aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.label}</span>}
+            {c.href && i < crumbs.length - 1
+              ? <a href={c.href} title={c.onClick ? `Back to ${c.label}` : undefined}
+                  onClick={(e) => { if (c.onClick && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) { e.preventDefault(); c.onClick(); } }}>{c.label}</a>
+              : <span aria-current={i === crumbs.length - 1 ? "page" : undefined}>{c.label}</span>}
           </span>
         ))}
       </nav>

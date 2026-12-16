@@ -6,6 +6,7 @@ import { Icon } from "../icons";
 import { Ended, ProcAction, ProcessActionDialog, ProcessDetails, ProcResult, StartAgainDialog, useEnded, useProcess } from "../process";
 import { Btn, Chip, PageHead, Tabs, Tile } from "../ui";
 import { ProgramFile } from "../security";
+import { BackButton, useBackLayer } from "../nav";
 
 interface PRow {
   pid: number; ppid: number | null; name: string; exe: string; user: string; cmdline: string; started: number | null; status: string;
@@ -22,6 +23,7 @@ const VIEWS: Record<View, (r: PRow) => boolean> = {
   services: (r) => r.services.length > 0,
   network: (r) => r.connections > 0 || r.listening > 0,
 };
+const BACK_LABEL: Record<View, string> = { all: "All processes", mine: "My processes", services: "All services", network: "Processes using the network" };
 const ENDS = (r: { services: string[] }) => (r.services.length ? "Stop service" : "End process");
 const netText = (r: PRow) => [r.connections && `${r.connections} open`, r.internet && `${r.internet} internet`, r.listening && `${r.listening} listening`]
   .filter(Boolean).join(" · ");
@@ -30,7 +32,7 @@ const mb = (v: number) => (v >= 1024 ? `${(v / 1024).toFixed(1)} GB` : `${v.toFi
 /** Every process on this PC, Task Manager style, with the same End and Restart safeguards as Connections.
  *  A row opens a detail panel on the right; #/processes/<pid> opens one directly (Connections links here). */
 export default function Processes({ arg }: { arg?: string }) {
-  const { go, setTrail, toast } = useApp();
+  const { go, toast } = useApp();
   const [list, setList] = useState<PList | null>(null);
   const [err, setErr] = useState("");
   const [paused, setPaused] = useState(false);
@@ -70,10 +72,18 @@ export default function Processes({ arg }: { arg?: string }) {
   const panel = useRef<HTMLElement>(null);
   const selKey = sel ? `${sel.pid}-${sel.started}` : "";
   useEffect(() => {
+    if (selKey && innerWidth <= 1280) listTop.current = document.querySelector(".main")?.scrollTop || 0;
     if (selKey && innerWidth <= 1280) setTimeout(() => panel.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   }, [selKey]);
-  const trail = current?.name || null;
-  useEffect(() => { setTrail(trail); }, [trail]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the detail is a back step: Back button, Esc, Alt+Left, mouse Back and the "Processes" breadcrumb all return to the list
+  const listTop = useRef(0);
+  const closeDetail = () => {
+    setSel(null);
+    // narrow windows show the detail under the list: go back to where the list was
+    if (innerWidth <= 1280) setTimeout(() => document.querySelector(".main")?.scrollTo({ top: listTop.current }), 0);
+  };
+  useBackLayer(!!sel, current?.name || (sel ? `PID ${sel.pid}` : ""), closeDetail);
+  const backLabel = BACK_LABEL[view];
 
   const pick = (pid: number) => {
     const r = list?.rows.find((x) => x.pid === pid);
@@ -166,17 +176,18 @@ export default function Processes({ arg }: { arg?: string }) {
       <div className={`proc-layout ${sel ? "has-detail" : ""}`}>
         <DataGrid<PRow> id="processes" rows={rows} cols={cols} search pageSize={1000} noun={["process", "processes"]}
           empty={list ? "No processes in this view." : "Reading processes…"} rowKey={(r) => `${r.pid}-${r.started}`}
-          onRowClick={(r) => setSel(sel?.pid === r.pid ? null : { pid: r.pid, started: r.started })}
+          onRowClick={(r) => (sel?.pid === r.pid ? closeDetail() : setSel({ pid: r.pid, started: r.started }))}
           selected={(r) => r.pid === current?.pid} />
         {sel && (
           <aside className="proc-detail" aria-label="Process details" ref={panel}>
+            <BackButton label={backLabel} onClick={closeDetail} />
             {gone ? (
               <section className="card">
-                <div className="card-head"><h2>Process ended</h2><button className="iconbtn sm" aria-label="Close details" onClick={() => setSel(null)}><Icon name="x" size={14} /></button></div>
+                <div className="card-head"><h2>Process ended</h2><button className="iconbtn sm" aria-label="Close details" onClick={closeDetail}><Icon name="x" size={14} /></button></div>
                 <div className="muted">PID {sel.pid} is no longer running.</div>
               </section>
             ) : current ? (
-              <ProcPanel key={`${current.pid}-${current.started}`} r={current} onClose={() => setSel(null)} onPick={pick}
+              <ProcPanel key={`${current.pid}-${current.started}`} r={current} onClose={closeDetail} onPick={pick}
                 onAct={(action) => setAct({ pid: current.pid, action })} />
             ) : null}
           </aside>

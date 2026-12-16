@@ -3,6 +3,7 @@ import { ago, api, del, Device, onEvent, patch, post } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { Skeleton } from "../shell";
+import { BackButton, useBackLayer } from "../nav";
 import { AddrMenu, DataGrid } from "../grid";
 import { Bars, Btn, Chip, deviceIcon, deviceName, Empty, FilterChip, PageHead, realName, Search, Tile } from "../ui";
 
@@ -22,7 +23,7 @@ export function webPort(d: Device): { port: number; scheme: "http" | "https" } |
 }
 
 export default function Devices({ arg }: { arg?: string }) {
-  const { go, toast, setTrail } = useApp();
+  const { go, toast } = useApp();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [q, setQ] = useState(arg || "");
   const [medium, setMedium] = useState<string>("");
@@ -46,7 +47,7 @@ export default function Devices({ arg }: { arg?: string }) {
 
   const sel = list.find((d) => d.id === selId) || null;
   const selName = sel ? deviceName(sel) : null;
-  useEffect(() => { setTrail(selName); }, [selName]); // eslint-disable-line react-hooks/exhaustive-deps
+  useBackLayer(!!sel, selName || "", () => setSelId(null));
   const count = (m: string) => (devices || []).filter((d) => d.mediums.includes(m)).length;
 
   if (devices === null) return <Skeleton rows={8} />;
@@ -130,6 +131,7 @@ function Inspector({ d, onChanged, onClose, toast, go }: { d: Device; onChanged:
 
   return (
     <aside className="side card" aria-label="Device details" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <BackButton label="All devices" onClick={onClose} />
       <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
         <Tile icon={deviceIcon(d)} size={44} tone={d.owned ? "accent" : "neutral"} />
         <div style={{ flex: 1, minWidth: 0 }}>

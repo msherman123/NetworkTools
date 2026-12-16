@@ -4,7 +4,8 @@ import { Icon } from "./icons";
 import { ErrorBoundary } from "./ui";
 import { Palette } from "./palette";
 import { useAppearance } from "./theme";
-import { Shortcuts, Topbar, useActiveNetwork, useFavorites } from "./shell";
+import { Crumb, Shortcuts, Topbar, useActiveNetwork, useFavorites } from "./shell";
+import { closeLayersFrom, closeTopLayer, useLayers } from "./nav";
 import Overview from "./pages/Overview";
 import Devices from "./pages/Devices";
 import Connect from "./pages/Connect";
@@ -113,6 +114,7 @@ export default function App() {
   const [palette, setPalette] = useState<string | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
   const [trail, setTrail] = useState<string | null>(null);
+  const layers = useLayers();
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
   const layout = useToolLayout(tools, rawSections);
@@ -174,7 +176,12 @@ export default function App() {
       const el = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey || el.closest?.("input, textarea, select, [contenteditable=true], .xterm")) return;
       if (e.key === "?") { e.preventDefault(); setShortcuts((s) => !s); return; }
-      if (e.key === "Escape") { setShortcuts(false); return; }
+      if (e.key === "Escape") {
+        // a dialog, menu or the shortcut list closes first; otherwise Esc closes the open detail (selected process, device …)
+        if (document.querySelector('[role="dialog"], [role="menu"]')) { setShortcuts(false); return; }
+        if (closeTopLayer()) e.preventDefault();
+        return;
+      }
       if (e.key.toLowerCase() === "g") { gPressed.current = Date.now(); return; }
       if (Date.now() - gPressed.current < 1200 && JUMP[e.key.toLowerCase()]) { gPressed.current = 0; e.preventDefault(); go(JUMP[e.key.toLowerCase()]); }
     };
@@ -187,17 +194,21 @@ export default function App() {
     tools: Tools, section: SectionLanding, jobs: Jobs, owned: Owned, settings: Settings }[page]!;
 
   // Breadcrumbs: Tools / DNS / Propagation, Devices / Archer GE650 …
-  const crumbs: { label: string; href?: string }[] = [];
+  // Every segment but the last is a link. A segment on this same page closes the details opened after it
+  // (a plain link to the hash you are already on would do nothing).
+  const crumbs: Crumb[] = [];
+  const closeAll = layers.length ? () => closeLayersFrom(0) : undefined;
   if (page === "tools" || page === "section") {
-    if (page === "tools" && !arg) crumbs.push({ label: "All tools" });
+    if (page === "tools" && !arg) crumbs.push({ label: "All tools", href: "#/tools", onClick: closeAll });
     else crumbs.push({ label: "Tools", href: "#/tools" });
-    if (activeSection) crumbs.push({ label: activeSection.name, href: page === "tools" ? `#/section/${activeSection.id}` : undefined });
+    if (activeSection) crumbs.push({ label: activeSection.name, href: `#/section/${activeSection.id}`, onClick: page === "section" ? closeAll : undefined });
     const t = tools.find((x) => x.id === arg);
-    if (page === "tools" && t) crumbs.push({ label: t.tab || t.name });
+    if (page === "tools" && t) crumbs.push({ label: t.tab || t.name, href: `#/tools/${t.id}`, onClick: closeAll });
   } else {
-    crumbs.push({ label: TITLES[page], href: trail ? `#/${page}` : undefined });
-    if (trail) crumbs.push({ label: trail });
+    crumbs.push({ label: TITLES[page], href: `#/${page}`, onClick: trail ? undefined : closeAll });
+    if (trail) crumbs.push({ label: trail, href: location.hash || `#/${page}`, onClick: closeAll });
   }
+  layers.forEach((l, i) => crumbs.push({ label: l.label, href: location.hash || `#/${page}`, onClick: () => closeLayersFrom(i + 1) }));
   const crumbText = crumbs[crumbs.length - 1].label;
   useEffect(() => { document.title = `${crumbText} · NetworkTools`; }, [crumbText]);
 

@@ -5,6 +5,7 @@ import { useApp } from "../App";
 import { ProcAction, ProcessActionDialog, ProcessDetails, useProcess } from "../process";
 import { Btn, Chip, FilterChip, PageHead, Search, Tabs, Tile } from "../ui";
 import { BlockButton, ProgramFile, ownerText, useOwners } from "../security";
+import { BackButton, useBackLayer } from "../nav";
 
 interface Row { pid: number | null; process: string; exe: string; user: string; cmdline: string; parent: string | null; started: number | null;
   services: string[]; protocol: string; family: string; local: string; local_port: number | null; remote: string; remote_ip: string | null;
@@ -31,7 +32,7 @@ export default function Connections({ arg }: { arg?: string }) {
   const [sel, setSel] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const [act, setAct] = useState<{ pid: number; action: ProcAction } | null>(null);
-  const { setTrail, toast } = useApp();
+  const { toast } = useApp();
 
   useEffect(() => {
     if (paused) return;
@@ -87,8 +88,10 @@ export default function Connections({ arg }: { arg?: string }) {
   }, [snap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selected = groups.find((g) => g.key === sel) || null;
-  const trail = selected ? selected.title : null;
-  useEffect(() => { setTrail(trail); }, [trail]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a selected process or host is a back step: Back button, Esc, Alt+Left, mouse Back and the breadcrumb return to the full list
+  const closeDetail = () => setSel(null);
+  useBackLayer(!!selected, selected?.title || "", closeDetail);
+  const backLabel = view === "remote" ? "All remote hosts" : view === "listening" ? "All listening ports" : "All connections";
   const s = snap?.stats;
   const onAct = (pid: number, action: ProcAction) => setAct({ pid, action });
   const switchView = (v: View) => { setView(v); setSel(null); };
@@ -132,6 +135,7 @@ export default function Connections({ arg }: { arg?: string }) {
           <div className="banner accent"><span className="grow">Running as a standard user. Some system processes may show without a name. Start NetworkTools as administrator to see all of them.</span></div>
         )}
         {err && <div className="banner bad">{err}</div>}
+        {selected && <BackButton label={backLabel} onClick={closeDetail} />}
         {!selected ? (
           <AllConnections rows={rows} view={view} stats={s} onPick={(r) => setSel(keyOf(r, view))} />
         ) : view === "remote" ? (

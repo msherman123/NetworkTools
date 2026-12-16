@@ -6,6 +6,7 @@ import { Icon } from "../icons";
 import { JobView, statusChip } from "../jobview";
 import { AddrMenu, DataGrid, MenuItem, RowMenu } from "../grid";
 import { Btn, Chip, Collapsible, deviceIcon, Empty, inCidr, PageHead, realName, Tile } from "../ui";
+import { BackButton, useBackLayer } from "../nav";
 
 export default function Investigate({ arg }: { arg?: string }) {
   const { go, toast, setTrail, network } = useApp();
@@ -27,6 +28,8 @@ export default function Investigate({ arg }: { arg?: string }) {
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [history, setHistory] = useState<Job[]>([]);
   const [opened, setOpened] = useState<any>(null);
+  // a host opened from a range result is a back step (Back button, Esc, Alt+Left, mouse Back, breadcrumb)
+  useBackLayer(!!opened, opened?.target?.ip || "Host", () => setOpened(null));
   const [showAdv, setShowAdv] = useState(false);
   const optIns = [checkCves && "CVE lookup", nullSession && "null session", defaultCreds && "default logins"].filter(Boolean) as string[];
   const advNote = [user ? `signing in as ${user}` : "", community !== "public" ? "custom SNMP community" : "",
@@ -157,7 +160,7 @@ export default function Investigate({ arg }: { arg?: string }) {
       {jobId && job && opened && (
         <>
           <div className="row wrap">
-            <Btn sm icon="history" onClick={() => setOpened(null)}>Back to range</Btn>
+            <BackButton label={`Back to ${job?.params?.target || "range"}`} onClick={() => setOpened(null)} />
             <span className="muted grow">Showing the results gathered during the range scan — not re-scanned.</span>
             <Btn sm icon="x" onClick={clearResults} title="Clear these results from the page. Run history keeps the run.">Clear results</Btn>
           </div>

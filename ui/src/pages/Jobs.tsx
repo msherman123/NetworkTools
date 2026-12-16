@@ -4,6 +4,7 @@ import { ago, api, clock, dedupeJobs, Job, onEvent } from "../api";
 import { useApp } from "../App";
 import { JobView, ResultsToolbar, statusChip } from "../jobview";
 import { Skeleton } from "../shell";
+import { useBackLayer } from "../nav";
 import { Btn, Empty, PageHead, Search } from "../ui";
 
 /** Run history as a log: filter by tool, status and text, open one run, or compare two runs of the same tool. */
@@ -25,6 +26,8 @@ export default function Jobs({ arg }: { arg?: string }) {
   const selected = arg || list[0]?.id;
   const selJob = jobs.find((j) => j.id === selected);
   useEffect(() => { setTrail(selJob && arg ? name(selJob.tool) : null); }, [selJob?.id, arg]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useBackLayer(compare.length === 2, "Compare runs", () => setCompare([]));
 
   if (raw === null) return <Skeleton rows={6} />;
   const usedTools = [...new Set(jobs.map((j) => j.tool))];
