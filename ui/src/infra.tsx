@@ -25,7 +25,7 @@ export function SnmpView({ d }: { d: any }) {
       {s.description && <div className="muted mono" style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>{s.description}</div>}
       <Tabs label="SNMP results" reorderKey="snmp-walk" className="" value={tab} onChange={setTab}
         items={tabs.map(([k, label]) => ({ id: k, label, count: d[k].length }))} />
-      {tab === "interfaces" && <DataGrid id="snmp-interfaces" rows={ifs} search rowKey={(i: any) => i.index} maxHeight={600} cols={[
+      {tab === "interfaces" && <DataGrid id="snmp-interfaces" rows={ifs} search rowKey={(i: any) => i.index} cols={[
         { key: "index", label: "#", mono: true, num: true },
         { key: "name", label: "Name", render: (i: any) => <b style={{ fontWeight: 600 }}>{i.name}</b> },
         { key: "alias", label: "Description", value: (i: any) => i.alias || (i.description !== i.name ? i.description : ""), render: (i: any) => i.alias || <span className="muted">{i.description !== i.name ? i.description : ""}</span> },
@@ -37,7 +37,7 @@ export function SnmpView({ d }: { d: any }) {
         { key: "errors", label: "Errors", num: true, value: (i: any) => (i.in_errors || 0) + (i.out_errors || 0) || "" },
         { key: "mac", label: "MAC", addr: "mac" },
       ]} />}
-      {tab === "neighbors" && <DataGrid id="snmp-neighbors" rows={d.neighbors} search maxHeight={600}
+      {tab === "neighbors" && <DataGrid id="snmp-neighbors" rows={d.neighbors} search
         empty="No LLDP or CDP neighbors (or the device does not expose LLDP-MIB / CISCO-CDP-MIB)." cols={[
         { key: "local_port", label: "Local port" },
         { key: "neighbor", label: "Neighbor", render: (x: any) => <span className="stack"><b style={{ fontWeight: 600 }}>{x.neighbor}</b><small>{x.capabilities}</small></span> },
@@ -46,22 +46,22 @@ export function SnmpView({ d }: { d: any }) {
         { key: "platform", label: "Platform" },
         { key: "protocol", label: "Via", render: (x: any) => <Chip sm>{x.protocol}</Chip> },
       ]} />}
-      {tab === "vlans" && <DataGrid id="snmp-vlans" rows={d.vlans} search maxHeight={600} cols={[
+      {tab === "vlans" && <DataGrid id="snmp-vlans" rows={d.vlans} search cols={[
         { key: "vlan", label: "VLAN", mono: true, num: true }, { key: "name", label: "Name" }, { key: "port_count", label: "Access ports", num: true },
         { key: "ports", label: "Ports", value: (v: any) => v.untagged_ports.join(", ") },
       ]} />}
-      {tab === "macs" && <DataGrid id="snmp-macs" rows={d.macs} search maxHeight={600}
+      {tab === "macs" && <DataGrid id="snmp-macs" rows={d.macs} search
         empty="No MAC table. Cisco switches keep one per VLAN: use the community as community@VLAN (for example public@10)." cols={[
         { key: "mac", label: "MAC", addr: "mac" }, { key: "vendor", label: "Maker" }, { key: "vlan", label: "VLAN", mono: true }, { key: "port", label: "Port" },
       ]} />}
-      {tab === "arp" && <DataGrid id="snmp-arp" rows={d.arp} search maxHeight={600} cols={[
+      {tab === "arp" && <DataGrid id="snmp-arp" rows={d.arp} search cols={[
         { key: "ip", label: "IP", addr: "ip" }, { key: "mac", label: "MAC", addr: "mac" }, { key: "interface", label: "Interface" }, { key: "type", label: "Type" },
       ]} />}
-      {tab === "ip_addresses" && <DataGrid id="snmp-ips" rows={d.ip_addresses} search maxHeight={600} cols={[
+      {tab === "ip_addresses" && <DataGrid id="snmp-ips" rows={d.ip_addresses} search cols={[
         { key: "ip", label: "IP", addr: "ip" }, { key: "mask", label: "Mask", mono: true, addr: false },
         { key: "if_index", label: "Interface", value: (x: any) => ifs.find((i: any) => i.index === x.if_index)?.name || x.if_index },
       ]} />}
-      {tab === "custom" && <DataGrid id="snmp-custom" rows={d.custom} search maxHeight={600} cols={[
+      {tab === "custom" && <DataGrid id="snmp-custom" rows={d.custom} search cols={[
         { key: "oid", label: "OID", mono: true }, { key: "value", label: "Value", mono: true, value: (x: any) => String(x.value) },
       ]} />}
     </div>
