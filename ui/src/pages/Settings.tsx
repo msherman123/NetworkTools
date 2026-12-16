@@ -31,7 +31,7 @@ export default function Settings({ arg }: { arg?: string }) {
   return (
     <div className="page">
       <PageHead title="Settings" sub="How NetworkTools looks and behaves, its add-ons, and the data it keeps."
-        tabs={<Tabs label="Settings" value={tab} items={TABS.map((t) => ({ ...t, href: `#/settings/${t.id}` }))} />} />
+        tabs={<Tabs label="Settings" reorderKey="settings" value={tab} items={TABS.map((t) => ({ ...t, href: `#/settings/${t.id}` }))} />} />
       {tab === "general" && <div className="grid g2">
         <section className="card">
           <div className="card-head"><h2>Active network</h2></div>
@@ -45,7 +45,7 @@ export default function Settings({ arg }: { arg?: string }) {
         </section>
         <section className="card">
           <div className="card-head"><h2>Sidebar</h2></div>
-          <p className="dim" style={{ marginTop: 0 }}>Drag sections in the sidebar, or tabs inside a section, to reorder them. Star a tool to pin it under Favorites.</p>
+          <p className="dim" style={{ marginTop: 0 }}>Drag sections in the sidebar, or the tabs on any page, to reorder them. Right-click a tab to reset that page&rsquo;s tab order. Star a tool to pin it under Favorites.</p>
           <div className="row wrap" style={{ gap: 8 }}>
             {favorites.ids.length > 0 ? favorites.ids.map((id) => <Chip key={id} icon="star">{tools.find((t) => t.id === id)?.name || id}</Chip>) : <span className="muted">No favorites yet.</span>}
           </div>

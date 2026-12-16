@@ -532,6 +532,14 @@ tr:hover .rowacts, .rowacts:focus-within { opacity: 1; }
 .tabs a.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .tabs .tooldot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
 .tabs [draggable=true] { cursor: pointer; }
+/* reorderable tab strips: the strip plus a Reset tab order button that shows once the order is changed */
+.tabbar { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--border); min-width: 0; }
+.tabbar > .tabs { flex: 1; min-width: 0; border-bottom: 0; }
+.tabbar .tabreset { flex: none; color: var(--text3); }
+.tabbar .tabreset:hover { color: var(--text); }
+.tabs .dragging { opacity: .4; }
+.tabs .drop-before { box-shadow: inset 2px 0 0 var(--accent); }
+.tabs .drop-after { box-shadow: inset -2px 0 0 var(--accent); }
 .toolline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text2); }
 .toolline > b { color: var(--text); font-weight: 600; }
 .toolline .grow { min-width: 240px; flex: 1; }

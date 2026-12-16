@@ -251,7 +251,7 @@ export default function Connect({ arg }: { arg?: string }) {
   return (
     <div className="page">
       <PageHead title="Connect" sub="SSH, Remote Desktop, web, file shares and serial consoles on any device. Passwords are cleared once you connect, unless you choose to save them."
-        tabs={<Tabs label="Connection type" value={proto} onChange={(v) => pickProto(v as Proto)} items={[
+        tabs={<Tabs label="Connection type" reorderKey="connect" value={proto} onChange={(v) => pickProto(v as Proto)} items={[
           { id: "ssh", label: "SSH", icon: "terminal" }, { id: "rdp", label: "Remote Desktop", icon: "monitor" }, { id: "web", label: "Web", icon: "globe" }, { id: "smb", label: "File shares", icon: "folder" }, { id: "serial", label: "Serial", icon: "terminal" }]} />} />
       <TerminalHost visible />
       <div className="ws" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(280px, 360px)" }}>

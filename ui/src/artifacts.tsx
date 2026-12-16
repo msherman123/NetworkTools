@@ -2,7 +2,7 @@ import { ReactNode, useMemo, useState } from "react";
 import { DataGrid } from "./grid";
 import { post } from "./api";
 import { useApp } from "./App";
-import { Btn, Chip, FilterChip, Search } from "./ui";
+import { Btn, Chip, FilterChip, Search, Tabs, firstTab } from "./ui";
 import { BackupsDialog, ManageButtons, ManageDialog, REMOVE, itemKey, useDone } from "./manage";
 
 // ---- shared bits ------------------------------------------------------------------------------------------------
@@ -108,7 +108,7 @@ export function ArtifactsView({ d }: { d: any }) {
   const { done, mark } = useDone();
   const [bulk, setBulk] = useState(false);
   const [backups, setBackups] = useState(false);
-  const [tab, setTab] = useState(present[0]?.key || "events");
+  const [tab, setTab] = useState(() => firstTab("windows-artifacts", present.map((s) => s.key)) || "events");
   const [q, setQ] = useState("");
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const sec = present.find((s) => s.key === tab) || present[0];
@@ -122,12 +122,8 @@ export function ArtifactsView({ d }: { d: any }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {d.notes?.map((n: string) => <div key={n} className="banner accent"><span className="grow">{n}</span></div>)}
-      <div className="tabs" role="tablist">
-        {present.map((x) => (
-          <button key={x.key} role="tab" aria-selected={tab === x.key} className={tab === x.key ? "on" : ""} onClick={() => { setTab(x.key); setOnlyFlagged(false); }}>
-            {x.label} <span className="muted">{d[x.key].length.toLocaleString()}</span>
-          </button>))}
-      </div>
+      <Tabs label="Artifacts" reorderKey="windows-artifacts" className="" value={sec.key} onChange={(k) => { setTab(k); setOnlyFlagged(false); }}
+        items={present.map((x) => ({ id: x.key, label: x.label, count: d[x.key].length.toLocaleString() }))} />
       {sec.key === "logons" && s && d.admin && (
         <>
           <div className="statrow">

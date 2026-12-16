@@ -183,7 +183,7 @@ export default function Monitor({ arg }: { arg?: string }) {
   return (
     <div className="page">
       <PageHead title="Monitor" sub="Checks the devices you choose and watches for new devices and rogue DHCP servers while NetworkTools is open."
-        tabs={<Tabs label="Monitor" value={tab} items={[{ id: "devices", label: "Device checks", icon: "pulse", href: "#/monitor" },
+        tabs={<Tabs label="Monitor" reorderKey="monitor" value={tab} items={[{ id: "devices", label: "Device checks", icon: "pulse", href: "#/monitor" },
           { id: "watch", label: "Network watch", icon: "broadcast", href: "#/monitor/watch" },
           { id: "rechecks", label: "Re-checks", icon: "refresh", href: "#/monitor/rechecks" }, { id: "alerts", label: "Alerts", icon: "bell", href: "#/monitor/alerts" }]} />}>
         {tab === "devices" && <TimeRange />}
