@@ -9,6 +9,7 @@ import { FolderInput, LiveSelect } from "../recover";
 import { BluetoothPanel } from "../bluetooth";
 import { WifiPanel } from "../wifi";
 import { SftpPanel } from "../sftp";
+import { ProgramPanel } from "../programs";
 import { Btn, Chip, Collapsible, Empty, ErrorBoundary, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
 
 /** Settings shown up front come from the engine (Tool.basic); the rest fold under "Advanced options". */
@@ -320,28 +321,35 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     </div>
   );
 
+  // Settings sit above the results and fold down / up in place, so results always keep the full width.
+  // The whole heading (icon, title, summary) is the toggle; Edit settings stays as a visible shortcut.
+  const canFold = !!jobId;
   const settingsCard = (
-    <section className="card">
+    <section className="card settings-card">
       <div className="card-head">
-        <h2>Settings</h2>
-        <span className="row" style={{ gap: 4 }}>
-          {jobId && <button type="button" className="iconbtn sm" title="Fold the settings away" aria-label="Fold the settings away" onClick={() => setCollapsed(true)}>
-            <span className="chev up"><Icon name="chev" size={15} /></span></button>}
-        </span>
+        {canFold ? (
+          <button type="button" className="settings-toggle" aria-expanded="true" title="Fold the settings away" onClick={() => setCollapsed(true)}>
+            <Icon name="settings" size={16} /><h2>Settings</h2>
+            <span className="chev up" aria-hidden="true"><Icon name="chev" size={15} /></span>
+          </button>
+        ) : <span className="row" style={{ gap: 8 }}><Icon name="settings" size={16} /><h2>Settings</h2></span>}
       </div>
-      <form onSubmit={run} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {tool.note && <div className="toolnote"><Icon name="info" size={16} /><span>{tool.note}</span></div>}
+      <form onSubmit={run} className="settings-form">
+        {tool.note && <ToolNote toolId={tool.id} text={tool.note} />}
         {tool.fields.length === 0 && <div className="muted">This tool has no settings. Press Run.</div>}
         {basic.length === 0 && tool.fields.length > 0 && <div className="muted">Ready to run with the usual settings.</div>}
-        {basic.map(fieldEl)}
+        {basic.length > 0 && <div className="settings-grid">{basic.map(fieldEl)}</div>}
         {advanced.length > 0 && (
           <Collapsible variant="inline" title="Advanced options" open={adv} onToggle={setAdv}
             hint={changed ? `${changed} changed` : `${advanced.length} more`}>
-            {advanced.map(fieldEl)}
+            <div className="settings-grid">{advanced.map(fieldEl)}</div>
           </Collapsible>
         )}
         {tool.admin_note && <div className="muted" style={{ fontSize: 12 }}>{tool.admin_note}</div>}
-        <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>
+        <span className="row" style={{ gap: 8 }}>
+          <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>
+          {canFold && <Btn type="button" kind="ghost" onClick={() => setCollapsed(true)}>Hide settings</Btn>}
+        </span>
       </form>
     </section>
   );
@@ -372,19 +380,30 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
 
   const Panel = tool.panel ? PANELS[tool.panel] : undefined;
   const panel = Panel && tool.ready ? <ErrorBoundary label="This panel"><Panel /></ErrorBoundary> : null;
-  const setup = <SetupPanel title={`${tool.name} needs setup`} text={tool.status} addon={tool.addon} />;
+  const required = (tool.needs || []).filter((n) => n.required).map((n) => n.id);
+  const optional = (tool.needs || []).filter((n) => !n.required).map((n) => n.id);
+  // A missing program gets the shared "needs X" panel (Install, Download, Browse, manual steps); other setup
+  // problems (Windows only, no winget) keep the plain message.
+  const setup = required.length
+    ? <ProgramPanel ids={required} required anyOf={tool.needs_any_one} status={tool.status} />
+    : <SetupPanel title={`${tool.name} needs setup`} text={tool.status} addon={tool.addon} />;
+  const extras = optional.length ? <ProgramPanel ids={optional} dismissKey={tool.id} /> : null;
 
   const body = !tool.ready ? (
     <>{toolHead}{setup}{jobId && results}</>
   ) : tool.panel_only ? (
-    <>{toolHead}{panel}</>
+    <>{toolHead}{extras}{panel}</>
   ) : collapsed && jobId ? (
     <>
       {toolHead}
+      {extras}
       {panel}
       <div className="runbar card">
-        <Icon name="settings" size={16} />
-        <span className="grow ellipsis"><b>Settings</b> <span className="muted">{summary}</span></span>
+        <button type="button" className="settings-toggle grow" aria-expanded="false" title="Show the settings" onClick={() => setCollapsed(false)}>
+          <Icon name="settings" size={16} />
+          <span className="ellipsis"><b>Settings</b> <span className="muted">{summary}</span></span>
+          <span className="chev" aria-hidden="true"><Icon name="chev" size={15} /></span>
+        </button>
         <Btn sm icon="edit" onClick={() => setCollapsed(false)}>Edit settings</Btn>
       </div>
       {results}
@@ -392,11 +411,10 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   ) : (
     <>
       {toolHead}
+      {extras}
       {panel}
-      <div className="ws">
-        <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>{settingsCard}</div>
-        {results}
-      </div>
+      {settingsCard}
+      {results}
     </>
   );
 
@@ -404,6 +422,47 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     <div className="page">
       {head}
       {section?.layout === "menu" ? <div className="withmenu"><SectionMenu section={section} current={tool.id} /><div className="withmenu-body">{body}</div></div> : body}
+    </div>
+  );
+}
+
+/** A tool's explainer note ("What is GATT? …"). It can be closed with its × button or Esc, stays closed
+ *  (remembered per tool in localStorage nt-note-hidden-<tool>), and a small link in its place shows it again. */
+export function ToolNote({ toolId, text }: { toolId: string; text: string }) {
+  const key = `nt-note-hidden-${toolId}`;
+  const [hidden, setHidden] = useState(() => localStorage.getItem(key) === "1");
+  const showRef = useRef<HTMLButtonElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const moveFocus = useRef(false);
+  useEffect(() => { setHidden(localStorage.getItem(key) === "1"); }, [key]);
+  useEffect(() => {
+    // keyboard users land on whatever replaced the note, not on <body>
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (hidden ? showRef.current : boxRef.current)?.focus();
+  }, [hidden]);
+  // "What is GATT? It is …" -> the question doubles as the note's title and the show-again link
+  const q = text.match(/^(.{3,60}?\?)\s+(.+)$/s);
+  const title = q ? q[1] : "About this tool";
+  const body = q ? q[2] : text;
+  const set = (h: boolean) => {
+    if (h) localStorage.setItem(key, "1"); else localStorage.removeItem(key);
+    moveFocus.current = true;
+    setHidden(h);
+  };
+  if (hidden) return (
+    <button ref={showRef} type="button" className="linkbtn toolnote-show" onClick={() => set(false)} title="Show this note again">
+      <Icon name="info" size={14} /> {title}
+    </button>
+  );
+  return (
+    <div ref={boxRef} className="toolnote" role="note" aria-label={title} tabIndex={-1}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); set(true); } }}>
+      <Icon name="info" size={16} />
+      <span className="grow">{q ? <><b>{title}</b> {body}</> : body}</span>
+      <button type="button" className="iconbtn sm toolnote-x" title="Close this note (Esc)" aria-label={`Close note: ${title}`} onClick={() => set(true)}>
+        <Icon name="x" size={14} />
+      </button>
     </div>
   );
 }

@@ -113,7 +113,7 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
       <Timeline points={r.timeline} />
       <Tabs label="Capture results" reorderKey="capture" className="" value={tab} onChange={(t) => setTab(t as (typeof TABS)[number])}
         items={TABS.map((t) => ({ id: t, label: t, count: counts[t] }))} />
-      {tab === "Conversations" && <DataGrid id="cap-conv" rows={r.conversations} search maxHeight={560} pageSize={1000} empty="Nothing of this kind was captured." cols={[
+      {tab === "Conversations" && <DataGrid id="cap-conv" rows={r.conversations} search pageSize={1000} empty="Nothing of this kind was captured." cols={[
         { key: "process", label: "Program", render: (c: any) => c.process ? <span className="stack"><b style={{ fontWeight: 600 }}>{c.process}</b><small>PID {c.pid}</small></span> : <span className="muted">—</span> },
         { key: "app", label: "Protocol", value: (c: any) => c.app || c.proto, render: (c: any) => <span className="nowrap">{c.app || c.proto}{c.app && c.app !== c.proto ? <small className="muted"> · {c.proto}</small> : null}{c.reset && <> <Chip sm tone="warn">reset</Chip></>}</span> },
         { key: "a", label: "Endpoint A", mono: true, value: (c: any) => ep(c.a, c.a_port), render: (c: any) => <span className="addrcell nowrap">{ep(c.a, c.a_port)}<AddrMenu value={c.a} /></span> },
@@ -124,7 +124,7 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
         { key: "b_to_a", label: "B → A", num: true, render: (c: any) => size(c.b_to_a) },
         { key: "duration", label: "Duration", num: true, render: (c: any) => `${c.duration.toFixed(1)} s` },
       ]} />}
-      {tab === "Programs" && <DataGrid id="cap-progs" rows={r.processes} search maxHeight={560} empty="Nothing of this kind was captured." cols={[
+      {tab === "Programs" && <DataGrid id="cap-progs" rows={r.processes} search empty="Nothing of this kind was captured." cols={[
         { key: "process", label: "Program", render: (p: any) => <b style={{ fontWeight: 600 }}>{p.process}</b> },
         { key: "pid", label: "PID", mono: true },
         { key: "conversations", label: "Conversations", num: true },
@@ -133,26 +133,26 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
         { key: "remotes", label: "Talks to", value: (p: any) => p.remotes.join(", "), render: (p: any) => <span style={{ fontSize: 12 }}><span className="mono">{p.remotes.slice(0, 6).join(", ")}{p.remote_count > 6 ? ` +${p.remote_count - 6}` : ""}</span>
           {p.names.length > 0 && <div className="muted">{p.names.slice(0, 6).join(", ")}</div>}</span> },
       ]} />}
-      {tab === "Protocols" && <DataGrid id="cap-protos" rows={r.protocols} search maxHeight={560} empty="Nothing of this kind was captured." cols={[
+      {tab === "Protocols" && <DataGrid id="cap-protos" rows={r.protocols} search empty="Nothing of this kind was captured." cols={[
         { key: "name", label: "Protocol", render: (p: any) => <span style={{ paddingLeft: (p.name.split(" / ").length - 1) * 18 }}>{p.name.split(" / ").pop()}</span> },
         { key: "packets", label: "Packets", num: true, render: (p: any) => p.packets.toLocaleString() },
         { key: "bytes", label: "Bytes", num: true, render: (p: any) => size(p.bytes) },
         { key: "share", label: "Share of bytes", width: "35%", value: (p: any) => p.bytes, render: (p: any) => <div className="hbar" style={{ width: `${(p.bytes / protoMax) * 100}%`, opacity: 1 - (p.name.split(" / ").length - 1) * 0.25 }} /> },
       ]} />}
-      {tab === "Endpoints" && <DataGrid id="cap-endpoints" rows={r.endpoints} search maxHeight={560} empty="Nothing of this kind was captured." cols={[
+      {tab === "Endpoints" && <DataGrid id="cap-endpoints" rows={r.endpoints} search empty="Nothing of this kind was captured." cols={[
         { key: "ip", label: "Address", addr: "ip" },
         { key: "local", label: "Where", value: (e: any) => (e.local ? "This PC" : ""), render: (e: any) => (e.local ? <Chip sm tone="accent">This PC</Chip> : null) },
         { key: "packets", label: "Packets", num: true, render: (e: any) => e.packets.toLocaleString() },
         { key: "sent", label: "Sent", num: true, render: (e: any) => size(e.sent) },
         { key: "received", label: "Received", num: true, render: (e: any) => size(e.received) },
       ]} />}
-      {tab === "DNS" && <DataGrid id="cap-dns" rows={r.dns} search maxHeight={560} empty="Nothing of this kind was captured." cols={[
+      {tab === "DNS" && <DataGrid id="cap-dns" rows={r.dns} search empty="Nothing of this kind was captured." cols={[
         { key: "name", label: "Name", addr: "host" },
         { key: "type", label: "Type", render: (d: any) => <>{d.type}{d.app !== "DNS" ? <small className="muted"> · {d.app}</small> : null}</> },
         { key: "answers", label: "Answers", mono: true, value: (d: any) => (d.rcode === 3 ? "Does not exist" : d.answers.join(", ")), render: (d: any) => d.rcode === 3 ? <Chip sm tone="warn">Does not exist</Chip> : <span style={{ fontSize: 12 }}>{d.answers.join(", ") || "—"}</span> },
         { key: "server", label: "Server", addr: "ip" }, { key: "client", label: "Asked by", addr: "ip" },
       ]} />}
-      {tab === "DHCP" && <DataGrid id="cap-dhcp" rows={r.dhcp} search maxHeight={560} empty="Nothing of this kind was captured." cols={[
+      {tab === "DHCP" && <DataGrid id="cap-dhcp" rows={r.dhcp} search empty="Nothing of this kind was captured." cols={[
         { key: "type", label: "Message" }, { key: "client_mac", label: "Client MAC", addr: "mac" },
         { key: "yiaddr", label: "Address", addr: "ip", value: (d: any) => (d.yiaddr !== "0.0.0.0" ? d.yiaddr : "") },
         { key: "server_id", label: "DHCP server", addr: "ip", value: (d: any) => d.server_id || d.src },
@@ -160,7 +160,7 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
       ]} />}
       {tab === "Clear-text logins" && <>
         <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Passwords are masked: you see the first character and the length. Move these services to an encrypted version (HTTPS, SFTP, IMAPS, SNMPv3, SSH).</p>
-        <DataGrid id="cap-creds" rows={creds} search maxHeight={560} empty="No logins or secrets were sent in clear text." cols={[
+        <DataGrid id="cap-creds" rows={creds} search empty="No logins or secrets were sent in clear text." cols={[
           { key: "protocol", label: "Protocol", render: (c: any) => <b style={{ fontWeight: 600 }}>{c.protocol}</b> },
           { key: "what", label: "What was sent" },
           { key: "user", label: "User name", mono: true, value: (c: any) => c.user || "" },

@@ -7,6 +7,7 @@ import { JobView, statusChip } from "../jobview";
 import { AddrMenu, DataGrid, MenuItem, RowMenu } from "../grid";
 import { Btn, Chip, Collapsible, deviceIcon, Empty, inCidr, PageHead, realName, Tile } from "../ui";
 import { BackButton, closeLayersFrom, useBackLayer, useLayers } from "../nav";
+import { ProgramPanel } from "../programs";
 
 /** What the form last held, so going back to the start page (or leaving and coming back) keeps it.
  *  In memory only, for as long as the app is open; the password is never kept. */
@@ -144,6 +145,7 @@ export default function Investigate({ arg }: { arg?: string }) {
               <input type="checkbox" checked={nullSession} onChange={(e) => setNullSession(e.target.checked)} />
               Try anonymous (null-session) SMB enumeration: shares, users, password policy
             </label>
+            {nullSession && <ProgramPanel ids={["rpcclient"]} compact title="Users, groups and the password policy need rpcclient (shares work without it)" />}
             <label className="check">
               <input type="checkbox" checked={defaultCreds} onChange={(e) => setDefaultCreds(e.target.checked)} />
               Check services for well-known default logins (SSH, FTP, HTTP&nbsp;Basic)
@@ -482,7 +484,8 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
           <section className="card" style={{ gridColumn: "1 / -1" }}>
             <div className="card-head"><h2>Anonymous (null-session) enumeration</h2>{data.null_session.anonymous && <Chip tone="warn">anonymous access</Chip>}</div>
             {data.null_session.error && <div className="muted">{data.null_session.error}</div>}
-            {data.null_session.note && <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>{data.null_session.note}</div>}
+            {data.null_session.needs && <div style={{ marginBottom: 10 }}><ProgramPanel ids={[data.null_session.needs]} compact title="Install rpcclient to also list users, groups and the password policy" /></div>}
+            {data.null_session.note && !data.null_session.needs && <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>{data.null_session.note}</div>}
             <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
               {data.null_session.shares?.length > 0 && <div><div className="label">Shares</div>{data.null_session.shares.map((s: any) => <div key={s.name}>{s.name} <span className="muted">({s.type})</span></div>)}</div>}
               {data.null_session.users?.length > 0 && <div><div className="label">Users ({data.null_session.users.length})</div><div style={{ fontSize: 13 }}>{data.null_session.users.join(", ")}</div></div>}
@@ -521,6 +524,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
               {w.cookies?.insecure?.length > 0 && <><dt>Cookies</dt><dd style={{ fontSize: 12 }}><Chip tone="warn" sm>{w.cookies.insecure.length} missing Secure/HttpOnly</Chip> <span className="muted">{w.cookies.insecure.join(", ")}</span></dd></>}
               {w.sensitive_files?.length > 0 && <><dt>Sensitive files</dt><dd style={{ fontSize: 12 }}>{w.sensitive_files.map((f: any) => <div key={f.path}><Chip tone={f.looks_real ? "bad" : "warn"} sm><span className="mono">{f.path}</span></Chip> {f.looks_real ? "exposed" : "present"}</div>)}</dd></>}
             </dl>
+            {w.screenshot_needs && <div style={{ marginTop: 12 }}><ProgramPanel ids={[w.screenshot_needs]} compact title="Web page screenshots need Chrome or Edge" /></div>}
             {w.screenshot?.data_url && <div style={{ marginTop: 12 }}><img src={w.screenshot.data_url} alt={`Screenshot of ${w.scheme}:${w.port}`} style={{ maxWidth: "100%", border: "1px solid var(--line)", borderRadius: 8 }} /></div>}
             {w.screenshot && !w.screenshot.data_url && w.screenshot.path && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>Screenshot saved to <span className="mono">{w.screenshot.path}</span></div>}
           </section>
@@ -860,11 +864,11 @@ function Reputation({ rep }: { rep: any }) {
         <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12, marginTop: 12 }}>
           {ct.length > 0 && (
             <div><div className="label">Shared certificate names{rep.cert_domain ? ` · %.${rep.cert_domain}` : ""} ({ct.length})</div>
-              <div style={{ fontSize: 12, maxHeight: 180, overflow: "auto" }}>{ct.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
+              <div style={{ fontSize: 12 }}>{ct.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
           )}
           {pdns.length > 0 && (
             <div><div className="label">Names that resolved here ({pdns.length})</div>
-              <div style={{ fontSize: 12, maxHeight: 180, overflow: "auto" }}>{pdns.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
+              <div style={{ fontSize: 12 }}>{pdns.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
           )}
         </div>
       )}

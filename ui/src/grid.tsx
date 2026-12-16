@@ -88,9 +88,9 @@ export function download(name: string, text: string, type = "text/csv") {
 const ADDR_KEY = /(^|_)(ip|address|addr|host|hostname|mac|bssid|remote|local_ip|target|gateway)$/i;
 
 /** One grid for every table: sortable columns, column chooser, sticky header, search, CSV export, row actions. */
-export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Nothing found", onRowClick, rowKey, selected, maxHeight, live, toolbar, rowClass, detail, pageSize = 500, noun = ["row", "rows"] }: {
+export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Nothing found", onRowClick, rowKey, selected, live, toolbar, rowClass, detail, pageSize = 500, noun = ["row", "rows"] }: {
   id: string; cols: Col<R>[]; rows: R[]; title?: ReactNode; search?: boolean; empty?: ReactNode; onRowClick?: (r: R) => void;
-  rowKey?: (r: R, i: number) => string | number; selected?: (r: R) => boolean; maxHeight?: number; live?: boolean; toolbar?: ReactNode; rowClass?: (r: R) => string;
+  rowKey?: (r: R, i: number) => string | number; selected?: (r: R) => boolean; live?: boolean; toolbar?: ReactNode; rowClass?: (r: R) => string;
   detail?: (r: R) => ReactNode; pageSize?: number; // detail: click a row to show more under it
   noun?: [string, string]; // what a row is, for the count ("device", "devices")
 }) {
@@ -139,7 +139,7 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
           <button type="button" className="iconbtn sm" title="Export as CSV" aria-label="Export as CSV" onClick={exportCsv} disabled={!view.length}><Icon name="download" size={15} /></button>
         </span>
       </div>}
-      <div className="tablebox"><div className="scroll" style={maxHeight ? { maxHeight } : undefined}><table className="t sticky">
+      <div className="tablebox"><div className="scroll"><table className="t sticky">
         <thead><tr>{shown.map((c) => {
           const s = prefs.sort?.[0] === c.key ? prefs.sort[1] : 0;
           return (

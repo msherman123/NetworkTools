@@ -80,7 +80,9 @@ def scan_targets(text: str) -> list[str]:
 
 
 def find_nmap() -> str | None:
-    found = shutil.which("nmap")
+    from .. import progpaths
+
+    found = progpaths.exe("nmap", "nmap.exe") or shutil.which("nmap")
     if found:
         return found
     if config.IS_WINDOWS:
@@ -92,6 +94,7 @@ def find_nmap() -> str | None:
 
 class PortScan(Tool):
     id = "port_scan"
+    extra_programs = ["nmap"]
     tagline = "Find open ports and the services behind them on a device or range."
     section = "discover"
     order = 30

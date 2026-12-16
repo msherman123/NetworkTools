@@ -120,6 +120,7 @@ def parse_nmap_trace(xml_text: str) -> list[dict[str, Any]]:
 
 class Traceroute(Tool):
     id = "traceroute"
+    extra_programs = ["nmap"]
     tagline = "Map the path to a host hop by hop, with latency and who owns each hop."
     section = "troubleshoot"
     order = 20

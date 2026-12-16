@@ -13,7 +13,7 @@ export function DhcpView({ d }: { d: any }) {
   const rogue = (o: any) => (d.expected?.length ? !d.expected.includes(o.server) : servers.size > 1);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div className="statrow">
+      <div className="statrow" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
         <div><b>{servers.size}</b><small>{servers.size === 1 ? "server answered" : "servers answered"}</small></div>
         <div><b className="ellipsis">{d.interface}</b><small>sent from</small></div>
         <div><b className="mono">{d.mac}</b><small>client MAC used</small></div>
@@ -22,7 +22,7 @@ export function DhcpView({ d }: { d: any }) {
         <div key={i} className={`banner ${f.level === "ok" ? "accent" : f.level}`}><span className="grow">{f.text}</span></div>
       ))}
       {offers.length > 0 && (
-        <div className="cards">
+        <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }}>
           {offers.map((o) => (
             <section key={o.server} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div className="row" style={{ gap: 10 }}>
@@ -43,7 +43,7 @@ export function DhcpView({ d }: { d: any }) {
                 {(o.tftp || o.bootfile) && <><dt>Boot</dt><dd className="mono">{[o.tftp, o.bootfile].filter(Boolean).join(" · ")}</dd></>}
               </dl>
               <Collapsible title="All options" badge={<span className="muted">{o.options.length}</span>} variant="inline">
-                <DataGrid id="dhcp-options" rows={o.options} maxHeight={320} cols={[
+                <DataGrid id="dhcp-options" rows={o.options} cols={[
                   { key: "code", label: "Code", num: true, mono: true }, { key: "name", label: "Option" },
                   { key: "value", label: "Value", mono: true, addr: false },
                 ]} />
