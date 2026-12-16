@@ -886,3 +886,17 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .prog-row .collapse.inline { margin: 8px 0 0 44px; }
 .prog-row { padding: 14px 0 10px; }
 .prog-panel .collapse.inline + .prog-line { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+
+/* context menu (menu.tsx): right-click, ⋯ buttons, Shift+F10 and the Menu key */
+.ctxmenu { z-index: 80; min-width: 200px; max-width: 320px; max-height: calc(100vh - 16px); overflow-y: auto; background: var(--surface); outline: none; }
+.ctxmenu .menuitem { padding: 7px 10px; font-size: 13.5px; }
+.ctxmenu .menuitem:focus { background: var(--surface2); outline: none; }
+.ctxmenu .menuitem:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.ctxmenu .mi-icon { display: inline-flex; width: 15px; flex: none; justify-content: center; color: var(--text2); }
+.ctxmenu .menuitem.danger:not(:disabled) .mi-icon { color: inherit; }
+.ctxmenu .mi-hint { margin-left: 12px; font-size: 12px; color: var(--text3); }
+.ctxmenu .menusep { height: 1px; margin: 4px 6px; background: var(--border); }
+.ctxmenu .menuhead { padding: 6px 10px 2px; font-size: 11.5px; font-weight: 600; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctxmenu .pop-head { border-bottom: 1px solid var(--border); margin-bottom: 4px; padding-bottom: 6px; display: block; }
+tr[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ctxmenu .menuitem .grow { flex: 1; min-width: 0; }

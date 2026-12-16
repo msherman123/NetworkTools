@@ -1,6 +1,8 @@
-import { ClearHistoryButton } from "../manage";
+import { ClearHistoryButton, ConfirmDialog } from "../manage";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ago, api, clock, dedupeJobs, Job, onEvent } from "../api";
+import { ago, api, clock, dedupeJobs, del, Job, onEvent } from "../api";
+import { ctxMenu, MenuSpec } from "../menu";
+import { download } from "../grid";
 import { useApp } from "../App";
 import { JobView, ResultsToolbar, statusChip } from "../jobview";
 import { Skeleton } from "../shell";
@@ -9,7 +11,8 @@ import { Btn, Empty, PageHead, Search } from "../ui";
 
 /** Run history as a log: filter by tool, status and text, open one run, or compare two runs of the same tool. */
 export default function Jobs({ arg }: { arg?: string }) {
-  const { go, tools, setTrail } = useApp();
+  const { go, tools, setTrail, runTool, toast } = useApp();
+  const [deleting, setDeleting] = useState<Job | null>(null);
   const [raw, setRaw] = useState<Job[] | null>(null);
   const [tool, setTool] = useState("");
   const [status, setStatus] = useState("");
@@ -35,6 +38,24 @@ export default function Jobs({ arg }: { arg?: string }) {
     : [...c.filter((x) => jobs.find((y) => y.id === x)?.tool === j.tool), j.id].slice(-2));
   const pair = compare.map((id) => jobs.find((j) => j.id === id)).filter(Boolean) as Job[];
 
+  // right-click on a run
+  const others = (j: Job) => jobs.filter((x) => x.tool === j.tool && x.id !== j.id);
+  const runMenu = (j: Job): MenuSpec => ({ label: `${name(j.tool)} run options`, head: `${name(j.tool)} · ${clock(j.started)}`, width: 250, items: [
+    { icon: "jobs", label: "Show results", onClick: () => { setCompare([]); go(`jobs/${j.id}`); } },
+    { icon: "edit", label: "Open tool with these settings", onClick: () => runTool(j.tool, j.params || {}, false) },
+    { icon: "play", label: "Run again", disabled: j.running || j.status === "running", onClick: () => runTool(j.tool, j.params || {}) },
+    { icon: "columns", label: compare.includes(j.id) ? "Remove from compare" : "Compare with…", disabled: !others(j).length,
+      title: others(j).length ? "Tick a second run of this tool to compare the two" : "There is no other run of this tool to compare with",
+      onClick: () => toggleCompare(j) },
+    "-",
+    { icon: "download", label: "Export as JSON", onClick: () => api(`/api/jobs/${j.id}`)
+      .then((full) => download(`${j.tool}-${new Date(j.started * 1000).toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`, JSON.stringify(full, null, 2), "application/json"))
+      .catch((e) => toast(e.message, "bad")) },
+    { icon: "copy", label: "Copy settings", disabled: !paramsText(j.params), onClick: () => { navigator.clipboard.writeText(paramsText(j.params)); toast("Copied the settings"); } },
+    "-",
+    { icon: "trash", label: "Delete run…", danger: true, disabled: j.running || j.status === "running", onClick: () => setDeleting(j) },
+  ] });
+
   return (
     <div className="page">
       <PageHead title="Run history" sub="Every tool run, with its exact command, output and results.">
@@ -59,7 +80,7 @@ export default function Jobs({ arg }: { arg?: string }) {
             <div className="listpane-body">
               {list.length === 0 && <div className="muted" style={{ padding: 16 }}>No runs match.</div>}
               {list.map((j) => (
-                <div key={j.id} className={`li runli ${j.id === selected && !pair.length ? "on" : ""}`}>
+                <div key={j.id} className={`li runli ${j.id === selected && !pair.length ? "on" : ""}`} {...ctxMenu(() => runMenu(j))}>
                   <input type="checkbox" aria-label={`Compare this ${name(j.tool)} run`} checked={compare.includes(j.id)} onChange={() => toggleCompare(j)} />
                   <button type="button" className="grow li-main runcols" onClick={() => { setCompare([]); go(`jobs/${j.id}`); }}>
                     <b className="ellipsis">{name(j.tool)}</b>
@@ -97,6 +118,10 @@ export default function Jobs({ arg }: { arg?: string }) {
           </div>
         </div>
       )}
+      {deleting && <ConfirmDialog title={`Delete this ${name(deleting.tool)} run?`} confirm="Delete" onClose={() => setDeleting(null)}
+        onConfirm={async () => { await del(`/api/jobs/${deleting.id}`); if (arg === deleting.id) go("jobs"); setCompare((c) => c.filter((x) => x !== deleting.id)); load(); }}>
+        Its results and output are removed from Run history. Other runs are kept.
+      </ConfirmDialog>}
     </div>
   );
 }

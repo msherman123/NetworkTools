@@ -6,6 +6,7 @@ import { ConfirmDialog } from "./manage";
 import { RestartAdmin } from "./shell";
 import { ProgramPanel } from "./programs";
 import { Btn, Chip, FilterChip, Search, Tile, Tone, useDialog } from "./ui";
+import { ctxMenu } from "./menu";
 
 // Recover files: results views for Drives and cards, Recycle Bin, Previous versions, Deleted files and Lost partitions,
 // plus the folder chooser that the tool settings use. Recovered files never go back to the drive being recovered.
@@ -96,7 +97,14 @@ export function DrivesView({ d }: { d: any }) {
           const [tone, word] = CHANCE[v.chance] || ["neutral", v.chance];
           const used = v.size ? Math.round((v.used / v.size) * 100) : 0;
           return (
-            <section key={v.letter} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <section key={v.letter} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }} {...ctxMenu(() => ({ label: `${v.letter} options`, head: `${v.letter} ${v.label || v.disk_name || v.kind}`, width: 240, items: [
+              { icon: "download", label: "Recover deleted files", onClick: () => runTool("recover_deleted", { source: v.letter, method: v.method === "photorec" ? "photorec" : "auto" }, false) },
+              v.fs === "NTFS" && { icon: "history", label: "Previous versions", onClick: () => runTool("previous_versions", { path: v.letter + "\\" }, false) },
+              v.disk !== null && { icon: "subnet", label: "Find lost partitions", onClick: () => runTool("lost_partitions", { disk: `disk:${v.disk}` }, false) },
+              "-",
+              { icon: "folder", label: "Show in File Explorer", onClick: () => { post("/api/reveal", { path: v.letter + "\\" }).catch(() => {}); } },
+              { icon: "copy", label: "Copy drive letter", onClick: () => navigator.clipboard.writeText(v.letter) },
+            ] }))}>
               <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
                 <Tile icon={driveIcon(v.kind)} size={36} tone={v.removable ? "accent" : "neutral"} />
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -122,7 +130,10 @@ export function DrivesView({ d }: { d: any }) {
           <h3 style={{ margin: "6px 0 0", fontSize: 14 }}>Disks and cards with no drive letter</h3>
           <div className="cards">
             {bare.map((x) => (
-              <section key={x.number} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <section key={x.number} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }} {...ctxMenu(() => ({ label: `Disk ${x.number} options`, head: `Disk ${x.number}: ${x.name || x.kind}`, width: 260, items: [
+                { icon: "download", label: "Scan whole disk with PhotoRec", onClick: () => runTool("recover_deleted", { source: `disk:${x.number}`, method: "photorec" }, false) },
+                { icon: "subnet", label: "Find lost partitions", onClick: () => runTool("lost_partitions", { disk: `disk:${x.number}` }, false) },
+              ] }))}>
                 <div className="row" style={{ gap: 10 }}>
                   <Tile icon={driveIcon(x.kind)} size={36} tone="warn" />
                   <div style={{ flex: 1, minWidth: 0 }}><b>Disk {x.number}: {x.name || x.kind}</b>
@@ -193,7 +204,7 @@ function useSelection<T extends { id: string }>(rows: T[]) {
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const all = (ids: string[]) => setSel((s) => (ids.every((i) => s.has(i)) ? new Set() : new Set(ids)));
   const chosen = rows.filter((r) => sel.has(r.id));
-  return { sel, toggle, all, chosen, clear: () => setSel(new Set()) };
+  return { sel, toggle, all, chosen, clear: () => setSel(new Set()), only: (id: string) => setSel(new Set([id])) };
 }
 
 export function RecycleBinView({ d }: { d: any }) {
@@ -225,7 +236,13 @@ export function RecycleBinView({ d }: { d: any }) {
             <th>Name</th><th>Was in</th><th>Deleted</th><th>Size</th>{d.everyone && <th>User</th>}</tr></thead>
           <tbody>
             {shown.map((i) => (
-              <tr key={i.id} onClick={() => s.toggle(i.id)} style={{ cursor: "pointer" }}>
+              <tr key={i.id} onClick={() => s.toggle(i.id)} style={{ cursor: "pointer" }} {...ctxMenu(() => ({ label: `${i.name} options`, head: i.name, width: 250, items: [
+                { icon: "download", label: s.sel.has(i.id) && s.chosen.length > 1 ? `Restore ${s.chosen.length} selected…` : "Restore…", onClick: () => { if (!s.sel.has(i.id)) s.only(i.id); setOpen(true); } },
+                { icon: "check", label: s.sel.has(i.id) ? "Unselect" : "Select", onClick: () => s.toggle(i.id) },
+                "-",
+                { icon: "folder", label: "Show original folder", title: i.folder, onClick: () => { post("/api/reveal", { path: i.folder }).catch(() => {}); } },
+                { icon: "copy", label: "Copy original path", onClick: () => navigator.clipboard.writeText(i.original || i.folder) },
+              ] }))}>
                 <td><input type="checkbox" aria-label={`Select ${i.name}`} checked={s.sel.has(i.id)} onChange={() => s.toggle(i.id)} onClick={(e) => e.stopPropagation()} /></td>
                 <td><span className="row" style={{ gap: 6 }}><Icon name={i.is_dir ? "folder" : "file"} size={14} /><b>{i.name}</b>
                   {i.exists_now && <span title="A file with this name is in that folder now"><Chip sm tone="warn">Exists now</Chip></span>}</span></td>
@@ -287,7 +304,12 @@ export function VersionsView({ d }: { d: any }) {
               <th>Status</th><th>Name</th><th>Copy from</th><th>Modified then</th><th>Size</th></tr></thead>
             <tbody>
               {shown.map((r) => (
-                <tr key={r.id} onClick={() => s.toggle(r.id)} style={{ cursor: "pointer" }}>
+                <tr key={r.id} onClick={() => s.toggle(r.id)} style={{ cursor: "pointer" }} {...ctxMenu(() => ({ label: `${r.name} options`, head: r.name, width: 250, items: [
+                  { icon: "download", label: s.sel.has(r.id) && s.chosen.length > 1 ? `Restore ${s.chosen.length} selected…` : "Restore…", onClick: () => { if (!s.sel.has(r.id)) s.only(r.id); setOpen(true); } },
+                  { icon: "check", label: s.sel.has(r.id) ? "Unselect" : "Select", onClick: () => s.toggle(r.id) },
+                  "-",
+                  { icon: "copy", label: "Copy path", onClick: () => navigator.clipboard.writeText(r.path) },
+                ] }))}>
                   <td><input type="checkbox" aria-label={`Select ${r.name}`} checked={s.sel.has(r.id)} onChange={() => s.toggle(r.id)} onClick={(e) => e.stopPropagation()} /></td>
                   <td><Chip sm tone={VSTATUS[r.status]}>{r.status}</Chip></td>
                   <td title={r.path}><span className="row" style={{ gap: 6 }}><Icon name={r.is_dir ? "folder" : "file"} size={14} /><b>{r.name}</b></span></td>
