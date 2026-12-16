@@ -480,25 +480,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
           </section>
         )}
 
-        {data.null_session && (
-          <section className="card" style={{ gridColumn: "1 / -1" }}>
-            <div className="card-head"><h2>Anonymous (null-session) enumeration</h2>{data.null_session.anonymous && <Chip tone="warn">anonymous access</Chip>}</div>
-            {data.null_session.error && <div className="muted">{data.null_session.error}</div>}
-            {data.null_session.needs && <div style={{ marginBottom: 10 }}><ProgramPanel ids={[data.null_session.needs]} compact title="Install rpcclient to also list users, groups and the password policy" /></div>}
-            {data.null_session.note && !data.null_session.needs && <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>{data.null_session.note}</div>}
-            <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
-              {data.null_session.shares?.length > 0 && <div><div className="label">Shares</div>{data.null_session.shares.map((s: any) => <div key={s.name}>{s.name} <span className="muted">({s.type})</span></div>)}</div>}
-              {data.null_session.users?.length > 0 && <div><div className="label">Users ({data.null_session.users.length})</div><div style={{ fontSize: 13 }}>{data.null_session.users.join(", ")}</div></div>}
-              {data.null_session.groups?.length > 0 && <div><div className="label">Groups</div><div style={{ fontSize: 13 }}>{data.null_session.groups.join(", ")}</div></div>}
-              {data.null_session.password_policy && Object.keys(data.null_session.password_policy).length > 0 &&
-                <div><div className="label">Password policy</div>{Object.entries(data.null_session.password_policy).map(([k, v]) => <div key={k} style={{ fontSize: 13 }}>{k.replace(/_/g, " ")}: {String(v)}</div>)}</div>}
-              {data.null_session.domain_info && Object.keys(data.null_session.domain_info).length > 0 &&
-                <div><div className="label">Domain</div>{Object.entries(data.null_session.domain_info).map(([k, v]) => <div key={k} style={{ fontSize: 13 }}>{k.replace(/_/g, " ")}: {String(v)}</div>)}</div>}
-            </div>
-            {data.null_session.anonymous && !data.null_session.users && !data.null_session.shares?.length &&
-              <div className="muted">The host allowed an anonymous connection but leaked nothing further.</div>}
-          </section>
-        )}
+        {data.null_session && <NullSession ns={data.null_session} />}
       </DzGroup>
       <DzGroup fold={fold} id="web" title="Web and TLS">
         {data.web?.map((w: any) => (
@@ -1135,4 +1117,53 @@ function extrasHtml(x: Extras): string {
 function toolsHtml(x: Extras): string {
   const rows = (x.tools || []).map((j) => `<tr><td>${esc(DOSSIER_TOOLS.find((d) => d.tool === j.tool)?.label || j.tool)}</td><td>${esc(new Date(j.started * 1000).toLocaleString())}</td><td>${esc(j.summary || j.error || j.status)}</td></tr>`).join("");
   return rows ? `<table><tr><th>Tool</th><th>Run</th><th>Result</th></tr>${rows}</table>` : "";
+}
+
+
+/** Host dossier: anonymous (null-session) SMB enumeration. Leads with one summary line, then each step's
+ *  outcome (allowed, refused and why, or what is missing), with the long lists folded. Never renders empty. */
+function NullSession({ ns }: { ns: any }) {
+  const users: string[] = ns.users || [], groups: string[] = ns.groups || [], shares: any[] = ns.shares || [];
+  const policy = ns.password_policy || {}, domain = ns.domain_info || {};
+  const leaked = users.length + groups.length + shares.length + Object.keys(policy).length + Object.keys(domain).length > 0;
+  const chip = ns.skipped ? <Chip>skipped</Chip> : ns.error ? <Chip tone="warn">failed</Chip>
+    : ns.anonymous ? <Chip tone="warn">anonymous access</Chip> : <Chip tone="ok">refused</Chip>;
+  const summary = ns.skipped || ns.error || ns.summary
+    || (leaked ? "The host revealed information without signing in." : ns.anonymous ? "The host accepted an anonymous connection but revealed nothing further." : "Nothing came back.");
+  const rpcLine = ns.needs ? "Not checked: rpcclient (Samba) is not installed."
+    : ns.rpc_error ? `Nothing returned: ${ns.rpc_error}.`
+    : ns.rpcclient ? (users.length || groups.length || Object.keys(policy).length || Object.keys(domain).length
+      ? [users.length && `${users.length} users`, groups.length && `${groups.length} groups`, Object.keys(policy).length && "password policy", Object.keys(domain).length && "domain details"].filter(Boolean).join(", ")
+      : "rpcclient ran but the host returned nothing.") : "";
+  const kv = (o: Record<string, any>) => Object.entries(o).map(([k, v]) => <div key={k} style={{ fontSize: 13 }}>{k.replace(/_/g, " ")}: {String(v)}</div>);
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1" }}>
+      <div className="card-head"><h2>Anonymous (null-session) enumeration</h2>{chip}</div>
+      <p style={{ margin: "0 0 10px" }}>{summary}</p>
+      {!ns.skipped && !ns.error && (
+        <dl className="kv" style={{ gridTemplateColumns: "170px minmax(0,1fr)", marginBottom: 10 }}>
+          <dt>Anonymous IPC$ session</dt><dd>{ns.anonymous_error ? `Refused: ${ns.anonymous_error}` : "Allowed"}</dd>
+          <dt>Shares</dt><dd>{ns.shares_error ? `Could not list: ${ns.shares_error}` : shares.length ? shares.map((s) => s.name).join(", ") : "None listed"}</dd>
+          <dt>Users, groups, policy</dt><dd>{rpcLine}</dd>
+        </dl>
+      )}
+      {ns.needs && <div style={{ marginBottom: 10 }}>
+        <ProgramPanel ids={[ns.needs]} compact title="Install rpcclient to also list users, groups and the password policy" />
+        <div className="muted" style={{ fontSize: 12 }}>{ns.note || "Settings > Add-ons shows how to install it."}</div></div>}
+      {ns.rpc_errors && !ns.rpc_error && <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+        Some requests were refused: {Object.entries(ns.rpc_errors).map(([c, e]) => `${c} (${e})`).join("; ")}</div>}
+      {leaked && (
+        <Collapsible variant="inline" title="Details" hint={[shares.length && `${shares.length} shares`, users.length && `${users.length} users`, groups.length && `${groups.length} groups`].filter(Boolean).join(" · ")} storeKey="dossier-null-details">
+          <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
+            {shares.length > 0 && <div><div className="label">Shares</div>{shares.map((s) => <div key={s.name}>{s.name} <span className="muted">({s.type})</span></div>)}</div>}
+            {users.length > 0 && <div><div className="label">Users ({users.length})</div><div style={{ fontSize: 13 }}>{users.join(", ")}</div></div>}
+            {groups.length > 0 && <div><div className="label">Groups ({groups.length})</div><div style={{ fontSize: 13 }}>{groups.join(", ")}</div></div>}
+            {Object.keys(policy).length > 0 && <div><div className="label">Password policy</div>{kv(policy)}</div>}
+            {Object.keys(domain).length > 0 && <div><div className="label">Domain</div>{kv(domain)}</div>}
+          </div>
+        </Collapsible>
+      )}
+      {ns.rpcclient && <div className="muted" style={{ fontSize: 11, marginTop: 8 }}>Ran <span className="mono">{ns.rpcclient}</span></div>}
+    </section>
+  );
 }
