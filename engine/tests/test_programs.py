@@ -63,7 +63,13 @@ def test_winget_argv_for_new_items():
 
 
 def test_wsl_install_items():
-    assert "wsl.exe" in install.wsl_install_argv()[-1] and "RunAs" in install.wsl_install_argv()[-1]
+    import base64
+    import re
+    script = install.wsl_install_argv(r"C:\Data\it's\wsl.log")[-1]
+    assert "RunAs" in script and "NT-ELEVATION-FAILED" in script
+    inner = base64.b64decode(re.search(r"'-EncodedCommand','([A-Za-z0-9+/=]+)'", script).group(1)).decode("utf-16-le")
+    assert "wsl.exe --install -d Ubuntu --no-launch" in inner and "WSL_UTF8" in inner
+    assert "'C:\\Data\\it''s\\wsl.log'" in inner  # quote doubled for PowerShell
     argv = install.rpcclient_wsl_argv("wsl.exe")
     assert argv[:3] == ["wsl.exe", "-u", "root"] and "smbclient" in argv[-1]
 
@@ -179,3 +185,45 @@ def test_program_paths_survive_restart(tmp_path):
     with TestClient(app) as c:
         assert progpaths.get("nmap") == str(exe)
         assert os.path.isfile(progpaths.get("nmap"))
+
+
+@pytest.mark.parametrize("text,want", [
+    ("A distribution with the supplied name already exists.\nError code: Wsl/InstallDistro/ERROR_ALREADY_EXISTS", "already"),
+    ("NT-ELEVATION-FAILED: The operation was canceled by the user.", "admin prompt"),
+    ("Error code: Wsl/0x80370102", "virtualization"),
+    ("The requested operation requires a reboot.", "restart"),
+    ("Error: 0x80072ee7", "download"),
+    ("something new", ""),
+])
+def test_explain_wsl(text, want):
+    got = install.explain_wsl(text)
+    assert (got == want) if want in ("already", "") else (want in got.lower())
+
+
+def test_wsl_text_decodes_utf16_and_utf8():
+    assert programs.wsl_text("Ubuntu\r\n".encode("utf-16-le")).strip() == "Ubuntu"
+    assert programs.wsl_text(b"\xff\xfe" + "Ubuntu".encode("utf-16-le")) == "Ubuntu"
+    assert programs.wsl_text("Ubuntu\n".encode()) == "Ubuntu\n"
+    assert programs.parse_distros("Ubuntu\ndocker-desktop\n\nDebian\n") == ["Ubuntu", "Debian"]
+
+
+def test_install_wsl_skips_when_a_distro_exists(monkeypatch):
+    import asyncio
+
+    logs = []
+
+    class Ctx:
+        async def log(self, t):
+            logs.append(t)
+
+        async def run_process(self, *a, **k):
+            raise AssertionError("must not run wsl --install")
+
+    async def distros(ctx):
+        return ["Ubuntu"]
+
+    monkeypatch.setattr(programs, "wsl_exe", lambda: "wsl.exe")
+    monkeypatch.setattr(programs, "wsl_rpcclient", lambda fresh=False, wait=True: None)
+    monkeypatch.setattr(programs, "wsl_distros_async", distros)
+    out = asyncio.run(install.InstallComponent()._install_wsl(Ctx()))
+    assert "already installed with Ubuntu" in out and "Samba tools" in out
