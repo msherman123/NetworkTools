@@ -141,6 +141,8 @@ export default function App() {
   useEffect(() => onEvent((m) => {
     if (m.type === "hello") { refreshStatus(); refreshCounts(); }
     if (m.type === "job" || m.type === "devices_changed" || m.type === "alerts_changed") refreshCounts();
+    // an add-on finished installing: tools that needed it may be ready now
+    if (m.type === "job" && m.job?.tool === "install_component" && m.job.status && m.job.status !== "running") refreshStatus();
     if (m.type === "alert") {
       refreshCounts();
       const a = m.alert;

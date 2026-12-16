@@ -65,6 +65,11 @@ class Tool:
     note: str = ""  # a short explanation shown at the top of the settings: what this is and what it is useful for
     run_label: str = ""  # text of the Run button, when "Run" says too little (for example "Scan nearby")
     panel_only: bool = False  # the panel is the whole tool (no settings form, Run button or results), e.g. SFTP browsing
+    # External programs (ids from programs.PROGRAMS). needs_programs: the tool can't run without one of them;
+    # extra_programs: the tool runs, but these unlock more. Missing ones get a "needs X" panel on the tool page.
+    needs_programs: list[str] = []
+    extra_programs: list[str] = []
+    needs_any_one: bool = False  # one of needs_programs is enough (Deleted files: PhotoRec or Windows File Recovery)
 
     def status(self) -> tuple[bool, str]:
         """(ready, message). Override to report missing requirements."""
@@ -114,7 +119,18 @@ class Tool:
             "stoppable": self.stoppable, "view": self.view, "panel": self.panel, "note": self.note, "run_label": self.run_label, "panel_only": self.panel_only, "raw_open": self.raw_open, "ready": ready, "status": message,
             "section": section_for(self), "tab": self.tab or self.name, "order": self.order, "subgroup": self.subgroup,
             "basic": self.basic, "nav": self.nav, "addon": None if ready else self.setup_addon(),
+            "needs": self.missing_programs(ready), "needs_any_one": self.needs_any_one,
         }
+
+    def missing_programs(self, ready: bool) -> list[dict[str, Any]]:
+        """The tool's external programs that aren't found: required ones only count while the tool isn't ready."""
+        from .. import programs
+
+        out = []
+        for pid in list(dict.fromkeys(self.needs_programs + self.extra_programs)):
+            if not programs.find(pid, quick=True):
+                out.append({"id": pid, "required": (not ready) and pid in self.needs_programs})
+        return out
 
 
 PS_PREFIX = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "

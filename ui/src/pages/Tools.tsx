@@ -9,6 +9,7 @@ import { FolderInput, LiveSelect } from "../recover";
 import { BluetoothPanel } from "../bluetooth";
 import { WifiPanel } from "../wifi";
 import { SftpPanel } from "../sftp";
+import { ProgramPanel } from "../programs";
 import { Btn, Chip, Collapsible, Empty, ErrorBoundary, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
 
 /** Settings shown up front come from the engine (Tool.basic); the rest fold under "Advanced options". */
@@ -372,15 +373,23 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
 
   const Panel = tool.panel ? PANELS[tool.panel] : undefined;
   const panel = Panel && tool.ready ? <ErrorBoundary label="This panel"><Panel /></ErrorBoundary> : null;
-  const setup = <SetupPanel title={`${tool.name} needs setup`} text={tool.status} addon={tool.addon} />;
+  const required = (tool.needs || []).filter((n) => n.required).map((n) => n.id);
+  const optional = (tool.needs || []).filter((n) => !n.required).map((n) => n.id);
+  // A missing program gets the shared "needs X" panel (Install, Download, Browse, manual steps); other setup
+  // problems (Windows only, no winget) keep the plain message.
+  const setup = required.length
+    ? <ProgramPanel ids={required} required anyOf={tool.needs_any_one} status={tool.status} />
+    : <SetupPanel title={`${tool.name} needs setup`} text={tool.status} addon={tool.addon} />;
+  const extras = optional.length ? <ProgramPanel ids={optional} dismissKey={tool.id} /> : null;
 
   const body = !tool.ready ? (
     <>{toolHead}{setup}{jobId && results}</>
   ) : tool.panel_only ? (
-    <>{toolHead}{panel}</>
+    <>{toolHead}{extras}{panel}</>
   ) : collapsed && jobId ? (
     <>
       {toolHead}
+      {extras}
       {panel}
       <div className="runbar card">
         <Icon name="settings" size={16} />
@@ -392,6 +401,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   ) : (
     <>
       {toolHead}
+      {extras}
       {panel}
       <div className="ws">
         <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>{settingsCard}</div>

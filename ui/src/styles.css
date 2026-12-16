@@ -838,3 +838,18 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
   border: 0; border-radius: 8px; background: transparent; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .backbtn:hover { background: var(--hover, rgba(127, 127, 127, .12)); }
 .backbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* External programs: the "needs X" panel and Settings > Add-ons list (programs.tsx) */
+.setup.prog-panel { align-items: flex-start; }
+.setup.prog-panel.optional { background: var(--accent-soft); }
+.prog-panel .prog-line { gap: 10px; margin-top: 8px; align-items: center; }
+.prog-panel .collapse.inline { margin-top: 4px; }
+.prog-ways { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 2px; }
+.prog-way { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface); }
+.prog-steps { margin: 6px 0 0; padding-left: 20px; color: var(--text2); line-height: 1.55; font-size: 13px; }
+.prog-list { display: flex; flex-direction: column; }
+.prog-row { padding: 12px 0; border-top: 1px solid var(--border); }
+.prog-row:first-child { border-top: 0; padding-top: 4px; }
+.prog-row .collapse.inline { margin: 8px 0 0 44px; }
+.prog-row { padding: 14px 0 10px; }
+.prog-panel .collapse.inline + .prog-line { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
