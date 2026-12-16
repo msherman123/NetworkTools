@@ -8,6 +8,7 @@ import { noteRecentTool, Skeleton } from "../shell";
 import { FolderInput, LiveSelect } from "../recover";
 import { BluetoothPanel } from "../bluetooth";
 import { WifiPanel } from "../wifi";
+import { SftpPanel } from "../sftp";
 import { Btn, Chip, Collapsible, Empty, ErrorBoundary, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
 
 /** Settings shown up front come from the engine (Tool.basic); the rest fold under "Advanced options". */
@@ -17,7 +18,7 @@ export function isBasic(tool: Tool, f: ToolField, i: number) {
 }
 
 /** Live panels a tool shows above its settings without a run (Tool.panel in the engine). */
-const PANELS: Record<string, () => JSX.Element> = { bluetooth: BluetoothPanel, wifi: WifiPanel };
+const PANELS: Record<string, () => JSX.Element> = { bluetooth: BluetoothPanel, wifi: WifiPanel, sftp: SftpPanel };
 
 /** Friendly names of the add-ons the engine can install (Install add-ons tool items). */
 export const ADDON_LABEL: Record<string, string> = { wireshark: "Wireshark", npcap: "Npcap", nmap: "Nmap", testdisk: "TestDisk and PhotoRec", winfr: "Windows File Recovery" };
@@ -375,6 +376,8 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
 
   const body = !tool.ready ? (
     <>{toolHead}{setup}{jobId && results}</>
+  ) : tool.panel_only ? (
+    <>{toolHead}{panel}</>
   ) : collapsed && jobId ? (
     <>
       {toolHead}

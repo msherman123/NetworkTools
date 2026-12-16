@@ -8,16 +8,16 @@ import { Icon } from "../icons";
 import { SerialPanel } from "../serial";
 import { Btn, Chip, deviceIcon, deviceName, PageHead, Search, Segmented, Tabs, Tile } from "../ui";
 
-type Proto = "ssh" | "rdp" | "web" | "smb" | "serial";
+type Proto = "ssh" | "rdp" | "web" | "smb" | "telnet" | "serial";
 interface Key { id: string; name: string; source: string; type: string; fingerprint: string; public: string }
 interface Algos { ciphers: string[]; macs: string[]; kex: string[]; presets: Record<string, { label: string }>; key_types: Record<string, string> }
 interface Favorite { id: string; label: string; proto: Proto; host: string; port: number; user: string; auth?: string; key_id?: string;
-  encryption?: string; scheme?: string; window?: boolean }
+  encryption?: string; scheme?: string; window?: boolean; telnet_mode?: string; newline?: string }
 interface Sess { id: string; title: string; detail: string; closed?: boolean; kind?: string }
 interface SavedCred { id: string; proto: "ssh" | "smb"; host: string; port: number; user: string }
 interface Creds { store: string; secure: boolean; saved: SavedCred[] }
 
-const DEFAULT_PORT: Record<Proto, number> = { ssh: 22, rdp: 3389, web: 443, smb: 445, serial: 0 };
+const DEFAULT_PORT: Record<Proto, number> = { ssh: 22, rdp: 3389, web: 443, smb: 445, telnet: 23, serial: 0 };
 
 // ---- terminal sessions live outside the page, so they survive moving around the app ----
 let sessions: Sess[] = [];
@@ -63,12 +63,12 @@ export function TerminalHost({ visible }: { visible: boolean }) {
               </button>
             ))}
           </div>
-          {cur && <span className="muted mono ellipsis" style={{ fontSize: 11, maxWidth: 360 }} title={cur.kind === "serial" ? "Line settings" : "Encryption in use"}>{cur.detail}</span>}
+          {cur && <span className="muted mono ellipsis" style={{ fontSize: 11, maxWidth: 360 }} title={cur.kind === "serial" ? "Line settings" : cur.kind === "telnet" ? "Telnet sends everything, passwords included, as plain text" : "Encryption in use"}>{cur.detail}</span>}
           {cur && <Btn sm kind="ghost" icon="x" title="Clear this terminal's screen and scrollback. The connection stays open."
             onClick={() => { const t = terms.get(cur.id); t?.clear(); t?.focus(); }}>Clear screen</Btn>}
-          {cur?.kind === "serial" && !cur.closed && <Btn sm title="Send a serial break (ROMMON, password recovery, SysRq)"
+          {(cur?.kind === "serial" || cur?.kind === "telnet") && !cur.closed && <Btn sm title={cur.kind === "telnet" ? "Send a Telnet break (IAC BRK): console servers pass it to the device as a serial break" : "Send a serial break (ROMMON, password recovery, SysRq)"}
             onClick={() => post(`/api/ssh/sessions/${cur.id}/break`, {}).then(() => toast("Break sent")).catch((e) => toast(e.message, "bad"))}>Send break</Btn>}
-          {cur && cur.kind !== "serial" && keys.length > 0 && (
+          {cur && (!cur.kind || cur.kind === "ssh") && keys.length > 0 && (
             <select className="input" style={{ width: 210, height: 30 }} value="" aria-label="Install a key on this device"
               onChange={async (e) => {
                 if (!e.target.value) return;
@@ -137,6 +137,7 @@ export default function Connect({ arg }: { arg?: string }) {
   const [custom, setCustom] = useState<{ ciphers: string[]; macs: string[]; kex: string[] }>({ ciphers: [], macs: [], kex: [] });
   const [inWindow, setInWindow] = useState(false);
   const [scheme, setScheme] = useState("https");
+  const [telnet, setTelnet] = useState({ mode: "telnet", newline: "crlf" });
   const [rdp, setRdp] = useState({ fullscreen: false, admin: false, remember: false });
   const [busy, setBusy] = useState(false);
   const [trust, setTrust] = useState<any>(null);
@@ -179,7 +180,7 @@ export default function Connect({ arg }: { arg?: string }) {
   const clearForm = () => {
     setHost(""); setPort(proto === "web" ? 443 : DEFAULT_PORT[proto]); setUser(""); wipeSecrets(); setSavePw(false);
     setAuth("password"); setKeyId(""); setEncryption("modern"); setCustom({ ciphers: [], macs: [], kex: [] }); setInWindow(false);
-    setScheme("https"); setRdp({ fullscreen: false, admin: false, remember: false }); setTrust(null); setShares(null); setNewKey(null);
+    setScheme("https"); setTelnet({ mode: "telnet", newline: "crlf" }); setRdp({ fullscreen: false, admin: false, remember: false }); setTrust(null); setShares(null); setNewKey(null);
     clearClosedSessions();
   };
 
@@ -205,6 +206,10 @@ export default function Connect({ arg }: { arg?: string }) {
         const r = await post("/api/connect", { kind: "ssh_window", host: host.trim(), port, user, key_id: auth === "key" ? keyId : "",
           ciphers: encryption === "custom" ? custom.ciphers : [], kex: encryption === "custom" ? custom.kex : [] });
         toast(`Opened a terminal window: ${r.opened}`);
+      } else if (proto === "telnet") {
+        const r = await post("/api/telnet/sessions", { host: host.trim(), port, mode: telnet.mode, newline: telnet.newline });
+        addSession({ id: r.id, title: r.title, detail: r.detail, kind: "telnet" });
+        document.querySelector(".main")?.scrollTo(0, 0);
       } else if (proto === "rdp") {
         await post("/api/connect", { kind: "rdp", host: host.trim(), port, user, password, ...rdp });
         wipeSecrets();
@@ -232,12 +237,13 @@ export default function Connect({ arg }: { arg?: string }) {
   const saveFav = () => {
     const label = `${proto.toUpperCase()} ${user ? user + "@" : ""}${host}`;
     setFavs((f) => [...f.filter((x) => x.label !== label), { id: Math.random().toString(36).slice(2), label, proto, host, port, user, auth,
-      key_id: keyId, encryption, scheme, window: inWindow }]);
+      key_id: keyId, encryption, scheme, window: inWindow, telnet_mode: telnet.mode, newline: telnet.newline }]);
     toast("Saved to favorites. Passwords are not part of a favorite; tick \"Save password\" when connecting to keep one.");
   };
   const applyFav = (f: Favorite) => {
     setProto(f.proto); setHost(f.host); setPort(f.port); setUser(f.user); setAuth(f.auth || "password"); setKeyId(f.key_id || "");
     setEncryption(f.encryption || "modern"); setScheme(f.scheme || "https"); setInWindow(!!f.window); setShares(null);
+    setTelnet({ mode: f.telnet_mode || "telnet", newline: f.newline || "crlf" });
   };
 
   const shownDevices = useMemo(() => {
@@ -250,9 +256,9 @@ export default function Connect({ arg }: { arg?: string }) {
 
   return (
     <div className="page">
-      <PageHead title="Connect" sub="SSH, Remote Desktop, web, file shares and serial consoles on any device. Passwords are cleared once you connect, unless you choose to save them."
+      <PageHead title="Connect" sub="SSH, Remote Desktop, web, file shares, Telnet and serial consoles on any device. Passwords are cleared once you connect, unless you choose to save them."
         tabs={<Tabs label="Connection type" reorderKey="connect" value={proto} onChange={(v) => pickProto(v as Proto)} items={[
-          { id: "ssh", label: "SSH", icon: "terminal" }, { id: "rdp", label: "Remote Desktop", icon: "monitor" }, { id: "web", label: "Web", icon: "globe" }, { id: "smb", label: "File shares", icon: "folder" }, { id: "serial", label: "Serial", icon: "terminal" }]} />} />
+          { id: "ssh", label: "SSH", icon: "terminal" }, { id: "rdp", label: "Remote Desktop", icon: "monitor" }, { id: "web", label: "Web", icon: "globe" }, { id: "smb", label: "File shares", icon: "folder" }, { id: "telnet", label: "Telnet", icon: "terminal" }, { id: "serial", label: "Serial", icon: "terminal" }]} />} />
       <TerminalHost visible />
       <div className="ws" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(280px, 360px)" }}>
         <section className="card">
@@ -273,7 +279,25 @@ export default function Connect({ arg }: { arg?: string }) {
                 <Segmented value={scheme} onChange={(v) => { setScheme(v); setPort(v === "https" ? 443 : 80); }} items={[{ value: "https", label: "HTTPS" }, { value: "http", label: "HTTP" }]} /></div>
             )}
 
-            {proto !== "web" && (
+            {proto === "telnet" && (
+              <>
+                <div className="banner warn"><span className="grow"><b>Telnet is not encrypted.</b> Everything you type, the sign-in included, crosses the network as plain text. Use SSH where the device supports it. You sign in inside the terminal, so this app never sees or stores the password.</span></div>
+                <div className="formgrid">
+                  <label className="field"><span>Mode</span>
+                    <select className="input" value={telnet.mode} onChange={(e) => setTelnet({ ...telnet, mode: e.target.value })}>
+                      <option value="telnet">Telnet (switches, routers, console servers)</option>
+                      <option value="raw">Raw TCP (console server raw ports, no negotiation)</option>
+                    </select></label>
+                  <label className="field"><span>Enter key sends</span>
+                    <select className="input" value={telnet.newline} onChange={(e) => setTelnet({ ...telnet, newline: e.target.value })} disabled={telnet.mode === "raw"}>
+                      <option value="crlf">CR LF (standard)</option>
+                      <option value="cr">CR only (some older devices)</option>
+                    </select></label>
+                </div>
+              </>
+            )}
+
+            {proto !== "web" && proto !== "telnet" && (
               <div className="formgrid">
                 <label className="field"><span>User name</span>
                   <input className="input" autoComplete="off" value={user} placeholder={proto === "ssh" ? "root, admin, pi…" : "user or DOMAIN\\user"} onChange={(e) => setUser(e.target.value)} /></label>
@@ -382,7 +406,7 @@ export default function Connect({ arg }: { arg?: string }) {
 
             <div className="row wrap">
               <Btn type="submit" kind="primary" icon={proto === "smb" ? "folder" : "connect"} disabled={busy}>
-                {busy ? "Connecting…" : { ssh: "Connect", rdp: "Open Remote Desktop", web: "Open in browser", smb: "List shares" }[proto]}
+                {busy ? "Connecting…" : { ssh: "Connect", telnet: "Connect", rdp: "Open Remote Desktop", web: "Open in browser", smb: "List shares" }[proto]}
               </Btn>
               {proto === "smb" && host && <Btn icon="external" onClick={() => post("/api/connect", { kind: "smb", host: host.trim() }).catch(err)}>Open in File Explorer</Btn>}
               <Btn kind="ghost" icon="plus" onClick={saveFav} disabled={!host}>Save as favorite</Btn>
@@ -413,7 +437,7 @@ export default function Connect({ arg }: { arg?: string }) {
               <div className="card-head"><h2>Favorites</h2></div>
               {favs.map((f) => (
                 <div key={f.id} className="list-row">
-                  <Tile icon={f.proto === "ssh" ? "terminal" : f.proto === "rdp" ? "monitor" : f.proto === "web" ? "globe" : "folder"} size={28} />
+                  <Tile icon={f.proto === "ssh" || f.proto === "telnet" ? "terminal" : f.proto === "rdp" ? "monitor" : f.proto === "web" ? "globe" : "folder"} size={28} />
                   <button type="button" className="grow ellipsis" onClick={() => applyFav(f)} style={{ background: "none", border: 0, color: "var(--text)", textAlign: "left", cursor: "pointer", padding: 0 }}>{f.label}</button>
                   <button className="iconbtn" style={{ width: 28, height: 28 }} aria-label={`Remove ${f.label}`} onClick={() => setFavs(favs.filter((x) => x.id !== f.id))}><Icon name="trash" size={14} /></button>
                 </div>

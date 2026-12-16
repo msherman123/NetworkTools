@@ -829,3 +829,6 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .collapse-body[hidden] { display: none; }
 .kv-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
 .kv-row .kv-block { flex: 1 1 340px; }
+
+/* SFTP / SCP transfer: highlight the file list while files are dragged over it */
+.sftp-list.drop { outline: 2px dashed var(--accent); outline-offset: -6px; }

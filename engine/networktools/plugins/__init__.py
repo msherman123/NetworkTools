@@ -30,7 +30,7 @@ def _load() -> None:
         return
     _loaded = True
     from . import (  # noqa: F401  (importing registers the tools)
-        ble_scan, bt_devices, capture_file, dns_lookup, hardening_check, install, investigate, lan_discovery, mac_vendor, network_check, network_settings,
-        packet_capture, ping, port_scan, recover, serial_ports, service_discovery, snmp_walk, spoof_detector, switch_port, web_request,
+        ble_scan, bt_devices, capture_file, dhcp_tester, dns_lookup, file_server, hardening_check, install, investigate, lan_discovery, mac_vendor, network_check, network_settings,
+        packet_capture, ping, port_scan, recover, serial_ports, service_discovery, sftp_transfer, snmp_walk, spoof_detector, web_request,
         subnet, tftp_server, traceroute, wifi_analyzer, wifi_scan, windows_artifacts,
     )

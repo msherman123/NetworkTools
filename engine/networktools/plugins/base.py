@@ -64,6 +64,7 @@ class Tool:
     panel: str = ""  # a live panel the UI shows above the settings without a run (for example paired Bluetooth devices)
     note: str = ""  # a short explanation shown at the top of the settings: what this is and what it is useful for
     run_label: str = ""  # text of the Run button, when "Run" says too little (for example "Scan nearby")
+    panel_only: bool = False  # the panel is the whole tool (no settings form, Run button or results), e.g. SFTP browsing
 
     def status(self) -> tuple[bool, str]:
         """(ready, message). Override to report missing requirements."""
@@ -110,7 +111,7 @@ class Tool:
             "id": self.id, "name": self.name, "category": self.category, "description": self.description,
             "tagline": self.tagline or self.description.split(". ")[0].rstrip(".") + ".",
             "icon": self.icon, "fields": [f.to_dict() for f in self.fields], "admin_note": self.admin_note,
-            "stoppable": self.stoppable, "view": self.view, "panel": self.panel, "note": self.note, "run_label": self.run_label, "raw_open": self.raw_open, "ready": ready, "status": message,
+            "stoppable": self.stoppable, "view": self.view, "panel": self.panel, "note": self.note, "run_label": self.run_label, "panel_only": self.panel_only, "raw_open": self.raw_open, "ready": ready, "status": message,
             "section": section_for(self), "tab": self.tab or self.name, "order": self.order, "subgroup": self.subgroup,
             "basic": self.basic, "nav": self.nav, "addon": None if ready else self.setup_addon(),
         }

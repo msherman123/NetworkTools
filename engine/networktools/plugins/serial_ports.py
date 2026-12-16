@@ -16,10 +16,11 @@ BAUD_OPTIONS = [{"value": str(b), "label": f"{b:,}"} for b in serialterm.PRESET_
 class SerialPorts(Tool):
     id = "serial_ports"
     tagline = "Find the COM ports on this PC, the speed a console uses, and test line settings."
-    section = "infrastructure"
-    order = 30
+    section = "utilities"
+    order = 80
+    subgroup = "Consoles and add-ons"
     name = "Serial ports"
-    category = "Infrastructure"
+    category = "Utilities"
     icon = "terminal"
     basic = ["port", "action", "baud", "custom_baud", "data_bits", "parity", "stop_bits", "flow"]
     description = ("Detects the COM ports on this PC and the USB console cable or board behind each. Pick one to find "

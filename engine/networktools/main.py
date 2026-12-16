@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, wifictl, btctl, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -35,6 +35,7 @@ class State:
     db: Database
     jobs: JobManager
     ssh: sshterm.SessionManager
+    xfer: sftpxfer.XferManager
     monitor: monitor.Monitor
     watch: watch.NetworkWatch
     recheck: recheck.Rechecker
@@ -139,6 +140,29 @@ class SerialIn(BaseModel):
     break_on_open: bool = False
 
 
+class TelnetIn(BaseModel):
+    host: str = Field(min_length=1, max_length=253)
+    port: int = Field(default=23, ge=1, le=65535)
+    mode: Literal["telnet", "raw"] = "telnet"
+    newline: Literal["crlf", "cr"] = "crlf"
+    cols: int = 120
+    rows: int = 32
+
+
+class SftpIn(SshIn):
+    protocol: Literal["auto", "sftp", "scp"] = "auto"
+
+
+class SftpPathIn(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+    new: str = Field(default="", max_length=4096)
+
+
+class SftpDownloadIn(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=500)
+    folder: str = Field(default="", max_length=1024)
+
+
 class HardeningIn(BaseModel):
     id: str
 
@@ -241,6 +265,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         plugin_base.CONTEXT_DB = state.db
         state.jobs = JobManager(state.db)
         state.ssh = sshterm.SessionManager()
+        state.xfer = sftpxfer.XferManager()
         state.db.merge_duplicates()
         if oui.available():
             state.db.backfill_vendors(oui.lookup)
@@ -259,6 +284,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         for task in list(state.jobs.tasks.values()):
             task.cancel()
         state.ssh.close_all()
+        state.xfer.close_all()
         state.db.close()
 
     app = FastAPI(title="NetworkTools engine", version=__version__, lifespan=lifespan)
@@ -639,6 +665,122 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             return await asyncio.get_running_loop().run_in_executor(None, serialterm.detect_baud, cfg)
         except serialterm.SerialError as e:
             raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/net/interfaces")
+    async def net_interfaces(fresh: bool = False) -> list[dict[str, str]]:
+        """Active IPv4 interfaces as select choices (no 'all interfaces' entry)."""
+        from .plugins import tftp_server
+
+        return tftp_server.active_interfaces()
+
+    # ---- Telnet (Connect > Telnet): same terminal, WebSocket and session list as SSH ---------------
+    @app.post("/api/telnet/sessions")
+    async def telnet_open(body: TelnetIn) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+        try:
+            sess = await loop.run_in_executor(None, state.ssh.open_telnet, body.model_dump(), loop)
+        except telnetterm.TelnetError as e:
+            raise HTTPException(400, str(e)) from None
+        return sess.info()
+
+    # ---- SFTP / SCP (Utilities > SFTP / SCP) --------------------------------------------------------
+    async def _xfer(fn, *args):
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, lambda: fn(*args))
+        except sftpxfer.XferError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/sftp/sessions")
+    def sftp_sessions() -> dict[str, Any]:
+        return {"sessions": [s.info() for s in state.xfer.sessions.values()], "default_folder": sftpxfer.default_folder()}
+
+    @app.post("/api/sftp/sessions")
+    async def sftp_open(body: SftpIn) -> dict[str, Any]:
+        p = body.model_dump()
+        password = ""
+        if body.auth == "password":
+            password = p["password"] = _password("ssh", body.host, body.port, body.username, body.password, body.use_saved)
+        try:
+            sess = await asyncio.get_running_loop().run_in_executor(None, state.xfer.open, p)
+        except sshterm.HostKeyUnknown as e:
+            return {"host_key": e.info}
+        except (ValueError, OSError, sftpxfer.XferError) as e:
+            raise HTTPException(400, str(e)) from None
+        finally:
+            p["password"] = p["passphrase"] = ""
+        out = sess.info()
+        if body.save_password and body.auth == "password" and password:
+            out["saved_note"] = _save_password("ssh", body.host, body.port, body.username, password)
+        return out
+
+    @app.delete("/api/sftp/sessions/{sid}")
+    async def sftp_close(sid: str) -> dict[str, bool]:
+        await asyncio.get_running_loop().run_in_executor(None, state.xfer.close, sid)
+        return {"closed": True}
+
+    @app.get("/api/sftp/{sid}/list")
+    async def sftp_list(sid: str, path: str = "") -> dict[str, Any]:
+        return await _xfer(state.xfer.listdir, sid, path)
+
+    @app.post("/api/sftp/{sid}/mkdir")
+    async def sftp_mkdir(sid: str, body: SftpPathIn) -> dict[str, bool]:
+        await _xfer(state.xfer.mkdir, sid, body.path)
+        return {"ok": True}
+
+    @app.post("/api/sftp/{sid}/rename")
+    async def sftp_rename(sid: str, body: SftpPathIn) -> dict[str, bool]:
+        if not body.new:
+            raise HTTPException(400, "Give the new name")
+        await _xfer(state.xfer.rename, sid, body.path, body.new)
+        return {"ok": True}
+
+    @app.post("/api/sftp/{sid}/delete")
+    async def sftp_delete(sid: str, body: SftpPathIn) -> dict[str, bool]:
+        await _xfer(state.xfer.delete, sid, body.path)
+        return {"ok": True}
+
+    @app.post("/api/sftp/{sid}/download")
+    async def sftp_download(sid: str, body: SftpDownloadIn) -> list[dict[str, Any]]:
+        return await _xfer(state.xfer.download, sid, body.paths, body.folder or sftpxfer.default_folder())
+
+    @app.post("/api/sftp/{sid}/upload")
+    async def sftp_upload(sid: str, request: Request, dir: str = "", name: str = "") -> dict[str, Any]:
+        """The file's bytes are the request body. They are spooled to a temporary file first, then sent in the background."""
+        import tempfile
+
+        if sid not in state.xfer.sessions:
+            raise HTTPException(400, "That connection has closed. Connect again.")
+        if not name.strip():
+            raise HTTPException(400, "The file has no name")
+        folder = config.data_dir() / "spool"
+        folder.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix="upload-", dir=str(folder))
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                async for chunk in request.stream():
+                    fh.write(chunk)
+        except Exception:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        try:
+            return await _xfer(state.xfer.upload, sid, Path(tmp), dir, name)
+        except HTTPException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+    @app.get("/api/sftp/{sid}/transfers")
+    async def sftp_transfers(sid: str) -> list[dict[str, Any]]:
+        return await _xfer(state.xfer.transfers, sid)
+
+    @app.post("/api/sftp/{sid}/transfers/{tid}/cancel")
+    async def sftp_cancel(sid: str, tid: str) -> dict[str, bool]:
+        await _xfer(state.xfer.cancel, sid, tid)
+        return {"ok": True}
+
+    @app.delete("/api/sftp/{sid}/transfers")
+    async def sftp_clear(sid: str) -> dict[str, bool]:
+        await _xfer(state.xfer.clear_finished, sid)
+        return {"ok": True}
 
     @app.post("/api/ssh/sessions/{sid}/break")
     async def ssh_break(sid: str) -> dict[str, bool]:

@@ -139,4 +139,4 @@ def test_listing_and_tool_registered(tmp_path):
 
     t = plugins.get("tftp_server")
     d = t.describe()
-    assert d["section"] == "infrastructure" and d["stoppable"]
+    assert d["section"] == "utilities" and d["stoppable"]
