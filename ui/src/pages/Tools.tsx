@@ -330,7 +330,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
         </span>
       </div>
       <form onSubmit={run} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {tool.note && <div className="toolnote"><Icon name="info" size={16} /><span>{tool.note}</span></div>}
+        {tool.note && <ToolNote toolId={tool.id} text={tool.note} />}
         {tool.fields.length === 0 && <div className="muted">This tool has no settings. Press Run.</div>}
         {basic.length === 0 && tool.fields.length > 0 && <div className="muted">Ready to run with the usual settings.</div>}
         {basic.map(fieldEl)}
@@ -404,6 +404,47 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     <div className="page">
       {head}
       {section?.layout === "menu" ? <div className="withmenu"><SectionMenu section={section} current={tool.id} /><div className="withmenu-body">{body}</div></div> : body}
+    </div>
+  );
+}
+
+/** A tool's explainer note ("What is GATT? …"). It can be closed with its × button or Esc, stays closed
+ *  (remembered per tool in localStorage nt-note-hidden-<tool>), and a small link in its place shows it again. */
+export function ToolNote({ toolId, text }: { toolId: string; text: string }) {
+  const key = `nt-note-hidden-${toolId}`;
+  const [hidden, setHidden] = useState(() => localStorage.getItem(key) === "1");
+  const showRef = useRef<HTMLButtonElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const moveFocus = useRef(false);
+  useEffect(() => { setHidden(localStorage.getItem(key) === "1"); }, [key]);
+  useEffect(() => {
+    // keyboard users land on whatever replaced the note, not on <body>
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (hidden ? showRef.current : boxRef.current)?.focus();
+  }, [hidden]);
+  // "What is GATT? It is …" -> the question doubles as the note's title and the show-again link
+  const q = text.match(/^(.{3,60}?\?)\s+(.+)$/s);
+  const title = q ? q[1] : "About this tool";
+  const body = q ? q[2] : text;
+  const set = (h: boolean) => {
+    if (h) localStorage.setItem(key, "1"); else localStorage.removeItem(key);
+    moveFocus.current = true;
+    setHidden(h);
+  };
+  if (hidden) return (
+    <button ref={showRef} type="button" className="linkbtn toolnote-show" onClick={() => set(false)} title="Show this note again">
+      <Icon name="info" size={14} /> {title}
+    </button>
+  );
+  return (
+    <div ref={boxRef} className="toolnote" role="note" aria-label={title} tabIndex={-1}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); set(true); } }}>
+      <Icon name="info" size={16} />
+      <span className="grow">{q ? <><b>{title}</b> {body}</> : body}</span>
+      <button type="button" className="iconbtn sm toolnote-x" title="Close this note (Esc)" aria-label={`Close note: ${title}`} onClick={() => set(true)}>
+        <Icon name="x" size={14} />
+      </button>
     </div>
   );
 }
