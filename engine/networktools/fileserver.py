@@ -7,6 +7,7 @@ password that live only in memory while the server runs."""
 
 from __future__ import annotations
 
+import base64
 import html
 import os
 import threading
@@ -73,7 +74,8 @@ const r=await fetch(location.pathname.replace(/\\/?$/,'/')+encodeURIComponent(f.
 s.textContent=r.ok?'Uploaded '+f.name:(await r.text())}setTimeout(()=>location.reload(),600)}</script>"""
 
 
-def make_http_handler(root: Path, log: Log, allow_upload: bool, overwrite: bool):
+def make_http_handler(root: Path, log: Log, allow_upload: bool, overwrite: bool, proto: str = "HTTP",
+                      login: tuple[str, str] | None = None):
     class Handler(SimpleHTTPRequestHandler):
         server_version = "NetworkTools"
         sys_version = ""
@@ -86,6 +88,30 @@ def make_http_handler(root: Path, log: Log, allow_upload: bool, overwrite: bool)
 
         def _client(self) -> str:
             return self.client_address[0]
+
+        def _authorized(self) -> bool:
+            """Basic sign-in when a login is set (only sent over HTTPS by the tool's rules)."""
+            if not login:
+                return True
+            from .securefiles import check_login
+
+            head = self.headers.get("Authorization", "")
+            if head.startswith("Basic "):
+                try:
+                    user, _, pw = base64.b64decode(head[6:]).decode("utf-8").partition(":")
+                except (ValueError, UnicodeDecodeError):
+                    user, pw = "", ""
+                if check_login(user, pw, *login):
+                    return True
+            self.send_response(HTTPStatus.UNAUTHORIZED)
+            self.send_header("WWW-Authenticate", 'Basic realm="NetworkTools file server", charset="UTF-8"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return False
+
+        def do_HEAD(self) -> None:  # noqa: N802
+            if self._authorized():
+                super().do_HEAD()
 
         def _target(self) -> Path | None:
             path = Path(self.translate_path(self.path))
@@ -105,7 +131,7 @@ def make_http_handler(root: Path, log: Log, allow_upload: bool, overwrite: bool)
                 size = None
             if size is None or not hasattr(source, "name"):
                 return super().copyfile(source, outputfile)  # directory listings
-            t = log.start(self._client(), "Download", name, size, "HTTP")
+            t = log.start(self._client(), "Download", name, size, proto)
             done = 0
             try:
                 while True:
@@ -124,6 +150,8 @@ def make_http_handler(root: Path, log: Log, allow_upload: bool, overwrite: bool)
             super().end_headers()
 
         def do_GET(self) -> None:  # noqa: N802
+            if not self._authorized():
+                return
             if allow_upload and os.path.isdir(self.translate_path(self.path)) and self._target() is not None \
                     and urllib.parse.urlsplit(self.path).path.endswith("/"):
                 return self._listing_with_form()
@@ -151,6 +179,8 @@ def make_http_handler(root: Path, log: Log, allow_upload: bool, overwrite: bool)
             self.wfile.write(page)
 
         def do_PUT(self) -> None:  # noqa: N802  curl -T file http://pc:8080/
+            if not self._authorized():
+                return
             if not allow_upload:
                 self.send_error(HTTPStatus.FORBIDDEN, "Uploads are turned off on this server")
                 return
@@ -175,7 +205,7 @@ def make_http_handler(root: Path, log: Log, allow_upload: bool, overwrite: bool)
             if not target.parent.is_dir():
                 self.send_error(HTTPStatus.NOT_FOUND, "That folder does not exist")
                 return
-            t = log.start(self._client(), "Upload", rel, length, "HTTP")
+            t = log.start(self._client(), "Upload", rel, length, proto)
             part = target.with_name(target.name + ".part")
             done = 0
             try:
@@ -207,16 +237,29 @@ def make_http_handler(root: Path, log: Log, allow_upload: bool, overwrite: bool)
 
 
 class HttpServer:
-    def __init__(self, root: Path, host: str, port: int, log: Log, allow_upload: bool = False, overwrite: bool = False):
+    """HTTP, or HTTPS when tls=(cert file, key file) is given. login=(user, password) asks for a sign-in."""
+
+    def __init__(self, root: Path, host: str, port: int, log: Log, allow_upload: bool = False, overwrite: bool = False,
+                 tls: tuple[str, str] | None = None, login: tuple[str, str] | None = None):
         self.root, self.host, self.port, self.log = root, host, port, log
-        self.handler = make_http_handler(root, log, allow_upload, overwrite)
+        self.tls = tls
+        self.proto = "HTTPS" if tls else "HTTP"
+        self.handler = make_http_handler(root, log, allow_upload, overwrite, self.proto, login)
         self.httpd: ThreadingHTTPServer | None = None
 
     def open(self) -> None:
         try:
             self.httpd = ThreadingHTTPServer((self.host, self.port), self.handler)
         except OSError as e:
-            raise FileServerError(_bind_error("HTTP", self.port, e)) from None
+            raise FileServerError(_bind_error(self.proto, self.port, e)) from None
+        if self.tls:
+            import ssl
+
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_cert_chain(*self.tls)
+            # the handshake happens on the first read, in the request's own thread, so a slow client can't stall others
+            self.httpd.socket = ctx.wrap_socket(self.httpd.socket, server_side=True, do_handshake_on_connect=False)
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.5}, daemon=True).start()
@@ -230,9 +273,12 @@ class HttpServer:
 # ---- FTP --------------------------------------------------------------------------------------------
 class FtpServer:
     def __init__(self, root: Path, host: str, port: int, log: Log, allow_upload: bool = False, overwrite: bool = False,
-                 user: str = "", password: str = ""):
+                 user: str = "", password: str = "", tls: tuple[str, str] | None = None, tls_required: bool = True):
+        """tls=(cert file, key file) turns on FTPS (explicit, AUTH TLS). tls_required refuses clients that don't use it."""
         self.root, self.host, self.port, self.log = root, host, port, log
         self.allow_upload, self.overwrite = allow_upload, overwrite
+        self.tls, self.tls_required = tls, tls_required
+        self.proto = "FTPS" if tls else "FTP"
         self.user, self._password = user, password
         self.server = None
         self.active: list[tuple[Transfer, Any]] = []
@@ -240,10 +286,13 @@ class FtpServer:
     def open(self) -> None:
         try:
             from pyftpdlib.authorizers import DummyAuthorizer
-            from pyftpdlib.handlers import FTPHandler
             from pyftpdlib.servers import ThreadedFTPServer
+            if self.tls:
+                from pyftpdlib.handlers import TLS_FTPHandler as FTPHandler
+            else:
+                from pyftpdlib.handlers import FTPHandler
         except ImportError:
-            raise FileServerError("The pyftpdlib package is missing. Run start.ps1 once to reinstall the engine.") from None
+            raise FileServerError("The pyftpdlib (and for FTPS, pyOpenSSL) package is missing. Run start.ps1 once to reinstall the engine.") from None
         perm = "elr" + ("w" if self.allow_upload else "")
         auth = DummyAuthorizer()
         if self.user:
@@ -258,6 +307,10 @@ class FtpServer:
             banner = "NetworkTools FTP server ready."
             passive_ports = PASSIVE_PORTS
             permit_foreign_addresses = False
+            if srv.tls:
+                certfile, keyfile = srv.tls
+                tls_control_required = srv.tls_required
+                tls_data_required = srv.tls_required
 
             def log(self, msg, logfun=None):  # quiet
                 pass
@@ -282,7 +335,7 @@ class FtpServer:
                     size = os.path.getsize(file)
                 except OSError:
                     size = None
-                t = srv.log.start(self.remote_ip, "Download", self._rel(file), size, "FTP")
+                t = srv.log.start(self.remote_ip, "Download", self._rel(file), size, srv.proto)
                 srv.active.append((t, self))
                 self._nt = t
                 return super().ftp_RETR(file)
@@ -294,7 +347,7 @@ class FtpServer:
                 if os.path.exists(file) and not srv.overwrite:
                     self.respond("550 A file with that name already exists.")
                     return
-                t = srv.log.start(self.remote_ip, "Upload", self._rel(file), None, "FTP")
+                t = srv.log.start(self.remote_ip, "Upload", self._rel(file), None, srv.proto)
                 srv.active.append((t, self))
                 self._nt = t
                 return super().ftp_STOR(file, mode)
@@ -337,7 +390,7 @@ class FtpServer:
         try:
             self.server = ThreadedFTPServer((self.host, self.port), Handler)
         except OSError as e:
-            raise FileServerError(_bind_error("FTP", self.port, e)) from None
+            raise FileServerError(_bind_error(self.proto, self.port, e)) from None
         self.port = self.server.address[1]
         threading.Thread(target=self.server.serve_forever, kwargs={"timeout": 0.5, "handle_exit": False}, daemon=True).start()
 
