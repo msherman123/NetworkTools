@@ -518,6 +518,15 @@ tr:hover .rowacts, .rowacts:focus-within { opacity: 1; }
 .act-row small { display: block; color: var(--text2); font-size: 12px; }
 .menuitem { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
 .menuitem:hover, .menuitem:focus-visible { background: var(--surface2); }
+.pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid var(--border); font-size: 12px; }
+.popover.themepop { right: 0; top: 40px; width: 340px; max-height: 75vh; overflow-y: auto; }
+.theme-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.theme-mini .menuitem { padding: 6px 8px; font-size: 13px; }
+.theme-mini .menuitem.on { background: var(--sel); }
+.swatch { position: relative; flex: none; width: 22px; height: 16px; border-radius: 4px; border: 1px solid; overflow: hidden; }
+.swatch i { position: absolute; left: 0; top: 0; bottom: 0; width: 7px; }
+.swatch b { position: absolute; right: 3px; top: 4px; width: 7px; height: 7px; border-radius: 50%; }
+.pop-foot .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text); }
 .addrmenu { width: 200px; z-index: 60; }
 .chooser { right: 0; top: 34px; min-width: 200px; max-height: 360px; overflow-y: auto; }
 .chooser .check { padding: 6px 10px; font-size: 13px; }

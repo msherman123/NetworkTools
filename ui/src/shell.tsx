@@ -5,6 +5,7 @@ import { Icon } from "./icons";
 import { Btn, useDialog } from "./ui";
 import { ConfirmDialog } from "./manage";
 import { statusChip } from "./jobview";
+import { THEMES } from "./theme";
 
 /** Starred tools: shown at the top of the sidebar and in Ctrl+K. */
 export function useFavorites() {
@@ -85,6 +86,7 @@ export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: 
           </button>
           {open && <Activity onClose={() => setOpen(false)} />}
         </div>
+        <ThemeMenu />
         {status && !status.admin && /windows/i.test(status.platform || "") && <RestartAdmin chip />}
         <button type="button" className="iconbtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={openShortcuts}><Icon name="keyboard" size={17} /></button>
         <span className="engine-dot" role="status" aria-label={status ? "Engine connected" : "Connecting to engine"} title={status ? `Engine running${iface?.ip ? ` · ${iface.ip}` : ""}${status.admin ? " · admin" : " · standard user"} · v${status.version}` : "Connecting to engine"}>
@@ -101,6 +103,8 @@ function Activity({ onClose }: { onClose: () => void }) {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
   const ref = useRef<HTMLDivElement>(null);
+  // Clearing only hides what the bell lists (and marks alerts as read): Run history and Monitor > Alerts keep everything.
+  const [cleared, setCleared] = useState<number>(() => Number(localStorage.getItem("nt-bell-cleared")) || 0);
   const loadAll = useCallback(() => {
     api<Job[]>("/api/jobs").then(setJobs).catch(() => setJobs([]));
     api("/api/alerts").then((r) => setAlerts(r.alerts.slice(0, 5))).catch(() => {});
@@ -114,7 +118,14 @@ function Activity({ onClose }: { onClose: () => void }) {
   }, [onClose]);
   const name = (id: string) => tools.find((t) => t.id === id)?.name || id;
   const live = (jobs || []).filter((j) => j.running || j.status === "running");
-  const done = (jobs || []).filter((j) => !(j.running || j.status === "running")).slice(0, 6);
+  const done = (jobs || []).filter((j) => !(j.running || j.status === "running") && (j.finished || j.started) > cleared).slice(0, 6);
+  const shownAlerts = alerts.filter((a) => a.ts > cleared);
+  const clear = () => {
+    const now = Date.now() / 1000;
+    localStorage.setItem("nt-bell-cleared", String(now));
+    setCleared(now);
+    post("/api/alerts/seen", {}).catch(() => {});
+  };
   const target = (j: Job) => String(Object.values(j.params || {}).find((v) => typeof v === "string" && v) || "");
   const row = (j: Job) => (
     <a key={j.id} className="act-row" href={`#/jobs/${j.id}`} onClick={onClose}>
@@ -130,9 +141,9 @@ function Activity({ onClose }: { onClose: () => void }) {
         <div className="pop-head">Running <span className="muted">{live.length}</span></div>
         {live.length === 0 && <div className="muted pop-empty">Nothing running.</div>}
         {live.map(row)}
-        {alerts.length > 0 && <>
+        {shownAlerts.length > 0 && <>
           <div className="pop-head">Alerts <a href="#/monitor/alerts" onClick={onClose}>See all</a></div>
-          {alerts.map((a) => (
+          {shownAlerts.map((a) => (
             <a key={a.id} className="act-row" href="#/monitor/alerts" onClick={onClose}>
               <span className={`led ${a.level === "bad" ? "bad" : "warn"}`} />
               <span className="grow"><b>{a.title}</b><small className="ellipsis">{a.detail} · {ago(a.ts)}</small></span>
@@ -141,9 +152,69 @@ function Activity({ onClose }: { onClose: () => void }) {
           ))}
         </>}
         <div className="pop-head">Recent <a href="#/jobs" onClick={onClose}>Run history</a></div>
-        {done.length === 0 && <div className="muted pop-empty">No runs yet.</div>}
+        {done.length === 0 && <div className="muted pop-empty">{cleared ? "Nothing new since you cleared." : "No runs yet."}</div>}
         {done.map(row)}
+        {(done.length > 0 || shownAlerts.length > 0) && (
+          <div className="pop-foot">
+            <span className="muted">Run history and Monitor alerts are kept</span>
+            <Btn sm icon="check" onClick={clear} title="Clear these notifications. Nothing is deleted.">Clear</Btn>
+          </div>
+        )}
       </>}
+    </div>
+  );
+}
+
+/** Quick theme switch in the top bar: every theme, Follow Windows, and a link to the full Appearance settings. */
+function ThemeMenu() {
+  const { appearance } = useApp();
+  const { prefs, update, active } = appearance;
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const f = (e: MouseEvent) => { if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); wrap.current?.querySelector<HTMLButtonElement>("button")?.focus(); } };
+    addEventListener("mousedown", f); addEventListener("keydown", k);
+    return () => { removeEventListener("mousedown", f); removeEventListener("keydown", k); };
+  }, [open]);
+  const cur = THEMES.find((t) => t.id === active);
+  const pick = (t: (typeof THEMES)[number]) => update(prefs.followSystem ? (t.dark ? { darkTheme: t.id } : { lightTheme: t.id }) : { theme: t.id });
+  // with Follow Windows on, a tick marks the theme used for each mode
+  const chosen = (t: (typeof THEMES)[number]) => (prefs.followSystem ? (t.dark ? prefs.darkTheme : prefs.lightTheme) === t.id : active === t.id);
+  return (
+    <div className="activity-wrap" ref={wrap}>
+      <button type="button" className={`iconbtn ${open ? "on" : ""}`} aria-label="Theme" aria-expanded={open} aria-haspopup="dialog"
+        title={`Theme: ${cur?.name || active}`} onClick={() => setOpen(!open)}>
+        <Icon name="theme" size={16} />
+      </button>
+      {open && (
+        <div className="popover themepop" role="dialog" aria-label="Theme">
+          {([["Dark", true], ["Light", false]] as const).map(([label, isDark]) => (
+            <div key={label} role="radiogroup" aria-label={`${label} themes`}>
+              <div className="pop-head">{label}{prefs.followSystem && <span className="muted">used when Windows is {label.toLowerCase()}</span>}</div>
+              <div className="theme-mini">
+                {THEMES.filter((t) => t.dark === isDark).map((t) => {
+                  const on = chosen(t);
+                  return (
+                    <button key={t.id} type="button" role="radio" aria-checked={on} className={`menuitem ${on ? "on" : ""}`} onClick={() => pick(t)} title={t.sub}>
+                      <span className="swatch" aria-hidden="true" style={{ background: t.sw.bg, borderColor: t.sw.border }}>
+                        <i style={{ background: t.sw.panel }} /><b style={{ background: t.sw.accent }} />
+                      </span>
+                      <span className="grow ellipsis">{t.name}</span>
+                      {on && <Icon name="check" size={14} color="var(--accent)" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          <div className="pop-foot">
+            <label className="check"><input type="checkbox" checked={prefs.followSystem} onChange={(e) => update({ followSystem: e.target.checked })} /> Follow Windows</label>
+            <a href="#/settings/appearance" onClick={() => setOpen(false)}>More settings</a>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
