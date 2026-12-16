@@ -123,6 +123,11 @@ def forget_wsl() -> None:
     _WSL_CACHE.update(at=0.0, path=None, distro=False)
 
 
+def wsl_checked() -> bool:
+    """Whether a WSL check has finished in the last two minutes (so a missing rpcclient is a real answer)."""
+    return time.time() - _WSL_CACHE["at"] < WSL_CACHE_SECONDS
+
+
 def wsl_has_distro() -> bool:
     """Whether a Linux distribution answered the last WSL check (wsl.exe itself ships with Windows)."""
     return bool(_WSL_CACHE.get("distro"))

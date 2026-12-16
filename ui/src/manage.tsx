@@ -241,8 +241,8 @@ export function BackupsDialog({ onClose }: { onClose: () => void }) {
 }
 
 /** A small yes/no confirmation used by other tools (remove a monitored device, delete a capture file). */
-export function ConfirmDialog({ title, children, confirm, danger = true, onConfirm, onClose }: {
-  title: string; children?: ReactNode; confirm: string; danger?: boolean; onConfirm: () => Promise<any> | void; onClose: () => void;
+export function ConfirmDialog({ title, children, confirm, danger = true, disabled = false, onConfirm, onClose }: {
+  title: string; children?: ReactNode; confirm: string; danger?: boolean; disabled?: boolean; onConfirm: () => Promise<any> | void; onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -259,7 +259,7 @@ export function ConfirmDialog({ title, children, confirm, danger = true, onConfi
         {err && <div className="banner bad">{err}</div>}
         <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
           <Btn onClick={onClose} disabled={busy}>Cancel</Btn>
-          <Btn kind={danger ? "dangerfill" : "primary"} onClick={go} disabled={busy}>{busy ? "Working…" : confirm}</Btn>
+          <Btn kind={danger ? "dangerfill" : "primary"} onClick={go} disabled={busy || disabled}>{busy ? "Working…" : confirm}</Btn>
         </div>
       </div>
     </div>
