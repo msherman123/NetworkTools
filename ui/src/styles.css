@@ -572,6 +572,20 @@ tr:hover .rowacts, .rowacts:focus-within { opacity: 1; }
 .runbar { display: flex; align-items: center; gap: 12px; padding: 10px 14px; flex-wrap: wrap; }
 .runbar .grow { min-width: 200px; }
 .runbar select { width: auto; max-width: 340px; }
+/* settings fold down above the results (never beside them) */
+.settings-toggle { display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px; margin: -4px -6px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.settings-toggle:hover { background: var(--raised); }
+.settings-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.settings-toggle h2 { margin: 0; }
+.settings-toggle .chev { display: inline-flex; color: var(--text3); flex: none; }
+.runbar .settings-toggle .chev { transform: rotate(90deg); }
+.runbar .settings-toggle.grow { flex: 1 1 200px; }
+.settings-card { animation: settings-drop .16s ease-out; }
+@keyframes settings-drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .settings-card { animation: none; } }
+.settings-form { display: flex; flex-direction: column; gap: 14px; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 18px; align-items: start; }
+.settings-grid > .field:has(textarea) { grid-column: 1 / -1; }
 .input.sm { height: 32px; font-size: 13px; padding: 0 8px; width: auto; }
 .runpick { width: 100%; background: none; border: 0; border-radius: 8px; padding: 8px 10px; color: var(--text); cursor: pointer; text-align: left; }
 .runpick.on { background: var(--sel); }
