@@ -163,6 +163,8 @@ METHODS = [{"value": "auto", "label": "Best for this drive"},
 
 class DeletedFiles(RecoverBase):
     id = "recover_deleted"
+    needs_programs = ["testdisk", "winfr"]
+    needs_any_one = True
     tagline = "Recover deleted files from a drive, memory card or USB stick."
     name = "Deleted files"
     order = 40
@@ -320,6 +322,7 @@ class DeletedFiles(RecoverBase):
 
 class LostPartitions(RecoverBase):
     id = "lost_partitions"
+    needs_programs = ["testdisk"]
     tagline = "Find lost or deleted partitions on a disk or memory card."
     name = "Lost partitions"
     order = 50

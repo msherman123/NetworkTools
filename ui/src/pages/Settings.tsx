@@ -8,6 +8,7 @@ import { THEMES } from "../theme";
 import { Btn, Chip, PageHead, Segmented, Tabs } from "../ui";
 import { ADDON_LABEL } from "./Tools";
 import { FirewallBlocksCard } from "../security";
+import { ProgramsCard } from "../programs";
 
 const TABS = [{ id: "general", label: "General", icon: "settings" }, { id: "appearance", label: "Appearance", icon: "palette" },
   { id: "addons", label: "Add-ons", icon: "install" }, { id: "integrations", label: "Integrations", icon: "external" },
@@ -20,12 +21,6 @@ export default function Settings({ arg }: { arg?: string }) {
   const [backups, setBackups] = useState(false);
   const tab = arg === "tools" ? "addons" : TABS.some((t) => t.id === arg) ? arg! : "general"; // "tools" was the old name
   const { prefs, update, active, systemDark } = appearance;
-  const [busy, setBusy] = useState("");
-  const install = async (item: string) => {
-    setBusy(item);
-    try { const r = await post("/api/jobs", { tool: "install_component", params: { item } }); go(`jobs/${r.id}`); }
-    catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
-  };
   const yes = (ok: any, good: string, bad: string) => ok ? <Chip tone="ok" icon="check">{good}</Chip> : <Chip tone="warn">{bad}</Chip>;
 
   return (
@@ -116,7 +111,7 @@ export default function Settings({ arg }: { arg?: string }) {
       </div>}
       {tab === "addons" && <div className="grid g2">
         <section className="card" style={{ gridColumn: "1 / -1" }}>
-          <div className="card-head"><h2>This PC and add-ons</h2><span className="row" style={{ gap: 8 }}>
+          <div className="card-head"><h2>This PC</h2><span className="row" style={{ gap: 8 }}>
             <Btn sm icon="refresh" onClick={() => { refreshStatus(); toast("Checked again"); }} title="Check again for installed add-ons">Check again</Btn>
             <Btn sm icon="install" onClick={() => go("tools/install_component")}>Install add-ons</Btn></span></div>
           {!status ? <div className="muted">Connecting…</div> : (
@@ -124,19 +119,21 @@ export default function Settings({ arg }: { arg?: string }) {
               <dt>Version</dt><dd>{status.version}</dd>
               <dt>System</dt><dd>{status.platform}</dd>
               <dt>Privileges</dt><dd><span className="row">{yes(status.admin, "Administrator", "Standard user")}{!status.admin && /windows/i.test(status.platform || "") && <RestartAdmin />}</span></dd>
-              <dt>Nmap</dt><dd>{status.nmap ? <span className="mono" style={{ fontSize: 12 }}>{status.nmap}</span> : <span className="row"><Chip tone="warn">Not installed</Chip>{status.winget && <Btn sm icon="install" disabled={busy === "nmap"} onClick={() => install("nmap")}>Install Nmap</Btn>}</span>}</dd>
-              <dt>Npcap</dt><dd>{status.npcap === null ? "—" : status.npcap ? <Chip tone="ok" icon="check">Installed</Chip> : <span className="row"><Chip tone="warn">Not installed</Chip>{status.winget && <Btn sm icon="install" disabled={busy === "npcap"} onClick={() => install("npcap")}>Install Npcap</Btn>}</span>}</dd>
+              <dt>Package manager</dt><dd>{status.winget ? <Chip tone="ok" icon="check">winget available</Chip>
+                : status.winget === false ? <span className="row wrap"><Chip tone="warn">winget missing</Chip><a className="btn sm" href="https://apps.microsoft.com/detail/9nblggh4nns1" target="_blank" rel="noreferrer"
+                  title="App Installer from Microsoft Store includes winget"><Icon name="external" size={15} />Get App Installer</a></span> : "—"}</dd>
               <dt>Vendor lists</dt><dd>{status.oui && status.bt_names ? <Chip tone="ok" icon="check">Downloaded</Chip> : <Btn sm icon="install" onClick={async () => { const r = await post("/api/jobs", { tool: "mac_vendor", params: { update: true } }); go(`jobs/${r.id}`); }}>Download now</Btn>}</dd>
               <dt>Interfaces</dt><dd>{(status.interfaces || []).map((i: any) => <div key={i.name + i.ip}>{i.name} <span className="mono muted">{i.ip}{i.subnet ? ` (${i.subnet})` : ""}</span></div>)}</dd>
             </dl>
           )}
         </section>
+        <ProgramsCard />
         <section className="card" style={{ gridColumn: "1 / -1" }}>
           <div className="card-head"><h2>Tools needing setup</h2></div>
           {needSetup.length === 0 ? <div className="muted">Every tool is ready.</div> :
             needSetup.map((t) => (
               <div key={t.id} className="list-row"><Icon name={t.icon} size={16} /><span className="grow"><b>{t.name}</b><br /><small className="muted">{t.status}</small></span>
-                {t.addon && <Btn sm kind="primary" icon="download" onClick={() => runTool("install_component", { item: t.addon }, true)}>Install {ADDON_LABEL[t.addon] || t.addon}</Btn>}
+                {!t.needs?.some((n) => n.required) && t.addon && <Btn sm kind="primary" icon="download" onClick={() => runTool("install_component", { item: t.addon }, true)}>Install {ADDON_LABEL[t.addon] || t.addon}</Btn>}
                 <Btn sm onClick={() => go(`tools/${t.id}`)}>Open</Btn></div>))}
         </section>
       </div>}

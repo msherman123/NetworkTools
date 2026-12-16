@@ -15,9 +15,12 @@ Run as administrator to see every process on the Connections and Processes pages
 
 **Processes** lists everything running on this PC (Task Manager style: CPU, memory, user, services, network use) with the same End and Restart as Connections. Core Windows processes, processes that host a core Windows service, and the engine itself are refused. Anything you end from the app is listed under **Recently ended** until the engine stops, so you can start it again with the same command line (or start its services again).
 
-Optional extras, installed from inside the app (Settings, or the Install add-ons tool, which uses winget):
-- **Nmap** for full port and service scans. Without it a built-in scanner checks about 50 common ports.
-- **Npcap** and **Wireshark** for packet capture features.
+Optional programs. **Settings > Add-ons > Required programs** lists every one with its status, what it unlocks and which tools use it, plus an Install button (winget, or WSL for rpcclient), the official download page, manual steps, and Browse… to point at a copy in an unusual folder. Any tool page that is missing one shows the same panel.
+- **Nmap** for full port and service scans and TCP traceroute. Without it a built-in scanner checks about 50 common ports. winget only has Nmap 7.80, so the panel recommends nmap.org.
+- **Wireshark** and **Npcap** for packet capture and rogue-DHCP listening. Npcap is not in winget; the Wireshark and Nmap installers include it.
+- **TestDisk and PhotoRec** and **Windows File Recovery** for Recover files.
+- **Chrome or Edge** for web page screenshots in the Host dossier.
+- **rpcclient** (Samba) for users, groups and the password policy in the Host dossier's null-session check. Samba has no Windows build and Cygwin has no Samba package, so the app installs Ubuntu's `smbclient` inside WSL and runs rpcclient through WSL. An `rpcclient.exe` you already have is found in `C:\cygwin64\bin`, `C:\msys64\usr\bin`, `C:\Tools\samba` and similar, or with Browse….
 - **Vendor lists**: the MAC vendor lookup tool downloads the IEEE and Bluetooth SIG lists that name devices.
 
 Tests: `.\start.ps1 -Test`. Rebuild the UI after changing it: `.\start.ps1 -BuildUi` (needs Node.js).

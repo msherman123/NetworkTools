@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import re
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -162,12 +163,16 @@ _SENSITIVE_HINT = re.compile(r"ref:|\[core\]|DB_PASSWORD|AWS_|<\?php|-----BEGIN|
 
 # ---- Screenshot via a headless browser ---------------------------------------------
 def find_browser() -> str | None:
+    from . import progpaths
+
+    chosen = progpaths.get("browser")
+    if chosen and os.path.isfile(chosen):
+        return chosen
     for name in ("chrome", "chromium", "chromium-browser", "google-chrome", "msedge"):
         found = shutil.which(name)
         if found:
             return found
     if config.IS_WINDOWS:
-        import os
         candidates = [
             r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
@@ -262,7 +267,10 @@ async def probe(ip: str, port: int, tls: bool, *, want_screenshot: bool = False,
     if sensitive:
         out["sensitive_files"] = sensitive
     if want_screenshot:
-        shot = await screenshot(base + "/")
-        if shot:
-            out["screenshot"] = shot
+        if not find_browser():
+            out["screenshot_needs"] = "browser"  # the UI shows how to get Chrome or Edge
+        else:
+            shot = await screenshot(base + "/")
+            if shot:
+                out["screenshot"] = shot
     return out

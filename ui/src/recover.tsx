@@ -4,6 +4,7 @@ import { useApp } from "./App";
 import { Icon } from "./icons";
 import { ConfirmDialog } from "./manage";
 import { RestartAdmin } from "./shell";
+import { ProgramPanel } from "./programs";
 import { Btn, Chip, FilterChip, Search, Tile, Tone, useDialog } from "./ui";
 
 // Recover files: results views for Drives and cards, Recycle Bin, Previous versions, Deleted files and Lost partitions,
@@ -67,19 +68,10 @@ function driveIcon(kind: string) {
 }
 
 function MissingPrograms({ programs }: { programs: Record<string, boolean> }) {
-  const { runTool } = useApp();
   if (programs.photorec && programs.winfr) return null;
-  return (
-    <div className="banner accent">
-      <span className="grow">
-        {!programs.photorec && !programs.winfr ? <><b>Install a recovery program to get deleted files back.</b> PhotoRec (free, open source) works on cards, USB sticks and damaged drives; Microsoft's Windows File Recovery keeps file names on NTFS drives.</>
-          : !programs.photorec ? <>PhotoRec is not installed. It's the better choice for memory cards and drives Windows can't read.</>
-          : <>Windows File Recovery is not installed. It keeps original file names on NTFS drives.</>}
-      </span>
-      {!programs.photorec && <Btn sm kind="primary" icon="download" onClick={() => runTool("install_component", { item: "testdisk" }, true)}>Install TestDisk and PhotoRec</Btn>}
-      {!programs.winfr && <Btn sm icon="download" onClick={() => runTool("install_component", { item: "winfr" }, true)}>Install Windows File Recovery</Btn>}
-    </div>
-  );
+  const none = !programs.photorec && !programs.winfr;
+  return <ProgramPanel ids={["testdisk", "winfr"]} required={none} anyOf compact
+    title={none ? "Install a recovery program to get deleted files back" : undefined} />;
 }
 
 function AdminNote({ admin, what = "Recovering deleted files and finding partitions read the drive directly, which needs administrator rights." }: { admin: boolean; what?: string }) {

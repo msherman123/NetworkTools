@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from . import config
+from . import config, progpaths
 
 # ---------------------------------------------------------------------------------------------------
 # programs
@@ -30,7 +30,7 @@ def _program_files(*parts: str) -> list[Path]:
 
 
 def find_dumpcap() -> str | None:
-    found = shutil.which("dumpcap")
+    found = progpaths.exe("wireshark", "dumpcap.exe") or shutil.which("dumpcap")
     if found:
         return found
     if config.IS_WINDOWS:
@@ -41,7 +41,7 @@ def find_dumpcap() -> str | None:
 
 
 def find_wireshark() -> str | None:
-    found = shutil.which("wireshark")
+    found = progpaths.exe("wireshark", "Wireshark.exe") or shutil.which("wireshark")
     if found:
         return found
     if config.IS_WINDOWS:
