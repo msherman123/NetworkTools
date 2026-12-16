@@ -227,19 +227,71 @@ def parse_rpc_dominfo(out: str) -> dict[str, Any]:
     return info
 
 
+# rpcclient's NT_STATUS codes, said plainly. Anything else is shown as rpcclient printed it.
+RPC_STATUS = {
+    "NT_STATUS_ACCESS_DENIED": "the host refused anonymous RPC (access denied)",
+    "NT_STATUS_LOGON_FAILURE": "the host refused the anonymous sign-in",
+    "NT_STATUS_ACCOUNT_DISABLED": "the host's anonymous (guest) account is disabled",
+    "NT_STATUS_CONNECTION_REFUSED": "the host refused the connection on port 445",
+    "NT_STATUS_IO_TIMEOUT": "the host did not answer in time",
+    "NT_STATUS_HOST_UNREACHABLE": "the host could not be reached from WSL",
+    "NT_STATUS_NETWORK_UNREACHABLE": "the host's network could not be reached from WSL",
+    "NT_STATUS_CONNECTION_RESET": "the host closed the connection",
+    "NT_STATUS_NOT_SUPPORTED": "the host does not support this request",
+    "NT_STATUS_INVALID_PARAMETER": "the host rejected the request",
+}
+
+
+def rpc_error(code: int, out: str) -> str:
+    """The reason an rpcclient run failed, in plain words, or '' when it worked."""
+    m = re.search(r"\b(NT_STATUS_[A-Z_]+)", out)
+    if m and m.group(1) != "NT_STATUS_OK":
+        return RPC_STATUS.get(m.group(1), m.group(1))
+    if code == 0:
+        return ""
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip() and "smb.conf" not in ln]
+    if code in (126, 127) or any("not found" in ln for ln in lines):
+        return "rpcclient could not be started (" + (lines[0] if lines else f"exit code {code}") + ")"
+    return lines[0] if lines else f"rpcclient stopped with exit code {code}"
+
+
+def _rpc_run(argv: list[str], timeout: float) -> tuple[int, str]:
+    """Like _run, but rpcclient through WSL prints UTF-8 (and wsl.exe's own errors are UTF-16)."""
+    kwargs: dict[str, Any] = {}
+    if config.IS_WINDOWS:
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
+    try:
+        p = subprocess.run(argv, capture_output=True, timeout=timeout, **kwargs)
+    except FileNotFoundError:
+        return 127, f"Could not find the program '{argv[0]}'"
+    except subprocess.TimeoutExpired:
+        return 124, f"rpcclient did not finish in {int(timeout)} seconds"
+    out = (p.stdout + p.stderr).decode("utf-8", errors="replace").replace("\x00", "")
+    return p.returncode, out
+
+
 def null_session_enum(host: str) -> dict[str, Any]:
     """Anonymously enumerate what a host leaks over a null IPC$ session: shares, and (if rpcclient is present)
-    users, groups and the password policy. A locked-down host simply returns little or refuses."""
+    users, groups and the password policy. A locked-down host simply returns little or refuses.
+
+    Every step says what happened: `anonymous_error`, `shares_error` and `rpc_error` carry the reason a step
+    got nothing, and `summary` is one line to show first, so the dossier never shows an empty card."""
     _need_windows("Null-session enumeration")
     host = _host(host)
     out: dict[str, Any] = {}
     # anonymous IPC$ session for share listing
     code, msg = _run(["net", "use", f"\\\\{host}\\IPC$", "", "/user:"], timeout=30)
     anon = code == 0
+    if not anon:
+        out["anonymous_error"] = _net_error(msg)
     try:
         code, text = _run(["net", "view", f"\\\\{host}", "/all"], timeout=45)
         if code == 0:
             out["shares"] = parse_net_view(text)
+        else:
+            out["shares_error"] = _net_error(text)
+    except ActionError as e:
+        out["shares_error"] = str(e)
     finally:
         if anon:
             _run(["net", "use", f"\\\\{host}\\IPC$", "/delete", "/y"])
@@ -252,18 +304,56 @@ def null_session_enum(host: str) -> dict[str, Any]:
         out["note"] = ("Install Samba's rpcclient to enumerate users, groups and the password policy over a null session. "
                        "Settings > Add-ons shows how (WSL with Ubuntu is the easiest way).")
         out["needs"] = "rpcclient"
+        out["summary"] = _null_summary(out)
         return out
     out["rpcclient"] = " ".join(rpcclient)
     base = rpcclient + ["-U", "%", "-N", host, "-c"]
-    _, users = _run(base + ["enumdomusers"], timeout=30)
-    _, groups = _run(base + ["enumdomgroups"], timeout=30)
-    _, pw = _run(base + ["getdompwinfo"], timeout=30)
-    _, dom = _run(base + ["querydominfo"], timeout=30)
-    out["users"] = parse_rpc_users(users)
-    out["groups"] = parse_rpc_groups(groups)
-    out["password_policy"] = parse_rpc_pwinfo(pw)
-    out["domain_info"] = parse_rpc_dominfo(dom)
+    errors: dict[str, str] = {}
+    texts: dict[str, str] = {}
+    for cmd in ("enumdomusers", "enumdomgroups", "getdompwinfo", "querydominfo"):
+        rc, text = _rpc_run(base + [cmd], timeout=30)
+        texts[cmd] = text
+        err = rpc_error(rc, text)
+        if err:
+            errors[cmd] = err
+            # no connection at all: the other commands would fail the same way, so don't wait for them
+            if cmd == "enumdomusers" and (rc in (124, 126, 127) or "Cannot connect to server" in text
+                                          or "could not be started" in err):
+                break
+    out["users"] = parse_rpc_users(texts.get("enumdomusers", ""))
+    out["groups"] = parse_rpc_groups(texts.get("enumdomgroups", ""))
+    out["password_policy"] = parse_rpc_pwinfo(texts.get("getdompwinfo", ""))
+    out["domain_info"] = parse_rpc_dominfo(texts.get("querydominfo", ""))
+    if errors:
+        out["rpc_errors"] = errors
+        reasons = list(dict.fromkeys(errors.values()))
+        got = out["users"] or out["groups"] or out["password_policy"] or out["domain_info"]
+        if not got:
+            out["rpc_error"] = reasons[0]
+    if out["users"] or out["groups"] or out["password_policy"] or out["domain_info"]:
+        out["anonymous"] = True  # rpcclient got answers without signing in
+    out["summary"] = _null_summary(out)
     return out
+
+
+def _null_summary(r: dict[str, Any]) -> str:
+    """One line for the top of the dossier card: what the host leaked, or why nothing came back."""
+    leaked = []
+    if r.get("shares"):
+        leaked.append(f"{len(r['shares'])} share{'s' if len(r['shares']) != 1 else ''}")
+    if r.get("users"):
+        leaked.append(f"{len(r['users'])} user{'s' if len(r['users']) != 1 else ''}")
+    if r.get("groups"):
+        leaked.append(f"{len(r['groups'])} group{'s' if len(r['groups']) != 1 else ''}")
+    if r.get("password_policy"):
+        leaked.append("the password policy")
+    if r.get("domain_info"):
+        leaked.append("domain details")
+    if leaked:
+        return "Without signing in, the host revealed " + ", ".join(leaked[:-1]) + (" and " if len(leaked) > 1 else "") + leaked[-1] + "."
+    if r.get("anonymous"):
+        return "The host accepted an anonymous connection but revealed nothing further."
+    return "The host refused anonymous access, so nothing was revealed."
 
 
 def free_letter() -> str:
