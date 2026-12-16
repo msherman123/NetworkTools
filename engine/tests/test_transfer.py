@@ -278,29 +278,160 @@ def test_ftp_server_anonymous_and_user(tmp_path):
         srv.close()
 
 
-def test_file_server_job_runs_and_stops(tmp_path):
+def test_file_server_job_runs_and_stops(tmp_path, monkeypatch):
+    monkeypatch.setenv("NETWORKTOOLS_DATA", str(tmp_path / "data"))
     root = tmp_path / "share"
     root.mkdir()
     (root / "a.txt").write_text("a")
     with _client(tmp_path) as c:
+        d = {t["id"]: t for t in c.get("/api/tools").json()}["file_server"]
+        defaults = {f["name"]: f["default"] for f in d["fields"]}
+        assert defaults["sftp"] and defaults["https"] and not defaults["ftp"] and not defaults["http"]  # encrypted by default
         job = c.post("/api/jobs", json={"tool": "file_server", "params": {
-            "folder": str(root), "protocol": "http", "address": "0.0.0.0", "http_port": 0}}).json()
-        assert job.get("id"), job
-        time.sleep(1.2)
+            "folder": str(root), "sftp": True, "https": True, "user": "tech", "password": "pw",
+            "sftp_port": 0, "https_port": 0, "address": "0.0.0.0"}}).json()
+        time.sleep(2.5)
         j = c.get(f"/api/jobs/{job['id']}").json()
         assert j["status"] == "running", j
+        assert "pw" not in str(j["params"])  # the password is never stored
         c.post(f"/api/jobs/{job['id']}/stop")
         end = time.time() + 10
         while time.time() < end and c.get(f"/api/jobs/{job['id']}").json()["status"] == "running":
             time.sleep(0.05)
         j = c.get(f"/api/jobs/{job['id']}").json()
         assert j["status"] == "done" and j["summary"].startswith("Stopped"), j
-        bad = c.post("/api/jobs", json={"tool": "file_server", "params": {"folder": str(root), "ftp_user": "x"}}).json()
-        end = time.time() + 10
-        while time.time() < end and c.get(f"/api/jobs/{bad['id']}").json()["status"] == "running":
-            time.sleep(0.05)
-        jb = c.get(f"/api/jobs/{bad['id']}").json()
-        assert "password" in jb["error"]
+        tables = {e["data"]["title"]: e["data"] for e in j["events"] if e["kind"] == "table"}
+        protos = {r["protocol"] for r in tables["Connect with"]["rows"]}
+        assert {"SFTP", "SCP", "HTTPS"} <= protos and all(r["encrypted"] == "Yes" for r in tables["Connect with"]["rows"])
+        for params, err in (({"folder": str(root), "sftp": True, "https": False}, "need a user name"),
+                            ({"folder": str(root), "sftp": False, "https": False}, "at least one"),
+                            ({"folder": str(root), "sftp": False, "https": False, "ftp": True, "user": "x"}, "password")):
+            bad = c.post("/api/jobs", json={"tool": "file_server", "params": params}).json()
+            end = time.time() + 10
+            while time.time() < end and c.get(f"/api/jobs/{bad['id']}").json()["status"] == "running":
+                time.sleep(0.05)
+            assert err in c.get(f"/api/jobs/{bad['id']}").json()["error"]
+
+
+def test_https_and_ftps_with_self_signed_certificate(tmp_path, monkeypatch):
+    import ssl
+
+    from networktools import securefiles
+    monkeypatch.setenv("NETWORKTOOLS_DATA", str(tmp_path / "data"))
+    cert, key, fp = securefiles.certificate(["127.0.0.1"])
+    assert len(fp.split(":")) == 32
+    assert securefiles.certificate(["127.0.0.1"])[2] == fp  # kept, not remade
+    root = tmp_path / "share"
+    root.mkdir()
+    (root / "fw.bin").write_bytes(b"z" * 3000)
+    ctx = ssl.create_default_context(cafile=cert)
+    ctx.check_hostname = False
+    log = fileserver.Log()
+    srv = fileserver.HttpServer(root, "127.0.0.1", 0, log, tls=(cert, key), login=("tech", "pw"))
+    srv.open()
+    base = f"https://127.0.0.1:{srv.port}"
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + "/fw.bin", context=ctx)
+        assert e.value.code == 401
+        import base64
+        req = urllib.request.Request(base + "/fw.bin", headers={"Authorization": "Basic " + base64.b64encode(b"tech:pw").decode()})
+        assert urllib.request.urlopen(req, context=ctx).read() == b"z" * 3000
+        time.sleep(0.1)
+        assert log.transfers[-1].file == "HTTPS: fw.bin" and log.transfers[-1].status == "OK"
+    finally:
+        srv.close()
+    log = fileserver.Log()
+    srv = fileserver.FtpServer(root, "127.0.0.1", 0, log, user="tech", password="pw", tls=(cert, key), tls_required=True)
+    srv.open()
+    try:
+        plain = ftplib.FTP()
+        plain.connect("127.0.0.1", srv.port, timeout=5)
+        with pytest.raises(ftplib.error_perm):
+            plain.login("tech", "pw")  # TLS required: plain login refused
+        plain.close()
+        f = ftplib.FTP_TLS(context=ctx)
+        f.connect("127.0.0.1", srv.port, timeout=5)
+        f.login("tech", "pw")
+        f.prot_p()
+        buf = io.BytesIO()
+        f.retrbinary("RETR fw.bin", buf.write)
+        assert buf.getvalue() == b"z" * 3000
+        f.quit()
+        time.sleep(0.2)
+        assert log.transfers[-1].file == "FTPS: fw.bin" and log.transfers[-1].status == "OK"
+    finally:
+        srv.close()
+
+
+def test_sftp_and_scp_server(tmp_path, monkeypatch):
+    import paramiko
+
+    from networktools import securefiles
+    monkeypatch.setenv("NETWORKTOOLS_DATA", str(tmp_path / "data"))
+    root = tmp_path / "share"
+    (root / "configs").mkdir(parents=True)
+    (root / "fw.bin").write_bytes(b"F" * 70000)
+    (tmp_path / "secret.txt").write_text("no")
+    log = fileserver.Log()
+    srv = securefiles.SftpServer(root, "127.0.0.1", 0, log, allow_upload=True, overwrite=False, user="tech", password="pw")
+    srv.open()
+    try:
+        assert srv.fingerprint.startswith("SHA256:")
+        cl = paramiko.SSHClient()
+        cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        with pytest.raises(paramiko.AuthenticationException):
+            cl.connect("127.0.0.1", srv.port, "tech", "wrong", look_for_keys=False, allow_agent=False)
+        cl = paramiko.SSHClient()
+        cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        cl.connect("127.0.0.1", srv.port, "tech", "pw", look_for_keys=False, allow_agent=False)
+        assert securefiles.ssh_fingerprint(cl.get_transport().get_remote_server_key()) == srv.fingerprint
+        sf = cl.open_sftp()
+        assert sorted(sf.listdir("/")) == ["configs", "fw.bin"]
+        assert sf.open("/fw.bin").read() == b"F" * 70000
+        with pytest.raises(IOError):
+            sf.open("/../secret.txt").read()
+        with sf.open("/configs/sw1.cfg", "wb") as fh:
+            fh.write(b"hostname sw1")
+        assert (root / "configs" / "sw1.cfg").read_bytes() == b"hostname sw1"
+        with pytest.raises(IOError):
+            sf.open("/configs/sw1.cfg", "wb")  # no overwrite
+        with pytest.raises(IOError):
+            sf.remove("/fw.bin")  # never deletes
+        assert (root / "fw.bin").exists()
+        # SCP both ways with the app's own SCP client
+        got = tmp_path / "got.bin"
+        sftpxfer.scp_get(cl, "fw.bin", got, lambda n: None, lambda: False, lambda n: None)
+        assert got.read_bytes() == b"F" * 70000
+        up = tmp_path / "backup.cfg"
+        up.write_text("running-config")
+        sftpxfer.scp_put(cl, up, "/configs/", lambda n: None, lambda: False)
+        assert (root / "configs" / "backup.cfg").read_text() == "running-config"
+        with pytest.raises(sftpxfer.XferError):
+            sftpxfer.scp_get(cl, "../secret.txt", tmp_path / "x", lambda n: None, lambda: False, lambda n: None)
+        cl.close()
+        time.sleep(0.2)
+        kinds = {(t.file.split(":")[0], t.direction, t.status) for t in log.transfers}
+        assert {("SFTP", "Download", "OK"), ("SFTP", "Upload", "OK"), ("SCP", "Download", "OK"), ("SCP", "Upload", "OK")} <= kinds
+    finally:
+        srv.close()
+    ro = securefiles.SftpServer(root, "127.0.0.1", 0, fileserver.Log(), allow_upload=False, overwrite=False, user="tech", password="pw")
+    ro.open()
+    try:
+        cl = paramiko.SSHClient()
+        cl.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        cl.connect("127.0.0.1", ro.port, "tech", "pw", look_for_keys=False, allow_agent=False)
+        with pytest.raises(IOError):
+            cl.open_sftp().open("/new.txt", "wb")
+        up = tmp_path / "n.txt"
+        up.write_text("x")
+        with pytest.raises(sftpxfer.XferError, match="uploads are turned off"):
+            sftpxfer.scp_put(cl, up, "/", lambda n: None, lambda: False)
+        cl.close()
+    finally:
+        ro.close()
+    with pytest.raises(fileserver.FileServerError):
+        securefiles.SftpServer(root, "127.0.0.1", 0, fileserver.Log(), False, False, "", "").open()
 
 
 # ---- SFTP / SCP -------------------------------------------------------------------------------------

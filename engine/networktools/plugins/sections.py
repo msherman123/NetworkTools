@@ -27,7 +27,7 @@ SECTIONS: list[dict[str, Any]] = [
      "description": "Get deleted files back from drives, memory cards and USB sticks, from the Recycle Bin and previous versions, "
                     "and find lost partitions. Recovered files always go to a different drive.", "shared": []},
     {"id": "utilities", "name": "Utilities", "icon": "tools",
-     "description": "Move files with SFTP, SCP, FTP, HTTP and TFTP, test DHCP and SNMP, open serial consoles, and do "
+     "description": "Move files with SFTP, SCP, HTTPS, FTPS and TFTP, test DHCP and SNMP, open serial consoles, and do "
                     "subnet maths and MAC vendor lookups.", "shared": []},
 ]
 OTHER = {"id": "other", "name": "More tools", "icon": "tools", "description": "Tools without a section yet.", "shared": []}
