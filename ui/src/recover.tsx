@@ -218,7 +218,7 @@ export function RecycleBinView({ d }: { d: any }) {
           <Btn sm kind="primary" icon="download" disabled={!s.chosen.length} onClick={() => setOpen(true)}>Restore…</Btn>
         </span>
       </div>
-      <div className="tablebox"><div className="scroll" style={{ maxHeight: 560 }}>
+      <div className="tablebox"><div className="scroll">
         <table className="t">
           <thead><tr>
             <th style={{ width: 1 }}><input type="checkbox" aria-label="Select all shown" checked={shown.length > 0 && shown.every((i) => s.sel.has(i.id))} onChange={() => s.all(shown.map((i) => i.id))} /></th>
@@ -280,7 +280,7 @@ export function VersionsView({ d }: { d: any }) {
             <Btn sm kind="primary" icon="download" disabled={!s.chosen.length} onClick={() => setOpen(true)}>Restore…</Btn>
           </span>
         </div>
-        <div className="tablebox"><div className="scroll" style={{ maxHeight: 560 }}>
+        <div className="tablebox"><div className="scroll">
           <table className="t">
             <thead><tr>
               <th style={{ width: 1 }}><input type="checkbox" aria-label="Select all shown" checked={shown.length > 0 && shown.every((r) => s.sel.has(r.id))} onChange={() => s.all(shown.map((r) => r.id))} /></th>

@@ -250,10 +250,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .filter input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: var(--text); }
 
 .tablebox { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; min-width: 0; }
-.tablebox .scroll { overflow-x: auto; }
+.tablebox .scroll { overflow-x: auto; } /* tables grow with their rows; the page scrolls, not the table */
 .t { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 14px; }
 .t thead th { text-align: left; font-weight: 500; color: var(--text3); font-size: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
-.t td, .t tbody th { padding: 12px 16px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; vertical-align: middle; }
+.t td, .t tbody th { padding: 12px 16px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; vertical-align: middle; overflow-wrap: anywhere; }
 .t tbody tr:last-child td, .t tbody tr:last-child th { border-bottom: none; }
 .t tbody tr.clickable { cursor: pointer; }
 .t tbody tr.clickable:hover td, .t tbody tr.clickable:hover th { background: var(--surface2); }
@@ -583,7 +583,6 @@ tr:hover .rowacts, .rowacts:focus-within { opacity: 1; }
 .grid-tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .grid-tools .filter, .grid-tools .search { width: 220px; }
 .t.sticky thead th { position: sticky; top: 0; z-index: 1; }
-.tablebox .scroll { max-height: 70vh; overflow: auto; }
 .sortbtn { border: 0; background: transparent; color: inherit; font: inherit; padding: 0; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
 .sortbtn:hover { color: var(--text); }
 .sortmark { font-size: 9px; color: var(--accent); width: 8px; }

@@ -35,7 +35,7 @@ function Flags({ flags }: { flags: any[] }) {
 function Table({ id, cols, rows, empty, rowClass, detail }: {
   id: string; cols: Col[]; rows: any[]; empty: string; rowClass?: (r: any) => string; detail?: (r: any) => ReactNode;
 }) {
-  return <DataGrid id={`art-${id}`} rows={rows} empty={empty} rowClass={rowClass} detail={detail} maxHeight={620}
+  return <DataGrid id={`art-${id}`} rows={rows} empty={empty} rowClass={rowClass} detail={detail}
     cols={cols.map((c) => ({ key: c.key, label: c.label, render: c.render, value: (r: any) => cellText(c, r), num: c.cls?.includes("num"), mono: c.cls?.includes("mono"),
       addr: /^(ip|source_ip|address|remote)$/.test(c.key) ? "ip" : false }))} />;
 }

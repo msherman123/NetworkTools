@@ -89,7 +89,7 @@ export function WifiView({ r }: { r: any }) {
         {r.channels["6 GHz"] && <div><div className="label">6 GHz channels</div><Channels5 aps={r.aps} band="6 GHz" /></div>}
         <div><div className="label">Signal over time (strongest {Math.min(SERIES, r.aps.length)})</div><SignalOverTime aps={r.aps} duration={r.duration} /></div>
       </div>
-      <DataGrid id="wifi-aps" rows={r.aps} title="Access points" search maxHeight={560} rowKey={(a: any) => a.bssid} rowClass={(a: any) => (a.mine ? "sel" : "")} cols={[
+      <DataGrid id="wifi-aps" rows={r.aps} title="Access points" search rowKey={(a: any) => a.bssid} rowClass={(a: any) => (a.mine ? "sel" : "")} cols={[
         { key: "ssid", label: "Network", value: (a: any) => a.ssid || "Hidden", render: (a: any) => <span className="stack"><b style={{ fontWeight: 600 }}>{a.ssid || <i className="muted">Hidden</i>} {a.mine && <Chip sm tone="accent">connected</Chip>}</b><small>{a.vendor || ""}{a.stations !== undefined ? ` · ${a.stations} clients` : ""}</small></span> },
         { key: "bssid", label: "BSSID", addr: "mac" },
         { key: "channel", label: "Band · Ch", value: (a: any) => a.channel ?? "", render: (a: any) => <span className="nowrap">{a.band} · {a.channel ?? "—"}</span> },
@@ -202,7 +202,7 @@ export function WifiScanView({ d }: { d: any }) {
   const nets: any[] = d?.networks || [];
   const up = (n: any) => !!st?.interfaces.some((i) => isUp(i) && i.bssid === n.bssid);
   return (
-    <DataGrid id="wifi-scan" rows={nets} title="Nearby networks" search={nets.length > 12} maxHeight={600} rowKey={(n: any) => n.bssid} rowClass={(n: any) => (up(n) ? "sel" : "")} cols={[
+    <DataGrid id="wifi-scan" rows={nets} title="Nearby networks" search={nets.length > 12} rowKey={(n: any) => n.bssid} rowClass={(n: any) => (up(n) ? "sel" : "")} cols={[
       { key: "label", label: "Network", render: (n: any) => <span className="stack"><b style={{ fontWeight: 600 }}>{n.ssid || <i className="muted">{n.label}</i>} {up(n) && <Chip sm tone="accent">connected</Chip>}{st?.profiles.includes(n.ssid) && !up(n) && <span className="muted" style={{ fontWeight: 400 }}> · saved</span>}</b><small>{n.vendor || ""}</small></span> },
       { key: "signal", label: "Signal", num: true, render: (n: any) => <Signal value={n.signal} unit="pct" /> },
       { key: "channel", label: "Band · Ch", value: (n: any) => n.channel ?? "", render: (n: any) => <span className="nowrap">{n.band || "—"} · {n.channel ?? "—"}</span> },

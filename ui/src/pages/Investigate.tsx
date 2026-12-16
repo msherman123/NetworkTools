@@ -834,11 +834,11 @@ function Reputation({ rep }: { rep: any }) {
         <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12, marginTop: 12 }}>
           {ct.length > 0 && (
             <div><div className="label">Shared certificate names{rep.cert_domain ? ` · %.${rep.cert_domain}` : ""} ({ct.length})</div>
-              <div style={{ fontSize: 12, maxHeight: 180, overflow: "auto" }}>{ct.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
+              <div style={{ fontSize: 12 }}>{ct.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
           )}
           {pdns.length > 0 && (
             <div><div className="label">Names that resolved here ({pdns.length})</div>
-              <div style={{ fontSize: 12, maxHeight: 180, overflow: "auto" }}>{pdns.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
+              <div style={{ fontSize: 12 }}>{pdns.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
           )}
         </div>
       )}

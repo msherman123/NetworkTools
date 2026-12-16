@@ -57,7 +57,7 @@ export function BluetoothPanel() {
       {err ? <div className="muted">{err}</div>
         : !data ? <div className="skeleton-list" aria-busy="true"><span className="skel" /><span className="skel" /></div>
         : !devices.length ? <div className="muted">No devices are paired with this PC{data.radio ? "" : ", and no Bluetooth radio was found. Turn Bluetooth on in Windows settings"}.</div>
-        : <DataGrid id="bt-paired" rows={devices} rowKey={(d: Paired) => d.address} search={devices.length > 12} maxHeight={420} cols={[
+        : <DataGrid id="bt-paired" rows={devices} rowKey={(d: Paired) => d.address} search={devices.length > 12} cols={[
           { key: "name", label: "Name", render: (d: Paired) => <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}><Icon name={/audio|head|speaker/i.test(`${d.kind} ${d.services}`) ? "headphones" : "bluetooth"} size={15} />
             <span className="stack"><b className="nowrap" style={{ fontWeight: 600 }}>{d.name || "(no name)"}</b><small className="muted">{d.kind || "Bluetooth device"}</small></span></span> },
           { key: "state", label: "State", render: (d: Paired) => <Chip sm tone={STATE_TONE[d.state]}>{d.state}</Chip> },
@@ -124,7 +124,7 @@ function PairDialog({ onClose }: { onClose: () => void }) {
         {err && <div className="banner bad" role="alert">{err}</div>}
         {searching && !found ? <div className="muted" role="status">Searching for about 12 seconds…</div>
           : found && !found.length ? <div className="muted">Nothing new found. Check the device is in pairing mode and close by, then Search again.</div>
-          : found && <DataGrid id="bt-discover" rows={found} rowKey={(d: Found) => d.id} maxHeight={380} cols={[
+          : found && <DataGrid id="bt-discover" rows={found} rowKey={(d: Found) => d.id} cols={[
             { key: "name", label: "Name", render: (d: Found) => <span className="row nowrap" style={{ gap: 8 }}><Icon name="bluetooth" size={15} /><b style={{ fontWeight: 600 }}>{d.name}</b></span> },
             { key: "type", label: "Type" },
             { key: "address", label: "Address", addr: false, mono: true },
@@ -148,7 +148,7 @@ export function BleView({ d, running }: { d: any; running: boolean }) {
   const { toast, runTool } = useApp();
   const rows: Ble[] = d?.devices || [];
   return (
-    <DataGrid id="ble-scan" title="Nearby Bluetooth LE devices" rows={rows} rowKey={(r: Ble) => r.address} live={running && !!d?.live} search={rows.length > 12} maxHeight={600} cols={[
+    <DataGrid id="ble-scan" title="Nearby Bluetooth LE devices" rows={rows} rowKey={(r: Ble) => r.address} live={running && !!d?.live} search={rows.length > 12} cols={[
       { key: "name", label: "Name", render: (r: Ble) => <span className="stack"><b style={{ fontWeight: 600 }}>{r.name}</b>{r.product !== "—" && <small className="muted">{r.product}</small>}</span> },
       { key: "maker", label: "Maker" },
       { key: "rssi_dbm", label: "Signal", num: true, render: (r: Ble) => <Signal value={r.rssi_dbm} unit="dbm" ble /> },
