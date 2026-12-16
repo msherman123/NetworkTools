@@ -68,26 +68,3 @@ export function SnmpView({ d }: { d: any }) {
     </div>
   );
 }
-
-export function NeighborsView({ d }: { d: any }) {
-  if (!d.neighbors.length) return <div className="muted">{d.live ? "Listening… switches announce every 30 to 60 seconds." : "Nothing heard."}</div>;
-  return (
-    <div className="cards">
-      {d.neighbors.map((n: any, i: number) => (
-        <section key={i} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div className="row" style={{ gap: 8 }}><Chip tone="accent">{n.protocol}</Chip><b style={{ fontSize: 16 }}>{n.name || n.chassis_id}</b></div>
-          <dl className="kv">
-            <dt>Port</dt><dd><b>{n.port_desc || n.port_id}</b>{n.port_desc && n.port_id !== n.port_desc ? <span className="muted"> ({n.port_id})</span> : null}</dd>
-            <dt>VLAN</dt><dd>{n.vlan ?? "—"}{n.voice_vlan ? ` · voice ${n.voice_vlan}` : ""}</dd>
-            <dt>Address</dt><dd className="mono">{[...(n.addresses || []), ...(n.mgmt_addresses || [])].filter((v, j, a) => a.indexOf(v) === j).join(", ") || "—"}</dd>
-            <dt>Model</dt><dd>{n.platform || (n.description || "").split("\n")[0] || "—"}</dd>
-            {n.capabilities?.length > 0 && <><dt>Role</dt><dd>{n.capabilities.join(", ")}</dd></>}
-            {n.vtp_domain && <><dt>VTP</dt><dd>{n.vtp_domain}</dd></>}
-            {n.duplex && <><dt>Duplex</dt><dd>{n.duplex}</dd></>}
-            <dt>Switch MAC</dt><dd className="mono">{n.chassis_id || n.source_mac}</dd>
-          </dl>
-        </section>
-      ))}
-    </div>
-  );
-}

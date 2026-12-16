@@ -61,7 +61,12 @@ def test_sections_place_every_tool(tmp_path):
     assert "investigate" not in placed
     by = {s["id"]: s for s in secs}
     assert by["dns"]["tools"] == ["dns_lookup", "dns_propagation", "dns_leak"] and by["dns"]["shared"] == ["name", "rtype"]
-    assert not by["utilities"]["hidden"] and all(s["layout"] == "tabs" for s in secs)
+    assert not by["utilities"]["hidden"] and all(s["layout"] == "tabs" for s in secs if s["id"] != "utilities")
+    # Utilities took over Infrastructure: big enough for a side menu, grouped by subgroup
+    assert "infrastructure" not in by and by["utilities"]["layout"] == "menu"
+    assert by["utilities"]["tools"] == ["subnet", "mac_vendor", "dhcp_tester", "snmp_walk", "sftp_transfer", "file_server",
+                                        "tftp_server", "serial_ports", "install_component"]
+    assert "switch_port" not in tools
     assert by["discover"]["tools"][:3] == ["lan_discovery", "service_discovery", "port_scan"]
     assert by["troubleshoot"]["tools"] == ["network_check", "ping", "traceroute", "web_request"]
     assert set(by["thispc"]["tools"]) >= {"windows_artifacts", "persistence_check"}

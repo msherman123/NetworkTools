@@ -24,12 +24,12 @@ SECTIONS = {
 class SnmpWalk(Tool):
     id = "snmp_walk"
     tagline = "Read interfaces, neighbors, VLANs and MAC tables from a switch or router."
-    section = "infrastructure"
-    order = 10
+    section = "utilities"
+    order = 40
     basic = ['host', 'profile', 'version', 'community', 'user', 'auth', 'auth_key', 'priv', 'priv_key', 'save_as']
-    subgroup = "Switches and routers"
+    subgroup = "Network tests"
     name = "SNMP walk"
-    category = "Infrastructure"
+    category = "Utilities"
     icon = "router"
     view = "snmp"
     description = ("Reads a switch, router or firewall over SNMP (v1, v2c or v3): system details, interfaces with status "

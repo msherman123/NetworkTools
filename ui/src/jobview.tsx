@@ -10,7 +10,8 @@ import { WifiScanView, WifiView } from "./wifi";
 import { BleView } from "./bluetooth";
 import { HardeningView } from "./hardening";
 import { DrivesView, PartitionsView, RecoveredView, RecycleBinView, VersionsView } from "./recover";
-import { NeighborsView, SnmpView } from "./infra";
+import { SnmpView } from "./infra";
+import { DhcpView } from "./dhcp";
 import { Btn, Chip, Collapsible, ErrorBoundary, Signal } from "./ui";
 import { NetSettingsView } from "./netsettings";
 import { DataGrid, download, toCsv } from "./grid";
@@ -28,7 +29,7 @@ export const VIEWS: Record<string, (props: { value: any; jobId: string; running:
   wifiscan: ({ value }) => <WifiScanView d={value} />,
   ble: ({ value, running }) => <BleView d={value} running={running} />,
   snmp: ({ value }) => <SnmpView d={value} />,
-  neighbors: ({ value }) => <NeighborsView d={value} />,
+  dhcp: ({ value }) => <DhcpView d={value} />,
   artifacts: ({ value }) => <ArtifactsView d={value} />,
   autoruns: ({ value }) => <AutorunsView r={value} />,
   hardening: ({ value }) => <HardeningView d={value} />,

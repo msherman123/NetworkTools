@@ -14,7 +14,7 @@ class MacVendor(Tool):
     section = "utilities"
     order = 20
     basic = ['mac']
-    subgroup = "Utilities"
+    subgroup = "Lookups"
     name = "MAC vendor lookup"
     category = "Utilities"
     icon = "tag"

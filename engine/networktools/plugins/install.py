@@ -18,6 +18,7 @@ class InstallComponent(Tool):
     tagline = "Install the optional programs that unlock more features."
     section = "utilities"
     order = 90
+    subgroup = "Consoles and add-ons"
     basic = ['item']
     raw_open = True
     name = "Install add-ons"

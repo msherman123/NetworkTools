@@ -71,6 +71,7 @@ const PATHS: Record<string, JSX.Element> = {
   capture: <path d="M4 5h16l-6 7v6l-4 2v-8z" />,
   pulse: <path d="M3 12h4l2-6 4 12 2-6h6" />,
   download: <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />,
+  upload: <path d="M12 15V3M7 8l5-5 5 5M5 21h14" />,
 };
 
 export function Icon({ name, size = 16, stroke = 1.8, color }: { name: string; size?: number; stroke?: number; color?: string }) {

@@ -39,7 +39,7 @@ class SubnetCalculator(Tool):
     section = "utilities"
     order = 10
     basic = ['cidr']
-    subgroup = "Utilities"
+    subgroup = "Lookups"
     name = "Subnet calculator"
     category = "Utilities"
     icon = "subnet"
