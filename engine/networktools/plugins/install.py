@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import os
 import shutil
 import tempfile
 from typing import Any
 
-from .. import config, programs, winactions
+from .. import addons, config, programs, winactions
 from . import register
 from .base import Field, Tool, ToolError
 
@@ -22,6 +23,22 @@ SHORT = {"nmap": "Nmap", "wireshark": "Wireshark", "testdisk": "TestDisk and Pho
          "chrome": "Google Chrome", "wsl": "WSL with Ubuntu", "rpcclient_wsl": "Samba tools (rpcclient) in WSL"}
 WSL_ITEMS = ("wsl", "rpcclient_wsl")
 APT_SMBCLIENT = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y smbclient"
+
+
+# Prints the default distribution's name, then smbclient's package status (empty when it isn't installed)
+APT_CHECK = "printf '%s\\n' \"$WSL_DISTRO_NAME\"; dpkg-query -W -f='${Status}' smbclient 2>/dev/null; true"
+
+
+def parse_apt_check(out: str) -> tuple[str, bool]:
+    lines = [x.strip() for x in out.replace("\x00", "").splitlines()]
+    distro = lines[0] if lines else ""
+    return distro, any("install ok installed" in x for x in lines[1:])
+
+
+def winget_found_existing(out: str) -> bool:
+    """winget says so when the package was already there (it then tries an upgrade instead of an install)."""
+    low = out.lower()
+    return "already installed" in low or "found an existing package" in low or "no available upgrade" in low
 
 
 def wsl_install_argv(log_path: str) -> list[str]:
@@ -124,10 +141,17 @@ class InstallComponent(Tool):
             if code != 0 or "apt-get" not in out:
                 raise ToolError("Your default WSL distribution has no apt-get. Install Ubuntu (WSL with Ubuntu) or make a "
                                 "Debian or Ubuntu distribution the default with wsl --set-default.")
+            code, out = await ctx.run_process([wsl, "-u", "root", "-e", "sh", "-c", APT_CHECK], timeout=120, stream=False, show=False)
+            distro, already = parse_apt_check(out)
+            if already:
+                programs.forget_wsl()
+                return (f"smbclient is already installed in WSL{f' ({distro})' if distro else ''}, so nothing was installed. "
+                        "NetworkTools runs rpcclient through WSL automatically.")
             await ctx.log("Installing Ubuntu's smbclient package (it includes rpcclient) as root inside WSL.")
             code, out = await ctx.run_process(rpcclient_wsl_argv(wsl), timeout=1800)
             if code != 0:
                 raise ToolError(f"apt-get ended with code {code}. See the output above.")
+            addons.record(ctx.db, "rpcclient_wsl", kind="apt", package=addons.APT_PACKAGE, distro=distro)
             programs.forget_wsl()
             if not programs.wsl_rpcclient(fresh=True):
                 raise ToolError("smbclient installed, but rpcclient was not found in WSL afterwards.")
@@ -139,8 +163,12 @@ class InstallComponent(Tool):
         if "--interactive" in argv:
             await ctx.log("The add-on's own setup window will open. Follow it to finish; this job waits for it.")
         code, out = await ctx.run_process(argv, timeout=1800)
-        if code != 0 and "already installed" not in out.lower():
+        if winget_found_existing(out):
+            return (f"{SHORT[item]} was already installed, so winget didn't install it again. NetworkTools only offers to "
+                    "uninstall add-ons it installed itself.")
+        if code != 0:
             raise ToolError(f"winget exited with code {code}. See the output above, or use the download link in Settings > Add-ons.")
+        addons.record(ctx.db, item, **addons.winget_entry(item))
         return f"{SHORT[item]} installed. Restart NetworkTools if a tool still says it is missing."
 
 
@@ -149,12 +177,16 @@ class InstallComponent(Tool):
         if wsl:
             if programs.wsl_rpcclient(fresh=True):
                 return "WSL already has rpcclient. Nothing to install."
-            distros = await programs.wsl_distros_async(ctx)
+            loop = asyncio.get_running_loop()
+            distros = [d for d in (await loop.run_in_executor(None, addons.wsl_distros) or [])
+                       if not d.lower().startswith("docker-desktop")]
             if distros:
                 names = ", ".join(distros)
                 await ctx.log(f"WSL already has: {names}")
                 return (f"WSL is already installed with {names}, so there's nothing to install here. "
                         "Next: Install Samba tools in WSL.")
+        # What was there before decides what NetworkTools may later offer to uninstall
+        had_wsl = await asyncio.get_running_loop().run_in_executor(None, addons.wsl_package_present)
         fd, log_path = tempfile.mkstemp(prefix="wsl-install-", suffix=".log", dir=str(config.data_dir()))
         os.close(fd)
         await ctx.log("Windows asks for admin rights, then a PowerShell window shows the WSL and Ubuntu install. "
@@ -179,6 +211,7 @@ class InstallComponent(Tool):
             reason = f" wsl said: {last}" if last else ""
             raise ToolError(f"wsl --install failed (code {code if code < 2**31 else code - 2**32}).{reason} "
                             f"{advice or 'See the output above.'}".strip())
+        addons.record(ctx.db, "wsl", kind="wsl", distro="Ubuntu", wsl_added=not had_wsl)
         if advice and "restart" in advice.lower():
             return "WSL is installed but Windows needs a restart. Restart, open Ubuntu once from the Start menu, then install Samba tools in WSL."
         return ("WSL with Ubuntu is installed. Restart Windows if it asked, open Ubuntu once from the Start menu to choose "

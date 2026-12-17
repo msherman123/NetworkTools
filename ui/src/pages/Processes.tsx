@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, del } from "../api";
+import { api, del, post } from "../api";
 import { useApp } from "../App";
-import { Col, DataGrid, MenuItem, RowMenu } from "../grid";
+import { Col, DataGrid, RowMenu } from "../grid";
+import { MenuEntry } from "../menu";
 import { Icon } from "../icons";
 import { Ended, ProcAction, ProcessActionDialog, ProcessDetails, ProcResult, StartAgainDialog, useEnded, useProcess } from "../process";
 import { Btn, Chip, PageHead, Tabs, Tile } from "../ui";
@@ -97,12 +98,15 @@ export default function Processes({ arg }: { arg?: string }) {
     else if (action === "terminate") setSel(null);
   };
 
-  const menu = (r: PRow): MenuItem[] => [
+  const menu = (r: PRow): MenuEntry[] => [
     { icon: "info", label: "Details", onClick: () => setSel({ pid: r.pid, started: r.started }) },
     { icon: "connections", label: "Show its connections", disabled: !r.connections && !r.listening, onClick: () => go(`connections/${r.pid}`),
       title: r.connections || r.listening ? undefined : "It has no network connections" },
     { icon: "refresh", label: "Restart", disabled: !!r.protected, title: r.protected || undefined, onClick: () => setAct({ pid: r.pid, action: "restart" }) },
     { icon: "stop", label: ENDS(r), danger: true, disabled: !!r.protected, title: r.protected || undefined, onClick: () => setAct({ pid: r.pid, action: "terminate" }) },
+    "-",
+    { icon: "folder", label: "Open file location", disabled: !r.exe, title: r.exe ? undefined : "Windows hides the path of this process",
+      onClick: () => { post("/api/reveal", { path: r.exe }).catch((e) => toast(e.message, "bad")); } },
     { icon: "copy", label: "Copy program path", disabled: !r.exe, onClick: () => { navigator.clipboard.writeText(r.exe); toast("Copied the program path"); } },
     { icon: "copy", label: "Copy command line", disabled: !r.cmdline, onClick: () => { navigator.clipboard.writeText(r.cmdline); toast("Copied the command line"); } },
   ];

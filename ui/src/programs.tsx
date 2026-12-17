@@ -34,7 +34,7 @@ function setOne(p: Program) {
 }
 
 onEvent((m) => {
-  if (m.type === "job" && m.job?.tool === "install_component" && m.job.status && m.job.status !== "running") refreshPrograms(true);
+  if (m.type === "job" && (m.job?.tool === "install_component" || m.job?.tool === "uninstall_addon") && m.job.status && m.job.status !== "running") refreshPrograms(true);
   if (m.type === "hello") refreshPrograms();
 });
 

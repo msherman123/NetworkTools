@@ -1,6 +1,6 @@
 import { Component, ErrorInfo, ReactNode, RefObject, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Icon } from "./icons";
+import { ctxMenu, MenuSpec } from "./menu";
 
 export type Tone = "neutral" | "accent" | "ok" | "warn" | "bad";
 
@@ -132,27 +132,29 @@ export function Tabs({ items, value, onChange, label, reorderKey, onMove, onRese
 
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const els = useRef(new Map<string, HTMLElement>());
   const focusAfter = useRef<string | null>(null);
   useEffect(() => {
     if (focusAfter.current) { els.current.get(focusAfter.current)?.focus(); focusAfter.current = null; }
   });
-  useEffect(() => {
-    if (!menu) return;
-    const close = (e: Event) => { if (!(e.target as HTMLElement).closest?.(".tabmenu")) setMenu(null); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); focusAfter.current = menu.id; setMenu(null); } };
-    addEventListener("mousedown", close); addEventListener("keydown", esc); addEventListener("scroll", close, true); addEventListener("resize", close);
-    return () => { removeEventListener("mousedown", close); removeEventListener("keydown", esc); removeEventListener("scroll", close, true); removeEventListener("resize", close); };
-  }, [menu]);
-
   const moveTo = (id: string, to: number) => {
     const from = shown.findIndex((t) => t.id === id);
     const target = Math.max(0, Math.min(to, shown.length - 1));
     focusAfter.current = id;
     if (from !== target) move!(id, target);
   };
-  const openMenu = (id: string, x: number, y: number) => setMenu({ id, x: Math.min(x, innerWidth - 230), y: Math.max(8, Math.min(y, innerHeight - 240)) });
+  // right-click, Shift+F10 or the Menu key on a tab: move it, or reset the order (the shared menu in menu.tsx)
+  const tabMenu = (id: string): MenuSpec => {
+    const mi = shown.findIndex((t) => t.id === id);
+    return { label: "Tab order", head: String(shown[mi]?.label ?? ""), width: 230, items: [
+      { icon: "back", label: "Move left", disabled: mi === 0, onClick: () => moveTo(id, mi - 1) },
+      { icon: "arrow", label: "Move right", disabled: mi === shown.length - 1, onClick: () => moveTo(id, mi + 1) },
+      { icon: "back", label: "Move to start", disabled: mi === 0, onClick: () => moveTo(id, 0) },
+      { icon: "arrow", label: "Move to end", disabled: mi === shown.length - 1, onClick: () => moveTo(id, shown.length - 1) },
+      "-",
+      { icon: "refresh", label: "Reset tab order", disabled: !isCustom || !reset, onClick: () => { focusAfter.current = id; reset?.(); } },
+    ] };
+  };
 
   const reorderProps = (id: string, i: number) => !canMove ? {} : {
     draggable: true,
@@ -178,13 +180,9 @@ export function Tabs({ items, value, onChange, label, reorderKey, onMove, onRese
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: shown.length - 1 }[e.key as string];
         if (to !== undefined) { e.preventDefault(); moveTo(id, to); }
-      } else if ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
-        e.preventDefault();
-        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-        openMenu(id, r.left, r.bottom + 4);
       }
     },
-    onContextMenu: (e: any) => { e.preventDefault(); openMenu(id, e.clientX, e.clientY); },
+    ...ctxMenu(() => tabMenu(id)),
   };
 
   const strip = (
@@ -201,9 +199,6 @@ export function Tabs({ items, value, onChange, label, reorderKey, onMove, onRese
   );
   if (!move) return strip;
 
-  const mi = menu ? shown.findIndex((t) => t.id === menu.id) : -1;
-  const act = (fn: () => void) => () => { setMenu(null); fn(); };
-  const doReset = () => { focusAfter.current = menu?.id ?? value; reset?.(); };
   return (
     <div className={`tabbar ${className}`}>
       {strip}
@@ -212,30 +207,20 @@ export function Tabs({ items, value, onChange, label, reorderKey, onMove, onRese
           <Icon name="refresh" size={14} />
         </button>
       )}
-      {menu && mi >= 0 && createPortal(
-        <div className="popover addrmenu rowmenu tabmenu" role="menu" aria-label="Tab order" style={{ position: "fixed", left: menu.x, top: menu.y }}
-          onMouseDown={(e) => e.stopPropagation()}>
-          <div className="pop-head ellipsis">{shown[mi].label}</div>
-          {([["back", "Move left", mi - 1, mi === 0], ["arrow", "Move right", mi + 1, mi === shown.length - 1],
-             ["back", "Move to start", 0, mi === 0], ["arrow", "Move to end", shown.length - 1, mi === shown.length - 1]] as const).map(([icon, text, to, off]) => (
-            <button key={text} type="button" role="menuitem" className="menuitem" disabled={off} onClick={act(() => moveTo(menu.id, to))}>
-              <Icon name={icon} size={15} />{text}</button>
-          ))}
-          <button type="button" role="menuitem" className="menuitem" disabled={!isCustom || !reset} onClick={act(doReset)}>
-            <Icon name="refresh" size={15} />Reset tab order</button>
-        </div>, document.body)}
     </div>
   );
 }
 
-/** The page template: title and one-line subtitle on the left, a command bar on the right, tabs underneath. */
-export function PageHead({ title, sub, children, icon, tabs, badges }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; icon?: string;
-  tabs?: ReactNode; badges?: ReactNode }) {
+/** The page template: title and one-line subtitle on the left, a command bar on the right, tabs underneath.
+ *  `eyebrow` is a small line above the title (a tool page's "back to its section" link), and `compact`
+ *  tightens the spacing so a tool page spends its height on settings and results rather than on headings. */
+export function PageHead({ title, sub, children, icon, tabs, badges, eyebrow, compact }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; icon?: string;
+  tabs?: ReactNode; badges?: ReactNode; eyebrow?: ReactNode; compact?: boolean }) {
   return (
-    <div className="pagehead-wrap">
+    <div className={`pagehead-wrap${compact ? " compact" : ""}`}>
       <div className="pagehead">
-        {icon && <Tile icon={icon} size={40} tone="accent" />}
-        <div className="ph-text"><div className="row wrap" style={{ gap: 10 }}><h1>{title}</h1>{badges}</div>{sub && <p>{sub}</p>}</div>
+        {icon && <Tile icon={icon} size={compact ? 36 : 40} tone="accent" />}
+        <div className="ph-text">{eyebrow && <div className="ph-eyebrow">{eyebrow}</div>}<div className="row wrap" style={{ gap: 10 }}><h1>{title}</h1>{badges}</div>{sub && <p>{sub}</p>}</div>
         <div className="actions">{children}</div>
       </div>
       {tabs}

@@ -6,6 +6,8 @@ import { Palette } from "./palette";
 import { useAppearance } from "./theme";
 import { Crumb, Shortcuts, Topbar, useActiveNetwork, useFavorites } from "./shell";
 import { closeLayersFrom, closeTopLayer, useLayers } from "./nav";
+import { ctxMenu, MenuEntry, MenuHost } from "./menu";
+import { AddrContextMenus } from "./grid";
 import Overview from "./pages/Overview";
 import Devices from "./pages/Devices";
 import Connect from "./pages/Connect";
@@ -226,8 +228,15 @@ export default function App() {
   });
   const dropCls = (id: string) => (over?.id === id ? (over.after ? "drop-after" : "drop-before") : "");
 
+  // right-click on the sidebar: open, open in a new window, and (sections) move or reset the order
+  const linkMenu = (href: string, label: string, more: MenuEntry[] = []) => ctxMenu(() => ({ label: `${label} options`, head: label, items: [
+    { icon: "arrow", label: "Open", onClick: () => { location.hash = href; } },
+    { icon: "external", label: "Open in new window", onClick: () => { window.open(href, "_blank", "noopener"); } },
+    ...more,
+  ] }));
   const navLink = ([id, label, icon]: [string, string, string]) => (
-    <a key={id} href={`#/${id}`} title={label} className={page === id ? "active" : ""} aria-current={page === id ? "page" : undefined}>
+    <a key={id} href={`#/${id}`} title={label} className={page === id ? "active" : ""} aria-current={page === id ? "page" : undefined}
+      {...linkMenu(`#/${id}`, label)}>
       <Icon name={icon} size={18} color={page === id ? "var(--accent)" : "currentColor"} /><span className="lbl">{label}</span>
       {id === "devices" && counts.devices > 0 && <span className="count lbl">{counts.devices}</span>}
       {id === "monitor" && counts.alerts > 0 && <span className="pill warn" title="New alerts">{counts.alerts}</span>}
@@ -254,7 +263,8 @@ export default function App() {
             {favTools.map((t) => {
               const on = page === "tools" && arg === t.id;
               return (
-                <a key={t.id} href={`#/tools/${t.id}`} title={t.name} className={on ? "active" : ""} aria-current={on ? "page" : undefined}>
+                <a key={t.id} href={`#/tools/${t.id}`} title={t.name} className={on ? "active" : ""} aria-current={on ? "page" : undefined}
+                  {...linkMenu(`#/tools/${t.id}`, t.name, ["-", { icon: "star", label: "Remove from favorites", onClick: () => favorites.toggle(t.id) }])}>
                   <Icon name={t.icon} size={17} color={on ? "var(--accent)" : "currentColor"} /><span className="lbl ellipsis">{t.name}</span>
                 </a>
               );
@@ -271,7 +281,12 @@ export default function App() {
                 onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDrag(s.id); }}
                 onDragEnd={() => { setDrag(null); setOver(null); }}
                 onKeyDown={(e: KeyboardEvent) => { if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); layout.moveSection(s.id, si + (e.key === "ArrowUp" ? -1 : 1)); } }}
-                {...dropProps(s.id, (after) => layout.moveSection(drag!, si + (after ? 1 : 0) - (layout.sections.findIndex((x) => x.id === drag) < si ? 1 : 0)))}>
+                {...dropProps(s.id, (after) => layout.moveSection(drag!, si + (after ? 1 : 0) - (layout.sections.findIndex((x) => x.id === drag) < si ? 1 : 0)))}
+                {...linkMenu(sectionHref(s), s.name, ["-",
+                  { icon: "up", label: "Move up", hint: "Alt+Up", disabled: si === 0, onClick: () => layout.moveSection(s.id, si - 1) },
+                  { icon: "down", label: "Move down", hint: "Alt+Down", disabled: si === layout.sections.length - 1, onClick: () => layout.moveSection(s.id, si + 1) },
+                  { icon: "refresh", label: "Reset sidebar order", title: "Put every section and tab back in the default order", onClick: layout.reset },
+                ])}>
                 <Icon name={s.icon} size={18} color={on ? "var(--accent)" : "currentColor"} /><span className="lbl">{s.name}</span>
                 {notReady > 0 && <span className="tooldot lbl" title={notReady === 1 ? "1 tool needs setup" : `${notReady} tools need setup`} aria-label={notReady === 1 ? "1 tool needs setup" : `${notReady} tools need setup`} />}
                 <span className="count lbl">{s.tools.length}</span>
@@ -292,6 +307,8 @@ export default function App() {
       </div>
       {palette !== null && <Palette initial={palette} onClose={() => setPalette(null)} />}
       {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
+      <MenuHost />
+      <AddrContextMenus />
       {toastMsg && <div className="toast" role="status" style={{ borderColor: toastMsg.tone === "bad" ? "var(--bad)" : "var(--border2)" }}>{toastMsg.msg}</div>}
     </AppCtx.Provider>
   );

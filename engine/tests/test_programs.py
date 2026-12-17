@@ -219,11 +219,10 @@ def test_install_wsl_skips_when_a_distro_exists(monkeypatch):
         async def run_process(self, *a, **k):
             raise AssertionError("must not run wsl --install")
 
-    async def distros(ctx):
-        return ["Ubuntu"]
+    from networktools import addons
 
     monkeypatch.setattr(programs, "wsl_exe", lambda: "wsl.exe")
     monkeypatch.setattr(programs, "wsl_rpcclient", lambda fresh=False, wait=True: None)
-    monkeypatch.setattr(programs, "wsl_distros_async", distros)
+    monkeypatch.setattr(addons, "wsl_distros", lambda: ["docker-desktop", "Ubuntu"])
     out = asyncio.run(install.InstallComponent()._install_wsl(Ctx()))
     assert "already installed with Ubuntu" in out and "Samba tools" in out

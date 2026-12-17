@@ -285,13 +285,19 @@ class Investigate(Tool):
                 await emit("cves", matches)
 
         # opt-in active checks: anonymous enumeration and default-login checks
-        if params.get("null_session") and open_set & {139, 445}:
-            if config.IS_WINDOWS:
+        if params.get("null_session"):
+            # always answer, so the dossier never shows an empty null-session card
+            if not open_set & {139, 445}:
+                await emit("null_session", {"skipped": "Skipped: SMB ports 139 and 445 are closed on this host, "
+                                                       "so there is nothing to enumerate anonymously."})
+            elif config.IS_WINDOWS:
                 try:
                     null = await asyncio.get_running_loop().run_in_executor(None, winactions.null_session_enum, ip)
                     await emit("null_session", null)
                 except winactions.ActionError as e:
                     await emit("null_session", {"error": str(e)})
+                except Exception as e:  # noqa: BLE001 - show the reason instead of losing the whole section
+                    await emit("null_session", {"error": f"Anonymous enumeration failed: {e}"})
             else:
                 await emit("null_session", {"error": "Null-session enumeration needs Windows"})
         if params.get("check_default_creds"):

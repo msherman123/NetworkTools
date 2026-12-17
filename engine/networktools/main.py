@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
-from . import programs, progpaths
+from . import addons, programs, progpaths
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -429,6 +429,19 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         progpaths.clear(program_id)
         _save_paths()
         return programs.describe(program_id, _tool_names())
+
+    # ---- add-ons NetworkTools installed itself (Settings > Add-ons > Installed) ---------------------------
+    @app.get("/api/addons/installed")
+    async def installed_addons() -> dict[str, Any]:
+        """Only add-ons that Install add-ons recorded as its own; Uninstall runs as the uninstall_addon tool."""
+        return await asyncio.get_running_loop().run_in_executor(None, addons.describe, state.db)
+
+    @app.delete("/api/addons/installed/{item}")
+    def forget_installed_addon(item: str) -> dict[str, Any]:
+        """Stop listing an add-on (for example one removed outside NetworkTools). Nothing is uninstalled."""
+        if not addons.forget(state.db, item):
+            raise HTTPException(404, "NetworkTools has no record of installing that add-on")
+        return {"ok": True}
 
     @app.get("/api/sections")
     def sections() -> list[dict[str, Any]]:

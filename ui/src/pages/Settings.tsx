@@ -9,6 +9,7 @@ import { Btn, Chip, PageHead, Segmented, Tabs } from "../ui";
 import { ADDON_LABEL } from "./Tools";
 import { FirewallBlocksCard } from "../security";
 import { ProgramsCard } from "../programs";
+import { InstalledCard } from "../installed";
 
 const TABS = [{ id: "general", label: "General", icon: "settings" }, { id: "appearance", label: "Appearance", icon: "palette" },
   { id: "addons", label: "Add-ons", icon: "install" }, { id: "integrations", label: "Integrations", icon: "external" },
@@ -127,6 +128,7 @@ export default function Settings({ arg }: { arg?: string }) {
             </dl>
           )}
         </section>
+        <InstalledCard />
         <ProgramsCard />
         <section className="card" style={{ gridColumn: "1 / -1" }}>
           <div className="card-head"><h2>Tools needing setup</h2></div>

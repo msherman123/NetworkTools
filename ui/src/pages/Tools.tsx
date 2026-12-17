@@ -303,22 +303,20 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
 
   const inSection = !!section && !section.hidden;
   const tagline = tool.tagline || tool.description;
-  const head = inSection ? (
-    <PageHead title={section!.name} sub={section!.description} icon={section!.icon}
-      tabs={section!.layout === "tabs" ? <SectionNavTabs section={section!} current={tool.id} /> : undefined}>
-      <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>
+  // One header for every tool page: the tool's own title and one-line purpose, with a link back to its
+  // section above the title (where the section's name and description used to take a second header),
+  // the section's tool tabs underneath and the page actions on the right.
+  const back = inSection && (
+    <a className="ph-back" href={`#/section/${section!.id}`} title={`Back to ${section!.name}: ${section!.description}`}>
+      <Icon name="back" size={13} />{section!.name}
+    </a>
+  );
+  const head = (
+    <PageHead compact={inSection} eyebrow={back} title={tool.name} sub={tagline} icon={tool.icon} badges={info}
+      tabs={inSection && section!.layout === "tabs" ? <SectionNavTabs section={section!} current={tool.id} /> : undefined}>
+      <FavStar tool={tool} />
+      {inSection && <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>}
     </PageHead>
-  ) : <PageHead title={tool.name} sub={tagline} icon={tool.icon} badges={info}><FavStar tool={tool} /></PageHead>;
-  // inside a section the page title is the section's, so the tool gets its own title and one-line purpose here
-  const toolHead = inSection && (
-    <div className="toolhead">
-      <Tile icon={tool.icon} size={36} tone="accent" />
-      <div className="grow">
-        <h2 className="row" style={{ gap: 6 }}>{tool.name}{info}</h2>
-        <p>{tagline}</p>
-      </div>
-      <span className="actions"><FavStar tool={tool} /></span>
-    </div>
   );
 
   // Settings sit above the results and fold down / up in place, so results always keep the full width.
@@ -390,12 +388,11 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   const extras = optional.length ? <ProgramPanel ids={optional} dismissKey={tool.id} /> : null;
 
   const body = !tool.ready ? (
-    <>{toolHead}{setup}{jobId && results}</>
+    <>{setup}{jobId && results}</>
   ) : tool.panel_only ? (
-    <>{toolHead}{extras}{panel}</>
+    <>{extras}{panel}</>
   ) : collapsed && jobId ? (
     <>
-      {toolHead}
       {extras}
       {panel}
       <div className="runbar card">
@@ -410,7 +407,6 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     </>
   ) : (
     <>
-      {toolHead}
       {extras}
       {panel}
       {settingsCard}

@@ -131,25 +131,6 @@ def wsl_text(raw: bytes) -> str:
     return raw.decode("utf-8", "replace")
 
 
-async def wsl_distros_async(ctx: Any) -> list[str]:
-    """Installed WSL distributions (wsl -l -q), or [] when none or WSL isn't set up."""
-    import asyncio
-
-    wsl = wsl_exe()
-    if not wsl:
-        return []
-    env = {**os.environ, "WSL_UTF8": "1"}
-    try:
-        proc = await asyncio.create_subprocess_exec(wsl, "-l", "-q", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-                                                    env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        raw, _ = await asyncio.wait_for(proc.communicate(), 30)
-    except (OSError, asyncio.TimeoutError):
-        return []
-    if proc.returncode != 0:
-        return []
-    return parse_distros(wsl_text(raw))
-
-
 def parse_distros(text: str) -> list[str]:
     """Names from `wsl -l -q`, skipping Docker Desktop's internal ones."""
     return [n for n in (ln.strip() for ln in text.splitlines()) if n and not n.lower().startswith("docker-desktop")]
@@ -170,6 +151,11 @@ def wsl_distros() -> list[str]:
 
 def forget_wsl() -> None:
     _WSL_CACHE.update(at=0.0, path=None, distro=False)
+
+
+def wsl_checked() -> bool:
+    """Whether a WSL check has finished in the last two minutes (so a missing rpcclient is a real answer)."""
+    return time.time() - _WSL_CACHE["at"] < WSL_CACHE_SECONDS
 
 
 def wsl_has_distro() -> bool:
