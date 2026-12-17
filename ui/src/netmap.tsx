@@ -87,11 +87,7 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
   }, []);
 
   // the gateway: a router-type device, else the network's .1 address
-  const gateway = useMemo(() => {
-    const base = target?.split("/")[0]?.split(".");
-    const dotOne = base && base.length === 4 ? `${base[0]}.${base[1]}.${base[2]}.${+base[3] + 1}` : null;
-    return devices.find((d) => /router|gateway/i.test(d.kind || "")) || devices.find((d) => d.ip && d.ip === dotOne) || null;
-  }, [devices, target]);
+  const gateway = useMemo(() => findGateway(devices, target), [devices, target]);
 
   const pass = (d: Device) => prefs.filter === "all" || (prefs.filter === "mine" && d.owned) || (prefs.filter === "new" && !!d.is_new) || (prefs.filter === "unlabelled" && !d.owned);
 
@@ -254,10 +250,10 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
   );
 }
 
-const ipNum = (ip: string | null) => (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip.split(".").reduce((s, x) => s * 256 + +x, 0) : 4e9);
+export const ipNum = (ip: string | null) => (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip.split(".").reduce((s, x) => s * 256 + +x, 0) : 4e9);
 
 /** A gentle curve from the hub to a node, bowing the same way round the ring. */
-function curve(x1: number, y1: number, x2: number, y2: number) {
+export function curve(x1: number, y1: number, x2: number, y2: number) {
   const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
   const dx = x2 - x1, dy = y2 - y1;
   const k = 0.12;
@@ -289,4 +285,11 @@ export function LayoutToggle({ value, onChange }: { value: MapLayout; onChange: 
       ))}
     </div>
   );
+}
+
+/** The gateway: a router-type device, else the network's .1 address. */
+export function findGateway(devices: Device[], target?: string): Device | null {
+  const base = target?.split("/")[0]?.split(".");
+  const dotOne = base && base.length === 4 ? `${base[0]}.${base[1]}.${base[2]}.${+base[3] + 1}` : null;
+  return devices.find((d) => /router|gateway/i.test(d.kind || "")) || devices.find((d) => d.ip && d.ip === dotOne) || null;
 }

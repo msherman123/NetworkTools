@@ -9,6 +9,7 @@ import { ctxMenu, MenuSpec, openMenu } from "../menu";
 import { categorize, CATEGORIES, catOf, LayoutToggle, MapLegend, NetworkMap, nodeIcon, useMapPrefs } from "../netmap";
 import { Btn, Chip, Collapsible, deviceName, inCidr, PageHead, realName, Tile, Tone } from "../ui";
 import { webPort } from "./Devices";
+import OverviewB from "./OverviewB";
 
 /* Overview: the network at a glance.
  * Order on the page is key information first: the health strip, then the map with what needs a look beside it,
@@ -17,9 +18,10 @@ import { webPort } from "./Devices";
  * the health strip cells are left-click shortcuts; the header's More button is a ready-made menu-bar menu. */
 
 const MEDIUM_ICON: Record<string, string> = { LAN: "lan", "Wi-Fi": "wifi", "Bluetooth LE": "bluetooth", mDNS: "globe", SSDP: "globe" };
-const SEV_TONE: Record<string, Tone> = { critical: "bad", high: "bad", medium: "warn", low: "neutral", info: "neutral" };
+export const SEV_TONE: Record<string, Tone> = { critical: "bad", high: "bad", medium: "warn", low: "neutral", info: "neutral" };
 
-export default function Overview() {
+/** Everything both Overview designs show: data, actions and right-click menus. Null until the first load. */
+export function useOverview() {
   const { go, toast, status, runTool, network, tools } = useApp();
   const [o, setO] = useState<any>(null);
   const [devices, setDevices] = useState<Device[]>([]);
@@ -51,7 +53,7 @@ export default function Overview() {
   const nearby = devices.filter((d) => !d.ip);
   const sel = devices.find((d) => d.id === selId) || null;
 
-  if (!o) return <Skeleton rows={4} cards={4} />;
+  if (!o) return null;
 
   const jobs: Job[] = o.jobs || [];
   const lastScan = jobs.find((j) => j.tool === "lan_discovery" && j.status === "done");
@@ -149,6 +151,15 @@ export default function Overview() {
     { icon: "broadcast", label: "Listening ports", v: o.connections.listening, sub: "on this PC", tone: "", href: "connections" },
     { icon: "bell", label: "Alerts", v: o.alerts || 0, sub: o.alerts ? "unread" : "all clear", tone: o.alerts ? "warn" : "ok", href: "monitor" },
   ];
+  return { o, devices, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere, mineHere,
+    serious, runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, mediums, cells, load,
+    go, runTool, status };
+}
+
+/** Design A: summary strip, map with a side column, details in a fold. */
+function OverviewA({ v }: { v: NonNullable<ReturnType<typeof useOverview>> }) {
+  const { risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
+    runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, mediums, cells, load, go, runTool } = v;
 
   return (
     <div className="page ov">
@@ -329,8 +340,8 @@ export default function Overview() {
 }
 
 /** The selected map node: key facts and the main actions, over the right edge of the map. */
-function DevicePanel({ d, onClose, menu, onConnect, onDossier, onScan, onMine }: {
-  d: Device; onClose: () => void; menu: (d: Device) => MenuSpec; onConnect: () => void; onDossier: () => void; onScan: () => void; onMine: () => void }) {
+export function DevicePanel({ d, onClose, menu, onConnect, onDossier, onScan, onMine, inline }: {
+  inline?: boolean; d: Device; onClose: () => void; menu: (d: Device) => MenuSpec; onConnect: () => void; onDossier: () => void; onScan: () => void; onMine: () => void }) {
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", f); return () => removeEventListener("keydown", f); }, [onClose]);
   const c = categorize(d);
   const named = realName(d);
@@ -340,7 +351,7 @@ function DevicePanel({ d, onClose, menu, onConnect, onDossier, onScan, onMine }:
     ["Last seen", d.last_seen ? `${ago(d.last_seen)}${ago(d.last_seen) === "now" ? "" : " ago"}` : null],
   ];
   return (
-    <aside className="ov-panel" aria-label={`Details for ${deviceName(d)}`} {...ctxMenu(() => menu(d))}>
+    <aside className={`ov-panel${inline ? " inline" : ""}`} aria-label={`Details for ${deviceName(d)}`} {...ctxMenu(() => menu(d))}>
       <div className="ov-panel-head">
         <Tile icon={nodeIcon(d, c)} tone={d.owned ? "ok" : d.is_new ? "warn" : "accent"} size={40} />
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -367,7 +378,7 @@ function DevicePanel({ d, onClose, menu, onConnect, onDossier, onScan, onMine }:
 }
 
 /** What runs in the background while the app is open: Monitor checks, scheduled re-checks, network watch. */
-function Watching({ go, mon }: { go: (p: string) => void; mon: any[] | null }) {
+export function Watching({ go, mon }: { go: (p: string) => void; mon: any[] | null }) {
   const [rc, setRc] = useState<any[]>([]);
   const [watch, setWatch] = useState<any>(null);
   useEffect(() => {
@@ -391,5 +402,26 @@ function Watching({ go, mon }: { go: (p: string) => void; mon: any[] | null }) {
         </button>
       ))}
     </section>
+  );
+}
+
+/** Temporary while the two Overview designs are compared: pick A or B, remembered between visits. */
+export default function Overview() {
+  const v = useOverview();
+  const [design, setDesign] = useState<string>(() => localStorage.getItem("nt-ov-design") || "a");
+  if (!v) return <Skeleton rows={4} cards={4} />;
+  const pick = (d: string) => { setDesign(d); localStorage.setItem("nt-ov-design", d); };
+  return (
+    <>
+      {design === "b" ? <OverviewB v={v} /> : <OverviewA v={v} />}
+      <div className="design-switch" role="group" aria-label="Compare Overview designs">
+        <span>Compare designs</span>
+        <div className="seg">
+          {[["a", "A · Cards"], ["b", "B · Console"]].map(([id, l]) => (
+            <button key={id} type="button" className={design === id ? "on" : ""} aria-pressed={design === id} onClick={() => pick(id)}>{l}</button>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }
