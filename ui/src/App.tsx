@@ -1,10 +1,10 @@
 import { createContext, DragEvent, KeyboardEvent, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { api, onEvent, Tool } from "./api";
+import { api, Job, onEvent, Tool } from "./api";
 import { Icon } from "./icons";
 import { ErrorBoundary } from "./ui";
 import { Palette } from "./palette";
 import { useAppearance } from "./theme";
-import { Crumb, Shortcuts, Topbar, useActiveNetwork, useFavorites } from "./shell";
+import { Crumb, Shortcuts, StatusBar, Topbar, useActiveNetwork, useFavorites } from "./shell";
 import { closeLayersFrom, closeTopLayer, useLayers } from "./nav";
 import { ctxMenu, MenuEntry, MenuHost } from "./menu";
 import { AddrContextMenus } from "./grid";
@@ -42,6 +42,8 @@ export const MAIN_NAV: [string, string, string][] = [
   ["overview", "Overview", "overview"], ["devices", "Devices", "devices"], ["connections", "Connections", "connections"], ["processes", "Processes", "cpu"],
   ["investigate", "Host dossier", "investigate"], ["monitor", "Monitor", "gauge"], ["connect", "Connect", "connect"],
 ];
+/** The sidebar's top group under two small headings (Network, Investigate). */
+export const NAV_GROUPS: [string, [string, string, string][]][] = [["Network", MAIN_NAV.slice(0, 4)], ["Investigate", MAIN_NAV.slice(4)]];
 export const FOOT_NAV: [string, string, string][] = [["jobs", "Run history", "jobs"], ["owned", "My networks", "shield"], ["settings", "Settings", "settings"]];
 export const TITLES: Record<string, string> = { overview: "Overview", devices: "Devices", connect: "Connect", investigate: "Host dossier",
   tools: "Tools", section: "Tools", connections: "Connections", processes: "Processes", monitor: "Monitor", jobs: "Run history", owned: "My networks", settings: "Settings" };
@@ -111,7 +113,10 @@ export default function App() {
   const [tools, setTools] = useState<Tool[]>([]);
   const [rawSections, setRawSections] = useState<any[]>([]);
   const [running, setRunning] = useState(0);
-  const [counts, setCounts] = useState<{ devices: number; alerts: number }>({ devices: 0, alerts: 0 });
+  const [counts, setCounts] = useState<{ devices: number; alerts: number; fresh: number; jobs: Job[] }>({ devices: 0, alerts: 0, fresh: 0, jobs: [] });
+  // the sidebar folded to an icon rail (remembered); narrow windows fold it anyway
+  const [rail, setRailState] = useState(() => localStorage.getItem("nt-rail") === "1");
+  const setRail = useCallback((on: boolean) => { setRailState(on); localStorage.setItem("nt-rail", on ? "1" : "0"); }, []);
   const [toastMsg, setToastMsg] = useState<{ msg: string; tone: string } | null>(null);
   const [palette, setPalette] = useState<string | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
@@ -131,7 +136,7 @@ export default function App() {
     api<any[]>("/api/sections").then(setRawSections).catch(() => {});
   }, []);
   const refreshCounts = useCallback(() => {
-    api("/api/overview").then((o) => { setRunning(o.running); setCounts({ devices: o.devices, alerts: o.alerts || 0 }); }).catch(() => {});
+    api("/api/overview").then((o) => { setRunning(o.running); setCounts({ devices: o.devices, alerts: o.alerts || 0, fresh: o.new || 0, jobs: o.jobs || [] }); }).catch(() => {});
   }, []);
   // Startup check: read the tool list again once the engine has settled, and whenever the connection comes back,
   // so the sidebar never stays on a partial list.
@@ -177,6 +182,7 @@ export default function App() {
       t: "tools", h: "jobs", w: "owned", s: "settings" };
     const f = (e: globalThis.KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => (p === null ? "" : null)); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") { e.preventDefault(); setRailState((r) => { localStorage.setItem("nt-rail", r ? "0" : "1"); return !r; }); return; }
       const el = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey || el.closest?.("input, textarea, select, [contenteditable=true], .xterm")) return;
       if (e.key === "?") { e.preventDefault(); setShortcuts((s) => !s); return; }
@@ -232,31 +238,41 @@ export default function App() {
   const linkMenu = (href: string, label: string, more: MenuEntry[] = []) => ctxMenu(() => ({ label: `${label} options`, head: label, items: [
     { icon: "arrow", label: "Open", onClick: () => { location.hash = href; } },
     { icon: "external", label: "Open in new window", onClick: () => { window.open(href, "_blank", "noopener"); } },
-    ...more,
+    ...more, "-", railItem,
   ] }));
   const navLink = ([id, label, icon]: [string, string, string]) => (
     <a key={id} href={`#/${id}`} title={label} className={page === id ? "active" : ""} aria-current={page === id ? "page" : undefined}
       {...linkMenu(`#/${id}`, label)}>
-      <Icon name={icon} size={18} color={page === id ? "var(--accent)" : "currentColor"} /><span className="lbl">{label}</span>
-      {id === "devices" && counts.devices > 0 && <span className="count lbl">{counts.devices}</span>}
+      <Icon name={icon} size={16} color={page === id ? "var(--accent)" : "currentColor"} /><span className="lbl">{label}</span>
       {id === "monitor" && counts.alerts > 0 && <span className="pill warn" title="New alerts">{counts.alerts}</span>}
     </a>
   );
+  // one "Finish setup" entry instead of a dot on every section (the installer itself is not a tool that needs setup)
+  const needSetup = tools.filter((t) => !t.ready && t.id !== "install_component").length;
+  const railItem = { icon: rail ? "arrow" : "back", label: rail ? "Expand sidebar" : "Collapse to icons", hint: "Ctrl+B", onClick: () => setRail(!rail) };
   const favTools = favorites.ids.map((id) => tools.find((t) => t.id === id)).filter(Boolean) as Tool[];
 
   return (
     <AppCtx.Provider value={{ go, toast, status, refreshStatus, theme: appearance.active, setTheme, tools, layout, appearance,
       openPalette: (q = "") => setPalette(q), runTool, favorites, network, setTrail, openShortcuts: () => setShortcuts(true) }}>
-      <div className="app">
-        <nav className="sidebar" aria-label="Main">
-          <a className="brand" href="#/overview" title="NetworkTools">
-            <span className="brand-mark"><Icon name="brand" size={16} stroke={2.2} color="#fff" /></span><span className="lbl">NetworkTools</span>
-          </a>
-          <button type="button" className="cmdk" onClick={() => setPalette("")} title="Search or run a tool (Ctrl+K)" aria-label="Search or run a tool">
-            <Icon name="search" size={15} /><span className="lbl">Search or run a tool</span><span className="kbd lbl">Ctrl K</span>
-          </button>
+      <div className={`app ${rail ? "rail" : ""}`}>
+        <nav className="sidebar" aria-label="Main" {...ctxMenu(() => ({ label: "Sidebar", items: [railItem] }))}>
+          <div className="brand-row">
+            <a className="brand" href="#/overview" title="NetworkTools">
+              <span className="brand-mark"><Icon name="brand" size={16} color="#fff" /></span><span className="lbl">NetworkTools</span>
+            </a>
+            <button type="button" className="iconbtn rail-toggle" onClick={() => setRail(!rail)} aria-pressed={rail}
+              aria-label={rail ? "Expand sidebar" : "Collapse sidebar to icons"} title={`${rail ? "Expand sidebar" : "Collapse to icons"} (Ctrl+B)`}>
+              <Icon name={rail ? "arrow" : "back"} size={16} />
+            </button>
+          </div>
 
-          {MAIN_NAV.map(navLink)}
+          {NAV_GROUPS.map(([head, items]) => (
+            <div key={head} className="nav-grp" role="group" aria-label={head}>
+              <div className="nav-head"><span className="lbl">{head}</span></div>
+              {items.map(navLink)}
+            </div>
+          ))}
 
           {favTools.length > 0 && <>
             <div className="nav-head"><span className="lbl">Favorites</span></div>
@@ -265,7 +281,7 @@ export default function App() {
               return (
                 <a key={t.id} href={`#/tools/${t.id}`} title={t.name} className={on ? "active" : ""} aria-current={on ? "page" : undefined}
                   {...linkMenu(`#/tools/${t.id}`, t.name, ["-", { icon: "star", label: "Remove from favorites", onClick: () => favorites.toggle(t.id) }])}>
-                  <Icon name={t.icon} size={17} color={on ? "var(--accent)" : "currentColor"} /><span className="lbl ellipsis">{t.name}</span>
+                  <Icon name={t.icon} size={16} color={on ? "var(--accent)" : "currentColor"} /><span className="lbl ellipsis">{t.name}</span>
                 </a>
               );
             })}
@@ -274,9 +290,8 @@ export default function App() {
           <div className="nav-head"><span className="lbl">Tools</span><a className="all lbl" href="#/tools">All tools</a></div>
           {layout.sections.map((s, si) => {
             const on = activeSection?.id === s.id;
-            const notReady = s.tools.filter((t) => !t.ready).length;
             return (
-              <a key={s.id} href={sectionHref(s)} draggable title={`${s.name}. Drag to reorder; Alt+Up or Alt+Down also moves it.`}
+              <a key={s.id} href={sectionHref(s)} draggable title={`${s.name} · ${s.tools.length} tool${s.tools.length === 1 ? "" : "s"}. Drag to reorder; Alt+Up or Alt+Down also moves it.`}
                 className={`${on ? "active" : ""} ${dropCls(s.id)} ${drag === s.id ? "dragging" : ""}`} aria-current={on ? "page" : undefined}
                 onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; setDrag(s.id); }}
                 onDragEnd={() => { setDrag(null); setOver(null); }}
@@ -287,14 +302,19 @@ export default function App() {
                   { icon: "down", label: "Move down", hint: "Alt+Down", disabled: si === layout.sections.length - 1, onClick: () => layout.moveSection(s.id, si + 1) },
                   { icon: "refresh", label: "Reset sidebar order", title: "Put every section and tab back in the default order", onClick: layout.reset },
                 ])}>
-                <Icon name={s.icon} size={18} color={on ? "var(--accent)" : "currentColor"} /><span className="lbl">{s.name}</span>
-                {notReady > 0 && <span className="tooldot lbl" title={notReady === 1 ? "1 tool needs setup" : `${notReady} tools need setup`} aria-label={notReady === 1 ? "1 tool needs setup" : `${notReady} tools need setup`} />}
-                <span className="count lbl">{s.tools.length}</span>
+                <Icon name={s.icon} size={16} color={on ? "var(--accent)" : "currentColor"} /><span className="lbl">{s.name}</span>
               </a>
             );
           })}
 
           <div className="nav-foot">
+            {needSetup > 0 && (
+              <a href="#/settings/addons" className={`setup-link ${page === "settings" && arg === "addons" ? "active" : ""}`}
+                title={`${needSetup} tool${needSetup === 1 ? "" : "s"} need${needSetup === 1 ? "s" : ""} an add-on or a setting. Each section shows which.`}
+                {...linkMenu("#/settings/addons", "Finish setup", [{ icon: "install", label: "Install add-ons", onClick: () => go("tools/install_component") }])}>
+                <Icon name="install" size={16} /><span className="lbl">Finish setup</span><span className="pill setup">{needSetup}</span>
+              </a>
+            )}
             {FOOT_NAV.map(navLink)}
           </div>
         </nav>
@@ -303,6 +323,7 @@ export default function App() {
           <main className="main">
             <ErrorBoundary key={`${page}/${arg}`} page label={crumbText}><Page arg={arg} /></ErrorBoundary>
           </main>
+          <StatusBar running={running} alerts={counts.alerts} devices={counts.devices} fresh={counts.fresh} jobs={counts.jobs} />
         </div>
       </div>
       {palette !== null && <Palette initial={palette} onClose={() => setPalette(null)} />}
