@@ -42,16 +42,18 @@ export function useActiveNetwork(status: any) {
   return { value: active, options, set, reload: loadNets };
 }
 
-/** Slim bar above every page: where you are, the active network, activity, and engine state. */
 export interface Crumb { label: string; href?: string; onClick?: () => void }
 
+/** Light bar above every page, laid out like a Windows 11 title bar: a back trail (only when you are below a page),
+ * search in the middle, then the active network, activity and theme. Engine state and rights live in the status bar.
+ * Native app: this becomes the custom title bar (Mica), with the window controls after the theme button. */
 export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: number; alerts: number }) {
-  const { network, status, openShortcuts, go } = useApp();
+  const { network, openShortcuts, openPalette, go } = useApp();
   const [open, setOpen] = useState(false);
-  const iface = (status?.interfaces || []).find((i: any) => i.ip && !i.ip.startsWith("127.")) || status?.interfaces?.[0];
   return (
     <header className="topbar">
-      <nav className="crumbs" aria-label="Breadcrumb">
+      {/* the big page title already names the page, so a one-step trail is left out */}
+      <nav className="crumbs" aria-label="Breadcrumb" hidden={crumbs.length < 2}>
         {crumbs.map((c, i) => (
           <span key={i} className="crumb">
             {i > 0 && <span className="sep" aria-hidden="true">/</span>}
@@ -62,6 +64,9 @@ export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: 
           </span>
         ))}
       </nav>
+      <button type="button" className="cmdk" onClick={() => openPalette("")} title="Search or run a tool (Ctrl+K)" aria-label="Search or run a tool">
+        <Icon name="search" size={16} /><span className="lbl">Search devices, tools or an address</span><span className="kbd">Ctrl K</span>
+      </button>
       <div className="topbar-right">
         <label className="netpick" title="The network tools use by default">
           <Icon name="lan" size={15} />
@@ -89,19 +94,155 @@ export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: 
               { icon: "jobs", label: "Open Run history", onClick: () => go("jobs") },
               { icon: "gauge", label: "Open Monitor alerts", onClick: () => go("monitor/alerts") },
             ] }))}>
-            <Icon name="bell" size={17} />
+            <Icon name="bell" size={16} />
             {running + alerts > 0 && <span className={`badge ${alerts ? "warn" : ""}`}>{running + alerts}</span>}
           </button>
           {open && <Activity onClose={() => setOpen(false)} />}
         </div>
         <ThemeMenu />
-        {status && !status.admin && /windows/i.test(status.platform || "") && <RestartAdmin chip />}
-        <button type="button" className="iconbtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={openShortcuts}><Icon name="keyboard" size={17} /></button>
-        <span className="engine-dot" role="status" aria-label={status ? "Engine connected" : "Connecting to engine"} title={status ? `Engine running${iface?.ip ? ` · ${iface.ip}` : ""}${status.admin ? " · admin" : " · standard user"} · v${status.version}` : "Connecting to engine"}>
-          <span className="led" style={{ background: status ? "var(--ok)" : "var(--warn)" }} />
-        </span>
+        <button type="button" className="iconbtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={openShortcuts}><Icon name="keyboard" size={16} /></button>
       </div>
     </header>
+  );
+}
+
+const agoText = (ts: number | null | undefined) => { const a = ago(ts); return a === "now" ? "just now" : a === "—" ? "never" : /\d+ (min|h)$/.test(a) ? `${a} ago` : a; };
+const fullDate = (ts: number | null | undefined) => (ts ? new Date(ts * 1000).toLocaleString() : "");
+
+/** 28 px bar along the bottom, like VS Code or Wireshark. Left: engine, rights, active network and interface.
+ * Right: devices, runs in progress (click for progress and Stop), unread alerts, and the last discovery.
+ * Every item is a left-click shortcut; right-click menus hold the rest (they map onto native context menus). */
+export function StatusBar({ running, alerts, devices, fresh, jobs }: { running: number; alerts: number; devices: number; fresh: number; jobs: Job[] }) {
+  const { status, network, go, runTool, toast } = useApp();
+  const [runsOpen, setRunsOpen] = useState(false);
+  const [admin, setAdmin] = useState(false);
+  const iface = (status?.interfaces || []).find((i: any) => i.subnet === network.value)
+    || (status?.interfaces || []).find((i: any) => i.ip && !String(i.ip).startsWith("127.")) || status?.interfaces?.[0];
+  const netLabel = network.options.find((o) => o.value === network.value)?.label;
+  const lastScan = jobs.find((j) => j.tool === "lan_discovery" && j.status === "done");
+  const scanning = jobs.some((j) => j.tool === "lan_discovery" && (j.running || j.status === "running"));
+  const canElevate = status && !status.admin && /windows/i.test(status.platform || "");
+  const scan = () => runTool("lan_discovery", network.value ? { network: network.value } : {});
+  const copy = (text: string, what: string) => { navigator.clipboard?.writeText(text).then(() => toast(`${what} copied`)).catch(() => {}); };
+  return (
+    <footer className="statusbar" role="contentinfo" aria-label="Status">
+      <button type="button" className="sb-item" onClick={() => go("settings/addons")}
+        title={status ? `Engine running · version ${status.version} · ${status.platform}` : "Waiting for the engine to answer"}
+        {...ctxMenu(() => ({ label: "Engine", head: status ? `NetworkTools ${status.version}` : "Engine", items: [
+          { icon: "settings", label: "Open This PC settings", onClick: () => go("settings/addons") },
+          { icon: "copy", label: "Copy version", disabled: !status, onClick: () => copy(`NetworkTools ${status.version} · ${status.platform}`, "Version") },
+        ] }))}>
+        <span className={`led ${status ? "ok" : "warn"}`} />{status ? "Engine running" : "Connecting…"}
+      </button>
+      {status && (
+        <button type="button" className={`sb-item ${status.admin ? "" : "sb-warn"}`} onClick={() => (canElevate ? setAdmin(true) : go("settings/addons"))}
+          title={status.admin ? "Running as administrator: every tool has full rights"
+            : "Running as a standard user: some process details, SYN scans, packet capture and clean-up need admin rights. Click to restart as administrator."}
+          {...ctxMenu(() => ({ label: "Rights", items: [
+            { icon: "lock", label: "Restart as administrator", disabled: !canElevate, onClick: () => setAdmin(true) },
+            { icon: "settings", label: "Open This PC settings", onClick: () => go("settings/addons") },
+          ] }))}>
+          <Icon name={status.admin ? "shield" : "lock"} size={13} />{status.admin ? "Administrator" : "Standard user"}
+        </button>
+      )}
+      {network.value && (
+        <button type="button" className="sb-item" onClick={() => go("owned")} title={`Active network: ${network.value}${netLabel ? ` · ${netLabel}` : ""}${iface ? `\nInterface: ${iface.name} · ${iface.ip}` : ""}\nRight-click to switch`}
+          {...ctxMenu(() => ({ label: "Active network", width: 260, items: [
+            { heading: "Active network" },
+            ...network.options.map((o) => ({ label: `${o.value} · ${o.label}`, checked: o.value === network.value, onClick: () => network.set(o.value) })),
+            "-",
+            { icon: "copy", label: "Copy network", onClick: () => copy(network.value, "Network") },
+            ...(iface?.ip ? [{ icon: "copy", label: `Copy this PC's address (${iface.ip})`, onClick: () => copy(iface.ip, "Address") }] : []),
+            { icon: "shield", label: "Manage networks", onClick: () => go("owned") },
+          ] }))}>
+          <Icon name="lan" size={13} /><span className="mono">{network.value}</span>
+          {iface && <span className="sb-dim">{iface.name}{iface.ip ? ` · ${iface.ip}` : ""}</span>}
+        </button>
+      )}
+
+      <span className="sb-spacer" />
+
+      <button type="button" className="sb-item" onClick={() => go("devices")} title={fresh ? `${devices} devices, ${fresh} new since you last looked` : `${devices} devices found`}
+        {...ctxMenu(() => ({ label: "Devices", items: [
+          { icon: "devices", label: "Open Devices", onClick: () => go("devices") },
+          { icon: "refresh", label: "Scan network now", disabled: scanning, onClick: scan },
+        ] }))}>
+        <Icon name="devices" size={13} />{devices} device{devices === 1 ? "" : "s"}{fresh > 0 && <span className="sb-new">{fresh} new</span>}
+      </button>
+      <div className="sb-wrap">
+        <button type="button" className={`sb-item ${running ? "sb-busy" : ""}`} aria-expanded={runsOpen} onClick={() => setRunsOpen(!runsOpen)}
+          title={running ? "Runs in progress: click for progress and Stop" : "Nothing running. Click for recent runs."}
+          {...ctxMenu(() => ({ label: "Runs", items: [
+            { icon: "jobs", label: running ? "Show runs in progress" : "Show recent runs", onClick: () => setRunsOpen(true) },
+            { icon: "jobs", label: "Open Run history", onClick: () => go("jobs") },
+          ] }))}>
+          {running ? <span className="spinner" aria-hidden="true" /> : <Icon name="play" size={12} />}
+          {running ? `${running} running` : "Nothing running"}
+        </button>
+        {runsOpen && <RunsPopover onClose={() => setRunsOpen(false)} />}
+      </div>
+      {alerts > 0 && (
+        <button type="button" className="sb-item sb-warn" onClick={() => go("monitor/alerts")} title="Unread alerts from Monitor and Network watch"
+          {...ctxMenu(() => ({ label: "Alerts", items: [
+            { icon: "gauge", label: "Open Monitor alerts", onClick: () => go("monitor/alerts") },
+            { icon: "check", label: "Mark all as read", onClick: clearBell },
+          ] }))}>
+          <Icon name="bell" size={13} />{alerts} alert{alerts === 1 ? "" : "s"}
+        </button>
+      )}
+      <button type="button" className="sb-item" onClick={() => (lastScan ? go(`jobs/${lastScan.id}`) : scan())}
+        title={scanning ? "Discovery is running" : lastScan ? `Last discovery ${fullDate(lastScan.finished || lastScan.started)}. Click for its results.` : "No discovery yet. Click to scan the active network."}
+        {...ctxMenu(() => ({ label: "Discovery", items: [
+          { icon: "refresh", label: "Scan network now", disabled: scanning, onClick: scan },
+          { icon: "jobs", label: "Open last discovery", disabled: !lastScan, onClick: () => lastScan && go(`jobs/${lastScan.id}`) },
+        ] }))}>
+        <Icon name="discover" size={13} />{scanning ? "Scanning…" : `Last scan ${agoText(lastScan ? lastScan.finished || lastScan.started : null)}`}
+      </button>
+      {admin && (
+        <ConfirmDialog title="Restart as administrator?" confirm="Restart" danger={false} onClose={() => setAdmin(false)}
+          onConfirm={async () => { const r = await post<any>("/api/restart-admin", {}); toast(r.message); }}>
+          <span className="muted">Windows will ask for permission. NetworkTools then opens again in a new browser tab with full rights; running tools in this tab stop.</span>
+        </ConfirmDialog>
+      )}
+    </footer>
+  );
+}
+
+/** What is running now, with progress text, Stop and Cancel; recent runs when nothing is. Opens from the status bar. */
+function RunsPopover({ onClose }: { onClose: () => void }) {
+  const { tools } = useApp();
+  const [jobs, setJobs] = useState<Job[] | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const loadAll = useCallback(() => { api<Job[]>("/api/jobs").then(setJobs).catch(() => setJobs([])); }, []);
+  useEffect(() => { loadAll(); return onEvent((m) => { if (m.type === "job" || m.type === "jobs_cleared") loadAll(); }); }, [loadAll]);
+  useEffect(() => {
+    const f = (e: MouseEvent) => { if (ref.current && !ref.current.parentElement!.contains(e.target as Node) && !(e.target as HTMLElement).closest?.(".ctxmenu")) onClose(); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector(".ctxmenu")) onClose(); };
+    addEventListener("mousedown", f); addEventListener("keydown", k);
+    return () => { removeEventListener("mousedown", f); removeEventListener("keydown", k); };
+  }, [onClose]);
+  const tool = (id: string) => tools.find((t) => t.id === id);
+  const live = (jobs || []).filter((j) => j.running || j.status === "running");
+  const list = live.length ? live : (jobs || []).slice(0, 5);
+  return (
+    <div className="popover runs" ref={ref} role="dialog" aria-label="Runs">
+      <div className="pop-head">{live.length ? <>Running <span className="muted">{live.length}</span></> : "Recent runs"}<a href="#/jobs" onClick={onClose}>Run history</a></div>
+      {jobs === null && <div className="skeleton-list"><span className="skel" /><span className="skel" /></div>}
+      {jobs && list.length === 0 && <div className="muted pop-empty">No runs yet.</div>}
+      {list.map((j) => {
+        const on = j.running || j.status === "running";
+        return (
+          <div key={j.id} className="act-row">
+            <a className="grow" href={`#/jobs/${j.id}`} onClick={onClose}><b>{tool(j.tool)?.name || j.tool}</b>
+              <small className="ellipsis">{j.summary || j.error || (on ? "Working…" : "")} · {agoText(j.started)}</small></a>
+            {on ? <span className="row" style={{ gap: 4 }}>
+              {tool(j.tool)?.stoppable && <Btn sm icon="stop" onClick={() => post(`/api/jobs/${j.id}/stop`, {}).catch(() => {})} title="Finish now and keep the results">Stop</Btn>}
+              <Btn sm kind="ghost" icon="x" onClick={() => post(`/api/jobs/${j.id}/cancel`, {}).catch(() => {})} title="Abandon this run">Cancel</Btn>
+            </span> : statusChip(j.status, j.running)}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

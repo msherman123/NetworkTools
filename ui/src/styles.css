@@ -1266,3 +1266,81 @@ tr[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 
 /* elevation: cards use --shadow (soft in light themes, none in dark); menus, pop-overs and dialogs use --pop */
 .ctxmenu, .infotip-pop, .popover, .dialog, .modal, .palette, .toast { box-shadow: var(--pop); }
+
+/* ---- shell v2: light top bar, status bar, calmer sidebar with an icon rail (review item 2) ---- */
+/* sidebar */
+.sidebar { width: 232px; padding: var(--sp-3) var(--sp-2) var(--sp-2); gap: 1px; transition: width .15s ease; }
+.brand-row { display: flex; align-items: center; gap: 4px; padding: 0 0 var(--sp-2) 4px; }
+.brand-row .brand { flex: 1; min-width: 0; padding: 0 4px; height: 36px; font-size: var(--fs-title); }
+.rail-toggle { width: 28px; height: 28px; color: var(--text3); flex: none; }
+.rail-toggle:hover { color: var(--text); }
+.nav-grp { display: flex; flex-direction: column; gap: 1px; }
+.nav-head { padding: var(--sp-4) 12px 4px; font-size: var(--fs-caption); font-weight: 600; letter-spacing: 0; color: var(--text3); }
+.nav-grp:first-of-type .nav-head { padding-top: 4px; }
+.sidebar a, .sidebar .grp button { height: 34px; gap: 12px; padding: 0 10px; border-radius: var(--r-sm); font-size: var(--fs-body); }
+.sidebar a.active { font-weight: 600; }
+/* Windows 11 style selection: a short accent bar on the left of the selected item */
+.sidebar a.active::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--accent); }
+.sidebar .pill.setup { background: var(--warn-soft, var(--surface2)); color: var(--text); font-weight: 600; }
+.sidebar .setup-link { color: var(--text); }
+.sidebar .setup-link svg { color: var(--warn); }
+.nav-foot { padding-top: var(--sp-3); border-top: 1px solid var(--border); margin-top: auto; }
+.sidebar .nav-head + a, .nav-foot { flex-shrink: 0; }
+
+/* icon rail: chosen (Ctrl+B, the toggle, right-click) or forced by a narrow window */
+.app.rail .sidebar { width: 56px; padding: var(--sp-3) 8px var(--sp-2); }
+.app.rail .sidebar .lbl, .app.rail .sidebar .count, .app.rail .sidebar .grip, .app.rail .nav-head .lbl, .app.rail .nav-head a.all { display: none; }
+.app.rail .nav-head { padding: 6px 0; margin: 6px 6px 4px; border-top: 1px solid var(--border); }
+.app.rail .nav-grp:first-of-type .nav-head { display: none; }
+.app.rail .sidebar a, .app.rail .sidebar .grp button { justify-content: center; padding: 0; height: 34px; }
+.app.rail .brand-row { flex-direction: column; padding: 0 0 var(--sp-2); gap: 6px; }
+.app.rail .brand-row .brand { justify-content: center; padding: 0; flex: none; }
+.app.rail .sidebar .pill { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; }
+.app.rail .sidebar .ticon { display: inline-flex; }
+@media (max-width: 1100px) {
+  .sidebar { width: 56px; padding: var(--sp-3) 8px var(--sp-2); }
+  .nav-head .lbl, .nav-head a.all { display: none; }
+  .nav-head { display: flex; padding: 6px 0; margin: 6px 6px 4px; border-top: 1px solid var(--border); }
+  .nav-grp:first-of-type .nav-head { display: none; }
+  .sidebar a { height: 34px; }
+  .brand-row { flex-direction: column; padding: 0 0 var(--sp-2); gap: 6px; }
+  .brand-row .brand { justify-content: center; padding: 0; flex: none; }
+  .rail-toggle { display: none; }
+}
+
+/* top bar: a back trail on the left only below a page, search in the middle, quick controls on the right */
+.topbar { height: 44px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 440px) minmax(0, 1fr); gap: var(--sp-4);
+  padding: 0 var(--sp-3) 0 var(--sp-6); border-bottom: 1px solid var(--border); background: var(--bg); }
+.crumbs[hidden] { display: flex; visibility: hidden; }
+.topbar .cmdk { margin: 0; padding: 0 10px 0 12px; justify-content: flex-start; height: 30px; width: 100%; border-radius: var(--r-md); background: var(--surface); font-size: var(--fs-body); color: var(--text3); }
+.topbar .cmdk .lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar .cmdk .kbd { margin-left: auto; }
+.topbar-right { justify-self: end; gap: 4px; }
+.topbar .iconbtn { width: 32px; height: 32px; }
+.topbar .netpick { height: 30px; }
+@media (max-width: 1100px) { .topbar { grid-template-columns: minmax(0, 1fr) minmax(160px, 320px) auto; padding: 0 8px 0 16px; } .topbar .cmdk .kbd { display: none; } }
+
+/* status bar */
+.main-col { position: relative; }
+.statusbar { height: 28px; flex: none; display: flex; align-items: stretch; gap: 2px; padding: 0 var(--sp-2); border-top: 1px solid var(--border);
+  background: var(--nav); color: var(--text2); font-size: var(--fs-caption); line-height: 1; white-space: nowrap; overflow: visible; position: relative; z-index: 15; }
+.sb-item { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: 0; min-width: 0; }
+.sb-item:hover { background: var(--nav-hover, var(--surface2)); color: var(--text); }
+.sb-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sb-item svg { flex: none; color: var(--text3); }
+.sb-item .led { width: 7px; height: 7px; }
+.sb-item .led.ok { background: var(--ok); }
+.sb-item .mono { font-family: var(--font-mono); }
+.sb-dim { color: var(--text3); overflow: hidden; text-overflow: ellipsis; }
+.sb-warn, .sb-warn svg { color: var(--warn); }
+.sb-new { margin-left: 2px; padding: 2px 6px; border-radius: 999px; background: var(--warn-soft, var(--surface2)); color: var(--text); font-weight: 600; }
+.sb-busy { color: var(--text); }
+.sb-spacer { flex: 1; }
+.sb-wrap { position: relative; display: inline-flex; }
+.popover.runs { right: 0; bottom: 34px; width: 380px; max-height: 60vh; overflow-y: auto; }
+.popover.runs .act-row a.grow { color: var(--text); text-decoration: none; flex: 1; }
+.popover.runs .act-row small { display: block; color: var(--text2); font-size: 12px; }
+.spinner { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--border2); border-top-color: var(--accent); animation: nt-spin .8s linear infinite; flex: none; }
+@keyframes nt-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } .sidebar { transition: none; } }
+@media (max-width: 900px) { .sb-dim { display: none; } }
