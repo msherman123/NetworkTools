@@ -10,6 +10,7 @@ import { statusChip } from "../jobview";
 import { Btn, Chip, deviceName, realName, Tile } from "../ui";
 import { openPorts, webPort } from "./Devices";
 import { DevicePanel, SEV_TONE, useOverview, Watching } from "./Overview";
+import { Live, Progress, RunButton } from "../jobs";
 
 /* Overview, "Console" design: the network's identity and health up top, then one console card with internet
  * health and the programs talking to the internet on the left, the island map in the middle and what needs a look (or the selected device) on the
@@ -339,23 +340,17 @@ function QuickConnect({ devices, menu, go, act }: { devices: Device[]; menu: (d:
   );
 }
 
-/** Scan network, or while a scan runs: a spinning icon, the phase and how far it got, filling the button left to right.
- * Clicking a running scan opens it in Run history. */
-function ScanButton({ scanning, onClick }: { scanning: { done: number; total: number; text: string } | null; onClick: () => void }) {
-  if (!scanning) return <Btn kind="primary" icon="refresh" onClick={onClick}>Scan network</Btn>;
-  const pct = scanning.total ? Math.round((scanning.done / scanning.total) * 100) : 0;
-  const ident = /identif/i.test(scanning.text);
-  // the ping sweep reports progress; the name lookup after it doesn't, so it reads "Finding names" without a number
-  const naming = !ident && scanning.total > 0 && scanning.done >= scanning.total;
-  const phase = ident ? "Identifying" : naming ? "Finding names" : "Scanning";
-  return (
-    <button type="button" className="btn primary scan-btn running" onClick={onClick} aria-live="polite"
-      title={`${phase}${scanning.total ? `: ${scanning.done} of ${scanning.total}` : ""}. Click to watch the scan.`}>
-      <span className="scan-fill" style={{ width: `${pct}%` }} />
-      <Icon name="refresh" size={16} />{phase}…{scanning.total > 0 && !naming && <span className="scan-pct">{pct}%</span>}
-    </button>
-  );
+/** Scan network, or while a scan runs: the phase and how far it got, filling the button left to right.
+ * Clicking a running scan opens it in Run history; right-click has Cancel. */
+function ScanButton({ scanning, onClick }: { scanning: Live | undefined; onClick: () => Promise<any> | void }) {
+  return <RunButton live={scanning} run={onClick} icon="refresh" label="Scan network" name="Network scan" phase={scanPhase} />;
 }
+// the ping sweep reports progress; the name lookup after it doesn't, so it reads "Finding names" without a number
+const scanPhase = (p: Progress | null) => {
+  const ident = /identif/i.test(p?.text || "");
+  const naming = !ident && !!p && p.total > 0 && p.done >= p.total;
+  return { text: ident ? "Identifying" : naming ? "Finding names" : "Scanning", pct: !naming };
+};
 
 /** Optional setup steps, at the bottom of the page. Each can be skipped, or all hidden; the choice is remembered. */
 function SetupStrip({ items }: { items: { id: string; text: string; sub: string; act: () => void }[] }) {

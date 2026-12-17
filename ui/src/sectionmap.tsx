@@ -4,7 +4,8 @@ import { Icon } from "./icons";
 import { ctxMenu, MenuSpec } from "./menu";
 import { categorize, Category, catOf, ipNum, MapPrefs, nodeIcon } from "./netmap";
 import { connectOptions, ConnectOption, openPorts } from "./pages/Devices";
-import { Btn, Chip, deviceName, realName } from "./ui";
+import { Chip, deviceName, realName } from "./ui";
+import { RunButton, useRunning } from "./jobs";
 
 /* ---------------------------------------------------------------------------------------------
  * Section map: one device type opened up from the main map (click an island, a section label or
@@ -16,7 +17,7 @@ import { Btn, Chip, deviceName, realName } from "./ui";
 export function SectionMap({ cat, devices, gateway, prefs, selected, onSelect, onOpen, onBack, deviceMenu, onConnectOpt, onIdentify }: {
   cat: Category; devices: Device[]; gateway: Device | null; prefs: MapPrefs; selected: number | null;
   onSelect: (id: number | null) => void; onOpen: (d: Device) => void; onBack: () => void; deviceMenu: (d: Device) => MenuSpec;
-  onConnectOpt: (d: Device, o: ConnectOption) => void; onIdentify?: (ds: Device[]) => void;
+  onConnectOpt: (d: Device, o: ConnectOption) => void; onIdentify?: (ds: Device[]) => Promise<any> | void;
 }) {
   const c = catOf(cat);
   const pass = (d: Device) => prefs.filter === "all" || (prefs.filter === "mine" && d.owned) || (prefs.filter === "new" && !!d.is_new) || (prefs.filter === "unlabelled" && !d.owned);
@@ -27,6 +28,7 @@ export function SectionMap({ cat, devices, gateway, prefs, selected, onSelect, o
     return () => removeEventListener("keydown", f);
   }, [onBack, selected]);
   const noPorts = items.filter((d) => openPorts(d).length === 0);
+  const identifying = useRunning("identify_devices");
 
   return (
     <div className="smap" onContextMenu={(e) => { if (!(e.target as HTMLElement).closest(".sm-card")) e.preventDefault(); }}>
@@ -36,10 +38,10 @@ export function SectionMap({ cat, devices, gateway, prefs, selected, onSelect, o
         <span className="sm-title"><span className="nm-swatch" style={{ background: c.color, borderRadius: "50%" }} />{c.label}<b>{items.length}</b></span>
         <span className="grow" />
         {onIdentify && (cat === "other" || noPorts.length > 0) && items.length > 0 && (
-          <Btn sm icon="discover" onClick={() => onIdentify(cat === "other" ? items : noPorts)}
-            title="Checks a few telling ports and looks up names, then sorts each device by type">
-            {cat === "other" ? `Identify these ${items.length}` : `Check ports on ${noPorts.length}`}
-          </Btn>
+          <RunButton sm kind="secondary" icon="discover" live={identifying} busy="Identifying" name="Identify devices"
+            run={() => onIdentify(cat === "other" ? items : noPorts)}
+            title="Checks a few telling ports and looks up names, then sorts each device by type"
+            label={cat === "other" ? `Identify these ${items.length}` : `Check ports on ${noPorts.length}`} />
         )}
       </div>
 

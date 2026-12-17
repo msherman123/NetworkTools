@@ -1536,11 +1536,37 @@ button.nm-group.link:hover, button.nm-group.link:focus-visible { color: var(--ac
 .topbar .backnav:disabled { color: var(--text3); opacity: .45; cursor: default; }
 .topbar .backnav:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* Scan network button while a scan runs */
-.scan-btn.running { position: relative; overflow: hidden; min-width: 150px; justify-content: center; }
-.scan-btn.running > :not(.scan-fill) { position: relative; z-index: 1; }
-.scan-btn .scan-fill { position: absolute; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--btn-text, #fff) 22%, transparent); transition: width .4s ease; z-index: 0; }
-.scan-btn.running svg { animation: scan-spin 1s linear infinite; }
-.scan-btn .scan-pct { font-variant-numeric: tabular-nums; opacity: .9; }
-@keyframes scan-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .scan-btn.running svg { animation: none; } }
+
+/* ---- Job status everywhere: busy buttons, status bar runs, toasts with a link -------------------------------
+   A button that started a job shows it on itself: spinner, what it is doing, percent, and a fill growing left to
+   right (a sliding band when the tool can't say how far it is). The status bar's runs item names the run and its
+   percent with a 2 px bar under it, and flashes once when a new run starts. */
+.run-btn.running { position: relative; overflow: hidden; min-width: 150px; justify-content: center; cursor: pointer; }
+.run-btn.running > :not(.run-fill) { position: relative; z-index: 1; }
+.run-btn .run-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: color-mix(in srgb, currentColor 18%, transparent); transition: width .4s ease; z-index: 0; }
+.run-btn.indet .run-fill { width: 35%; animation: nt-slide 1.6s ease-in-out infinite; }
+.run-btn .run-spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; animation: nt-spin .8s linear infinite; flex: none; }
+.run-btn .run-pct { font-variant-numeric: tabular-nums; opacity: .9; }
+.run-btn.sm.running { min-width: 110px; }
+@keyframes nt-slide { 0% { left: -35%; } 100% { left: 100%; } }
+
+.sb-runs { position: relative; }
+.sb-runs .sb-runname { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.sb-pct { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.sb-bar, .run-bar { position: absolute; left: 8px; right: 8px; bottom: 3px; height: 2px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.sb-bar > span, .run-bar > span { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 2px; transition: width .4s ease; }
+.sb-bar.indet > span, .run-bar.indet > span { width: 30% !important; animation: nt-slide 1.6s ease-in-out infinite; }
+.run-bar { position: relative; display: block; left: 0; right: 0; bottom: 0; margin-top: 6px; }
+.sb-flash { animation: sb-flash 1.6s ease-out 1; }
+@keyframes sb-flash { 0%, 30% { background: color-mix(in srgb, var(--accent) 28%, transparent); } 100% { background: transparent; } }
+
+.toast { bottom: 40px; display: flex; align-items: center; gap: var(--sp-3); }
+.toast.bad { border-color: var(--bad); }
+.toast .toast-msg { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast .toast-link { font-weight: 600; white-space: nowrap; }
+.toast .toast-x { flex: none; }
+@media (prefers-reduced-motion: reduce) {
+  .run-btn .run-spin { animation-duration: 2.4s; }
+  .run-btn.indet .run-fill, .sb-bar.indet > span, .run-bar.indet > span { animation: none; left: 0; width: 100% !important; opacity: .5; }
+  .sb-flash { animation: none; }
+}

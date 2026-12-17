@@ -8,6 +8,7 @@ import { Crumb, Shortcuts, StatusBar, Topbar, useActiveNetwork, useFavorites } f
 import { closeLayersFrom, closeTopLayer, labelStep, startOver, useLayers } from "./nav";
 import { ctxMenu, MenuEntry, MenuHost } from "./menu";
 import { AddrContextMenus } from "./grid";
+import { onJobFinished, onJobStarted } from "./jobs";
 import Overview from "./pages/Overview";
 import Devices from "./pages/Devices";
 import Connect from "./pages/Connect";
@@ -26,8 +27,11 @@ export interface Section {
   layout: "tabs" | "menu"; tools: Tool[];
 }
 
+/** A link at the end of a toast, e.g. "View" a run that just finished. */
+export interface ToastLink { label: string; href: string }
+
 interface Ctx {
-  go: (path: string) => void; toast: (msg: string, tone?: "ok" | "bad") => void; status: any; refreshStatus: () => void;
+  go: (path: string) => void; toast: (msg: string, tone?: "ok" | "bad", link?: ToastLink) => void; status: any; refreshStatus: () => void;
   theme: string; setTheme: (t: string) => void; tools: Tool[]; layout: ReturnType<typeof useToolLayout>;
   appearance: ReturnType<typeof useAppearance>; openPalette: (q?: string) => void;
   runTool: (id: string, params: Record<string, any>, autorun?: boolean) => void;
@@ -119,7 +123,14 @@ export default function App() {
   // the sidebar folded to an icon rail (remembered); narrow windows fold it anyway
   const [rail, setRailState] = useState(() => localStorage.getItem("nt-rail") === "1");
   const setRail = useCallback((on: boolean) => { setRailState(on); localStorage.setItem("nt-rail", on ? "1" : "0"); }, []);
-  const [toastMsg, setToastMsg] = useState<{ msg: string; tone: string } | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ msg: string; tone: string; link?: ToastLink; n: number } | null>(null);
+  const toastN = useRef(0);
+  /** One toast at a time; a newer one replaces the older, and only its own timer clears it. */
+  const showToast = useCallback((msg: string, tone: string, link: ToastLink | undefined, ms: number) => {
+    const n = ++toastN.current;
+    setToastMsg({ msg, tone, link, n });
+    setTimeout(() => setToastMsg((t) => (t && t.n === n ? null : t)), ms);
+  }, []);
   const [palette, setPalette] = useState<string | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
   const [trail, setTrail] = useState<string | null>(null);
@@ -151,12 +162,11 @@ export default function App() {
     if (m.type === "hello") { refreshStatus(); refreshCounts(); }
     if (m.type === "job" || m.type === "devices_changed" || m.type === "alerts_changed") refreshCounts();
     // an add-on finished installing: tools that needed it may be ready now
-    if (m.type === "job" && m.job?.tool === "install_component" && m.job.status && m.job.status !== "running") refreshStatus();
+    if (m.type === "job" && (m.job?.tool === "install_component" || m.job?.tool === "mac_vendor") && m.job.status && m.job.status !== "running") refreshStatus();
     if (m.type === "alert") {
       refreshCounts();
       const a = m.alert;
-      setToastMsg({ msg: `${a.title}. ${a.detail}`, tone: a.level === "bad" ? "bad" : "ok" });
-      setTimeout(() => setToastMsg(null), 8000);
+      showToast(`${a.title}. ${a.detail}`, a.level === "bad" ? "bad" : "ok", undefined, 8000);
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         try { new Notification(`NetworkTools: ${a.title}`, { body: a.detail, tag: `nt-${a.id}` }); } catch { /* not supported */ }
       }
@@ -164,10 +174,22 @@ export default function App() {
   }), [refreshCounts, refreshStatus]);
 
   const go = useCallback((p: string) => { location.hash = `#/${p}`; }, []);
-  const toast = useCallback((msg: string, tone: "ok" | "bad" = "ok") => {
-    setToastMsg({ msg, tone });
-    setTimeout(() => setToastMsg(null), 5000);
-  }, []);
+  const toast = useCallback((msg: string, tone: "ok" | "bad" = "ok", link?: ToastLink) => showToast(msg, tone, link, link ? 8000 : 5000), [showToast]);
+  // Runs started from a button or menu say when they finish, unless that run (or its tool page) is on screen already.
+  // Cancelled runs stay quiet: the person did that themselves.
+  useEffect(() => onJobFinished(({ job, mine }) => {
+    if (!mine || job.status === "cancelled") return;
+    const h = location.hash;
+    if (h.includes(job.id) || h === `#/tools/${job.tool}` || (job.tool === "investigate" && h.startsWith("#/investigate"))) return;
+    const name = tools.find((t) => t.id === job.tool)?.name || job.tool;
+    const link = { label: "View", href: `#/jobs/${job.id}` };
+    if (job.status === "failed") toast(`${name} failed${job.error ? `: ${job.error}` : ""}`, "bad", link);
+    else toast(`${name} finished${job.summary ? `: ${job.summary}` : ""}`, "ok", link);
+  }), [tools, toast]);
+  useEffect(() => onJobStarted((j) => {
+    const name = tools.find((t) => t.id === j.tool)?.name || j.tool;
+    toast(`${name} started. Progress shows at the bottom right.`, "ok", { label: "Watch", href: `#/jobs/${j.id}` });
+  }), [tools, toast]);
   /** Open a tool with some settings filled in, and optionally start it straight away. */
   const runTool = useCallback((id: string, params: Record<string, any>, autorun = true) => {
     sessionStorage.setItem("nt-pending-run", JSON.stringify({ tool: id, params, autorun }));
@@ -336,7 +358,13 @@ export default function App() {
       <Welcome />
       <MenuHost />
       <AddrContextMenus />
-      {toastMsg && <div className="toast" role="status" style={{ borderColor: toastMsg.tone === "bad" ? "var(--bad)" : "var(--border2)" }}>{toastMsg.msg}</div>}
+      {toastMsg && (
+        <div className={`toast ${toastMsg.tone === "bad" ? "bad" : ""}`} role="status">
+          <span className="toast-msg">{toastMsg.msg}</span>
+          {toastMsg.link && <a className="toast-link" href={toastMsg.link.href} onClick={() => setToastMsg(null)}>{toastMsg.link.label}</a>}
+          <button type="button" className="iconbtn xs toast-x" aria-label="Dismiss" onClick={() => setToastMsg(null)}><Icon name="x" size={12} /></button>
+        </div>
+      )}
     </AppCtx.Provider>
   );
 }

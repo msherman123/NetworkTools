@@ -4,6 +4,7 @@ import { ago, api, clock, dedupeJobs, del, Device, Job, JobEvent, onEvent, patch
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { JobView, statusChip } from "../jobview";
+import { Live, RunButton, startJob, useLive, useLiveJobs } from "../jobs";
 import { AddrMenu, DataGrid, MenuItem, RowMenu } from "../grid";
 import { Btn, Chip, Collapsible, deviceIcon, Empty, inCidr, PageHead, realName, Tile } from "../ui";
 import { BackButton, closeLayersFrom, useBackLayer, useLayers } from "../nav";
@@ -30,6 +31,7 @@ export default function Investigate({ arg }: { arg?: string }) {
   const [nullSession, setNullSession] = useState(form.nullSession);
   const [defaultCreds, setDefaultCreds] = useState(form.defaultCreds);
   const [jobId, setJobId] = useState<string | null>(null);
+  const liveDossier = useLive(jobId);
   const [job, setJob] = useState<Job | null>(null);
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [history, setHistory] = useState<Job[]>([]);
@@ -100,7 +102,7 @@ export default function Investigate({ arg }: { arg?: string }) {
     e?.preventDefault();
     const tgt = overrideTarget ?? target;
     try {
-      const r = await post("/api/jobs", { tool: "investigate", params: { target: tgt, username: user, password, snmp_community: community, check_cves: checkCves, null_session: nullSession, check_default_creds: defaultCreds } });
+      const r = await startJob("investigate", { target: tgt, username: user, password, snmp_community: community, check_cves: checkCves, null_session: nullSession, check_default_creds: defaultCreds });
       setEvents([]); setOpened(null); setJob(r); setJobId(r.id);
     } catch (x: any) { toast(x.message, "bad"); }
   };
@@ -128,7 +130,8 @@ export default function Investigate({ arg }: { arg?: string }) {
         <form onSubmit={start} className="row wrap" style={{ gap: 12, alignItems: "flex-end" }}>
           <label className="field" style={{ flex: "1 1 360px" }}><span>IP, host name or range</span><input ref={targetInput} className="input mono" required value={target}
             onKeyDown={(e) => { if (e.key === "Escape" && jobId) { e.preventDefault(); backToStart(); } }} placeholder="192.168.1.20 or 192.168.1.0/24" onChange={(e) => setTarget(e.target.value)} /></label>
-          <Btn type="submit" kind="primary" icon="investigate" disabled={running}>{running ? "Building dossier…" : "Build dossier"}</Btn>
+          {running && liveDossier ? <RunButton live={liveDossier} run={() => {}} label="Build dossier" busy="Building dossier" name="Dossier" />
+            : <Btn type="submit" kind="primary" icon="investigate" disabled={running}>{running ? "Building dossier…" : "Build dossier"}</Btn>}
         </form>
         <div style={{ marginTop: 16 }}>
           <Collapsible variant="inline" title="Advanced checks" hint={advNote} open={showAdv} onToggle={setShowAdv}>
@@ -1076,10 +1079,11 @@ function MoreTools({ ip, snmp, onData }: { ip: string; snmp: boolean; onData: (f
   const list = DOSSIER_TOOLS.filter((d) => (d.when !== "snmp" || snmp) && tools.some((t) => t.id === d.tool));
   const load = () => api<Job[]>("/api/jobs").then((all) => setJobs(all.filter((j) => list.some((d) => d.tool === j.tool && j.params?.[d.target] === ip)))).catch(() => {});
   useEffect(() => { load(); return onEvent((m) => { if (m.type === "job" && list.some((d) => d.tool === m.job.tool)) load(); }); }, [ip, snmp, tools.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const liveJobs = useLiveJobs();
   const latest = (tool: string) => jobs.filter((j) => j.tool === tool).sort((a, b) => b.started - a.started)[0];
   useEffect(() => { onData((e) => ({ ...e, tools: list.map((d) => latest(d.tool)).filter(Boolean) as Job[] })); }, [jobs]); // eslint-disable-line react-hooks/exhaustive-deps
   const run = async (d: typeof DOSSIER_TOOLS[number]) => {
-    try { const r = await post<Job>("/api/jobs", { tool: d.tool, params: d.params(ip) }); setOpen(r.id); load(); }
+    try { const r = await startJob(d.tool, d.params(ip)); setOpen(r.id); load(); }
     catch (x: any) { toast(x.message, "bad"); }
   };
   return (
@@ -1096,7 +1100,8 @@ function MoreTools({ ip, snmp, onData }: { ip: string; snmp: boolean; onData: (f
                 <span className="grow"><b>{d.label}</b> <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{j ? `${j.summary || j.error || "Running…"} · ${ago(j.started)}` : "Not run on this host yet"}</span></span>
                 {j && statusChip(j.status)}
                 {j && <Btn sm onClick={() => setOpen(open === j.id ? null : j.id)}>{open === j.id ? "Hide results" : "Show results"}</Btn>}
-                <Btn sm icon="play" disabled={!t?.ready || j?.status === "running"} title={t && !t.ready ? t.status : undefined} onClick={() => run(d)}>{j ? "Run again" : "Run"}</Btn>
+                <DossierRun live={liveJobs.find((l) => l.job.id === j?.id)} disabled={!t?.ready} title={t && !t.ready ? t.status : undefined}
+                  label={j ? "Run again" : "Run"} name={d.label} stoppable={t?.stoppable} run={() => run(d)} />
               </div>
               {j && open === j.id && <div className="dz-toolview"><JobView jobId={j.id} /></div>}
             </div>
@@ -1166,4 +1171,10 @@ function NullSession({ ns }: { ns: any }) {
       {ns.rpcclient && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 8 }}>Ran <span className="mono">{ns.rpcclient}</span></div>}
     </section>
   );
+}
+
+/** Run / Run again for a tool in the dossier; while it runs it shows its progress (shared RunButton). */
+function DossierRun({ live, run, label, name, disabled, title, stoppable }: { live: Live | undefined; run: () => Promise<void>; label: string; name: string;
+  disabled?: boolean; title?: string; stoppable?: boolean }) {
+  return <RunButton sm kind="secondary" live={live} run={run} label={label} name={name} disabled={disabled} title={title} stoppable={stoppable} />;
 }

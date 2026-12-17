@@ -1,7 +1,8 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { ago, api, del, Device, Job, onEvent, patch, post } from "../api";
 import { isPinned, pinHost, unpinHost, useQuick } from "../quick";
 import { useApp } from "../App";
+import { startJob, useRunning } from "../jobs";
 import { Icon } from "../icons";
 import { Skeleton } from "../shell";
 import { ctxMenu, MenuSpec, openMenu } from "../menu";
@@ -28,9 +29,6 @@ export function useOverview() {
   const [mon, setMon] = useState<any[] | null>(null);
   const [prefs, setPrefs] = useMapPrefs();
   const [selId, setSelId] = useState<number | null>(null);
-  const [scan, setScan] = useState<{ id: string; done: number; total: number; text: string } | null>(null);
-  const scanRef = useRef(scan);
-  scanRef.current = scan;
   const [focus, setFocus] = useState<Category | null>(null); // a section of the map opened up, or null for the whole map
 
   const load = useCallback(() => {
@@ -42,15 +40,6 @@ export function useOverview() {
     load(); loadRisks();
     api<any[]>("/api/monitor").then(setMon).catch(() => setMon([]));
     return onEvent((m) => {
-      // live progress of a network scan, for the Scan network button
-      if (m.type === "event" && m.event?.kind === "progress") setScan((s) => (s && s.id === m.event.job_id ? { ...s, ...m.event.data } : s));
-      if (m.type === "job" && m.job?.tool === "lan_discovery") {
-        if (m.job.status === "running") setScan((s) => (s && s.id === m.job.id ? s : { id: m.job.id, done: 0, total: 0, text: "" }));
-        else {
-          if (scanRef.current?.id === m.job.id) toast(m.job.status === "done" ? m.job.summary || "Scan finished" : `Scan stopped${m.job.error ? `: ${m.job.error}` : ""}`, m.job.status === "done" ? "ok" : "bad");
-          setScan((s) => (s && s.id === m.job.id ? null : s));
-        }
-      }
       if (m.type === "job" || m.type === "devices_changed" || m.type === "jobs_cleared") load();
       if (m.type === "job" && m.job?.tool === "investigate" && m.job?.status !== "running") loadRisks();
     });
@@ -65,23 +54,14 @@ export function useOverview() {
   const nearby = devices.filter((d) => !d.ip);
   const sel = devices.find((d) => d.id === selId) || null;
 
-  // pick up a scan that was already running when the page opened, and drop one that ended while nobody listened
-  useEffect(() => {
-    const js: Job[] = o?.jobs || [];
-    const run = js.find((j) => j.tool === "lan_discovery" && j.status === "running");
-    setScan((s) => {
-      if (s && js.some((j) => j.id === s.id && j.status !== "running")) return null;
-      return s || (run ? { id: run.id, done: 0, total: 0, text: "" } : null);
-    });
-  }, [o]);
+  // the running scan (started here, from the status bar or anywhere else), with its progress, from the app-wide job store
+  const scanning = useRunning("lan_discovery");
+  const identifying = useRunning("identify_devices");
 
   if (!o) return null;
 
   const jobs: Job[] = o.jobs || [];
   const lastScan = jobs.find((j) => j.tool === "lan_discovery" && j.status === "done");
-  // a scan already running when the page opened (started elsewhere, or before a reload) shows as running too
-  const runningScan = jobs.find((j) => j.tool === "lan_discovery" && j.status === "running");
-  const scanning = scan || (runningScan ? { id: runningScan.id, done: 0, total: 0, text: "" } : null);
   const newHere = here.filter((d) => d.is_new);
   const mineHere = here.filter((d) => d.owned).length;
   const down = (mon || []).filter((m) => m.status === "down");
@@ -89,11 +69,8 @@ export function useOverview() {
 
   const runDiscovery = async () => {
     if (!target) { go("tools/lan_discovery"); return; }
-    if (scanning) { go(`jobs/${scanning.id}`); return; }
-    try {
-      const j = await post<Job>("/api/jobs", { tool: "lan_discovery", params: { network: target } });
-      setScan({ id: j.id, done: 0, total: 0, text: "Starting" });
-    }
+    if (scanning) { go(`jobs/${scanning.job.id}`); return; }
+    try { await startJob("lan_discovery", { network: target }); }
     catch (e: any) { toast(e.message, "bad"); }
   };
   const act = (fn: () => Promise<any>, ok: string) => fn().then(() => { toast(ok); load(); }).catch((e: any) => toast(e.message, "bad"));
@@ -108,7 +85,7 @@ export function useOverview() {
   const identify = (ds: Device[]) => {
     const ips = ds.map((d) => d.ip).filter(Boolean);
     if (!ips.length) return;
-    post("/api/jobs", { tool: "identify_devices", params: { target: ips.join(", ") } })
+    return startJob("identify_devices", { target: ips.join(", ") })
       .then(() => toast(`Identifying ${ips.length} device${ips.length === 1 ? "" : "s"}. The map updates when it finishes.`))
       .catch((e: any) => toast(e.message, "bad"));
   };
@@ -197,7 +174,7 @@ export function useOverview() {
     { icon: "broadcast", label: "Listening ports", v: o.connections.listening, sub: "on this PC", tone: "", href: "connections" },
     { icon: "bell", label: "Alerts", v: o.alerts || 0, sub: o.alerts ? "unread" : "all clear", tone: o.alerts ? "warn" : "ok", href: "monitor" },
   ];
-  return { scanning, focus, setFocus, connectOpt, identify, o, devices, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere, mineHere,
+  return { scanning, identifying, focus, setFocus, connectOpt, identify, o, devices, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere, mineHere,
     serious, runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, mediums, cells, load,
     go, runTool, status };
 }
