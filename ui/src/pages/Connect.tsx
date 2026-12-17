@@ -84,13 +84,21 @@ function TermView({ sess, shown }: { sess: Sess; shown: boolean }) {
   return <div ref={ref} className="term cx-term" style={{ display: shown ? "block" : "none", padding: 0 }} />;
 }
 
+const PROTOS: Proto[] = ["ssh", "rdp", "web", "smb", "telnet", "serial"];
+function parseArg(arg?: string): { proto?: Proto; host: string; port?: number } {
+  const parts = (arg || "").split("/");
+  if (parts.length >= 2 && PROTOS.includes(parts[0] as Proto)) return { proto: parts[0] as Proto, host: parts[1], port: Number(parts[2]) || undefined };
+  return { host: arg || "" };
+}
+
 // ---- the page ----
 export default function Connect({ arg }: { arg?: string }) {
   const { toast, go } = useApp();
   const { sessions: open, active: on } = useSessions();
   const quick = useQuick();
   const [proto, setProto] = useState<Proto>("ssh");
-  const [host, setHost] = useState("");
+  // arg is saved:<id>, a host, or proto/host/port from a port-based Connect button (e.g. rdp/192.168.1.20/3389)
+  const [host, setHost] = useState(arg && !arg.startsWith("saved:") ? parseArg(arg).host : "");
   const [port, setPort] = useState<number>(22);
   const [user, setUser] = useState(localStorage.getItem("nt-ssh-user") || "");
   const [password, setPassword] = useState("");
@@ -160,6 +168,12 @@ export default function Connect({ arg }: { arg?: string }) {
     if (arg.startsWith("saved:")) {
       const s = saved.sessions.find((x) => x.id === arg.slice(6));
       if (s) { applyConn(s); setEditing(s); setActive(NEW); setArgDone(arg); }
+      return;
+    }
+    const p = parseArg(arg);
+    if (p.proto) {   // proto/host/port from a port's Connect button: that exact service, not the last connection
+      applyConn({ proto: p.proto, host: p.host, port: p.port || DEFAULT_PORT[p.proto], user });
+      setEditing(null); setActive(NEW); setArgDone(arg);
       return;
     }
     const r = quick.recent.find((x) => x.host === arg.toLowerCase());
