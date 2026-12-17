@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ago, api, clock, dedupeJobs, Device, Job, patch, post } from "../api";
 import { Icon } from "../icons";
 import { IslandMap } from "../islandmap";
+import { SectionMap } from "../sectionmap";
 import { ctxMenu, MenuEntry, MenuSpec } from "../menu";
 import { forgetHost, pinHost, unpinHost, useQuick } from "../quick";
 import { findGateway, LayoutToggle, MapLegend, NetworkMap } from "../netmap";
@@ -19,7 +20,7 @@ import { DevicePanel, SEV_TONE, useOverview, Watching } from "./Overview";
 type V = NonNullable<ReturnType<typeof useOverview>>;
 
 export default function OverviewB({ v }: { v: V }) {
-  const { o, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
+  const { scanning, focus, setFocus, connectOpt, identify, o, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
     runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, go, runTool } = v;
   const [tab, setTab] = useState<"activity" | "risks">("activity");
   const net = (o.networks || []).find((n: any) => n.value === target);
@@ -58,7 +59,7 @@ export default function OverviewB({ v }: { v: V }) {
             <span className="ovb-health-dot" />{healthy ? "All clear" : `${attention.length} need${attention.length === 1 ? "s" : ""} a look`}
           </button>
           <button type="button" className="btn ghost icon-only" aria-label="More actions" title="More actions" onClick={(e) => moreMenu(e.currentTarget)}><Icon name="more" size={16} /></button>
-          <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
+          <ScanButton scanning={scanning} onClick={runDiscovery} />
         </div>
       </header>
 
@@ -74,21 +75,24 @@ export default function OverviewB({ v }: { v: V }) {
                 </button>
               ))}
             </div>
-            <LayoutToggle value={prefs.layout} onChange={(layout) => setPrefs({ layout })} />
+            <LayoutToggle value={prefs.layout} onChange={(layout) => { setPrefs({ layout }); setFocus(null); }} />
           </div>
           {here.length === 0 ? (
             <div className="nm nm-empty">
               <div className="nm-empty-art"><Icon name="discover" size={28} /></div>
               <h3>No devices on {target || "this network"} yet</h3>
               <p className="muted">A discovery finds everything that answers on your network. It takes about a minute.</p>
-              <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
+              <ScanButton scanning={scanning} onClick={runDiscovery} />
             </div>
+          ) : focus ? (
+            <SectionMap cat={focus} devices={here} gateway={gw} prefs={prefs} selected={selId} onSelect={setSelId} onOpen={connect}
+              onBack={() => { setFocus(null); setSelId(null); }} deviceMenu={deviceMenu} onConnectOpt={connectOpt} onIdentify={identify} />
           ) : prefs.layout !== "islands" ? (
             <NetworkMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
-              onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} />
+              onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} onFocus={(c) => { setFocus(c); setSelId(null); }} />
           ) : (
             <IslandMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
-              onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} />
+              onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} onFocus={(c) => { setFocus(c); setSelId(null); }} />
           )}
           <div className="ovb-nearby">
             <MapLegend />
@@ -107,7 +111,7 @@ export default function OverviewB({ v }: { v: V }) {
         <aside className="ovb-rail">
           {sel ? (
             <DevicePanel inline d={sel} onClose={() => setSelId(null)} menu={deviceMenu}
-              onConnect={() => connect(sel)} onDossier={() => sel.ip && go(`investigate/${encodeURIComponent(sel.ip)}`)}
+              onConnect={() => connect(sel)} onConnectOpt={(op) => connectOpt(sel, op)} onDossier={() => sel.ip && go(`investigate/${encodeURIComponent(sel.ip)}`)}
               onScan={() => sel.ip && runTool("port_scan", { target: sel.ip })}
               onMine={() => act(() => patch(`/api/devices/${sel.id}`, { owned: !sel.owned }), sel.owned ? "No longer marked as known" : "Marked as known")} />
           ) : (
@@ -332,6 +336,24 @@ function QuickConnect({ devices, menu, go, act }: { devices: Device[]; menu: (d:
         );
       })}
     </div>
+  );
+}
+
+/** Scan network, or while a scan runs: a spinning icon, the phase and how far it got, filling the button left to right.
+ * Clicking a running scan opens it in Run history. */
+function ScanButton({ scanning, onClick }: { scanning: { done: number; total: number; text: string } | null; onClick: () => void }) {
+  if (!scanning) return <Btn kind="primary" icon="refresh" onClick={onClick}>Scan network</Btn>;
+  const pct = scanning.total ? Math.round((scanning.done / scanning.total) * 100) : 0;
+  const ident = /identif/i.test(scanning.text);
+  // the ping sweep reports progress; the name lookup after it doesn't, so it reads "Finding names" without a number
+  const naming = !ident && scanning.total > 0 && scanning.done >= scanning.total;
+  const phase = ident ? "Identifying" : naming ? "Finding names" : "Scanning";
+  return (
+    <button type="button" className="btn primary scan-btn running" onClick={onClick} aria-live="polite"
+      title={`${phase}${scanning.total ? `: ${scanning.done} of ${scanning.total}` : ""}. Click to watch the scan.`}>
+      <span className="scan-fill" style={{ width: `${pct}%` }} />
+      <Icon name="refresh" size={16} />{phase}…{scanning.total > 0 && !naming && <span className="scan-pct">{pct}%</span>}
+    </button>
   );
 }
 
