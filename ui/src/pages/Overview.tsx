@@ -1,13 +1,11 @@
-import { ClearHistoryButton } from "../manage";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { ago, api, clock, dedupeJobs, del, Device, Job, onEvent, patch, post } from "../api";
+import { ago, api, del, Device, Job, onEvent, patch, post } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
-import { statusChip } from "../jobview";
 import { Skeleton } from "../shell";
 import { ctxMenu, MenuSpec, openMenu } from "../menu";
-import { categorize, CATEGORIES, catOf, LayoutToggle, MapLegend, NetworkMap, nodeIcon, useMapPrefs } from "../netmap";
-import { Btn, Chip, Collapsible, deviceName, inCidr, PageHead, realName, Tile, Tone } from "../ui";
+import { categorize, CATEGORIES, catOf, nodeIcon, useMapPrefs } from "../netmap";
+import { Btn, Chip, deviceName, inCidr, realName, Tile, Tone } from "../ui";
 import { webPort } from "./Devices";
 import OverviewB from "./OverviewB";
 
@@ -17,7 +15,6 @@ import OverviewB from "./OverviewB";
  * Native Windows app: map nodes, attention items and recent runs have right-click menus (see each *Menu below);
  * the health strip cells are left-click shortcuts; the header's More button is a ready-made menu-bar menu. */
 
-const MEDIUM_ICON: Record<string, string> = { LAN: "lan", "Wi-Fi": "wifi", "Bluetooth LE": "bluetooth", mDNS: "globe", SSDP: "globe" };
 export const SEV_TONE: Record<string, Tone> = { critical: "bad", high: "bad", medium: "warn", low: "neutral", info: "neutral" };
 
 /** Everything both Overview designs show: data, actions and right-click menus. Null until the first load. */
@@ -115,6 +112,7 @@ export function useOverview() {
   const toolName = (id: string) => tools.find((t) => t.id === id)?.name || id.replace(/_/g, " ");
   const moreMenu = (el: HTMLElement) => openMenu({ label: "More actions", width: 230, items: [
     { icon: "investigate", label: "Host dossier", onClick: () => go("investigate") },
+    { icon: "pulse", label: "Ping sweep", onClick: () => (target ? runTool("ping", { host: target }, false) : go("tools/ping")) },
     { icon: "route", label: "Traceroute", onClick: () => go("tools/traceroute") },
     { icon: "capture", label: "Capture packets", onClick: () => go("tools/packet_capture") },
     "-",
@@ -135,9 +133,9 @@ export function useOverview() {
     ...(status && !status.admin ? [{ key: "admin", icon: "lock", tone: "accent" as Tone, t: "Running without admin rights", s: "Some process details and Nmap SYN scans are limited", b: "Fix", act: () => go("settings/addons") }] : []),
   ];
   const setup = [
-    { done: !!lastScan, text: "Run your first discovery", act: runDiscovery },
-    { done: !!status?.oui, text: "Download the vendor lists", act: () => go("tools/mac_vendor") },
-    { done: !!status?.nmap, text: "Install Nmap for deeper scans", act: () => go("settings/addons") },
+    { id: "discover", done: !!lastScan, text: "Run your first discovery", sub: "Finds everything on your network", act: runDiscovery },
+    { id: "oui", done: !!status?.oui, text: "Download the vendor lists", sub: "Names the maker of each device", act: () => go("tools/mac_vendor") },
+    { id: "nmap", done: !!status?.nmap, text: "Install Nmap", sub: "Deeper port and service scans", act: () => go("settings/addons") },
   ].filter((s) => !s.done);
 
   // composition of this network by device type
@@ -154,189 +152,6 @@ export function useOverview() {
   return { o, devices, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere, mineHere,
     serious, runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, mediums, cells, load,
     go, runTool, status };
-}
-
-/** Design A: summary strip, map with a side column, details in a fold. */
-function OverviewA({ v }: { v: NonNullable<ReturnType<typeof useOverview>> }) {
-  const { risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
-    runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, mediums, cells, load, go, runTool } = v;
-
-  return (
-    <div className="page ov">
-      <PageHead title="Overview" sub="Your network at a glance: what is on it, what this PC is talking to, and what needs a look.">
-        <Btn kind="ghost" icon="pulse" onClick={() => (target ? runTool("ping", { host: target }, false) : go("tools/ping"))}>Ping sweep</Btn>
-        <button type="button" className="btn ghost icon-only" aria-label="More actions" title="More actions" onClick={(e) => moreMenu(e.currentTarget)}><Icon name="more" size={16} /></button>
-        <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
-      </PageHead>
-
-      <section className="card ov-strip" aria-label="Summary">
-        {cells.map((c) => (
-          <button key={c.label} type="button" className="ov-cell" onClick={() => go(c.href)} title={`Open ${c.label.toLowerCase()}`}>
-            <span className="ov-cell-label"><Icon name={c.icon} size={14} />{c.label}</span>
-            <span className="ov-cell-value">{c.v}
-              {c.pct !== undefined && <span className="ov-meter" aria-hidden="true"><span style={{ width: `${Math.round(c.pct * 100)}%` }} /></span>}
-            </span>
-            <span className={`ov-cell-sub ${c.tone}`}>{c.sub}</span>
-          </button>
-        ))}
-      </section>
-
-      <div className="ov-main">
-        <section className="card ov-map">
-          <div className="ov-map-head">
-            <div style={{ minWidth: 0 }}>
-              <h2>Network map</h2>
-              <div className="ov-map-sub">
-                {target ? <span className="mono">{target}</span> : "All networks"}
-                <span className="dot-sep" />{here.length} {here.length === 1 ? "device" : "devices"}
-                <span className="dot-sep" />{lastScan ? `Scanned ${ago(lastScan.finished || lastScan.started)}${ago(lastScan.finished || lastScan.started) === "now" ? "" : " ago"}` : "Not scanned yet"}
-              </div>
-            </div>
-            <div className="row" style={{ gap: 8 }}>
-            <div className="seg" role="tablist" aria-label="Show">
-              {([["all", "All"], ["mine", "Mine"], ["new", "New"], ["unlabelled", "Not labelled"]] as const).map(([v, l]) => (
-                <button key={v} role="tab" aria-selected={prefs.filter === v} className={prefs.filter === v ? "on" : ""} onClick={() => setPrefs({ filter: v })}>
-                  {l}{v === "new" && newHere.length > 0 && <span className="seg-count">{newHere.length}</span>}
-                </button>
-              ))}
-            </div>
-            <LayoutToggle value={prefs.layout} onChange={(layout) => setPrefs({ layout })} />
-            </div>
-          </div>
-          <div className="ov-map-body">
-            {here.length === 0 ? (
-              <div className="nm nm-empty">
-                <div className="nm-empty-art"><Icon name="discover" size={28} /></div>
-                <h3>No devices on {target || "this network"} yet</h3>
-                <p className="muted">A discovery finds everything that answers on your network. It takes about a minute.</p>
-                <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
-              </div>
-            ) : (
-              <NetworkMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
-                onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} />
-            )}
-            {sel && <DevicePanel d={sel} onClose={() => setSelId(null)} menu={deviceMenu}
-              onConnect={() => connect(sel)} onDossier={() => sel.ip && go(`investigate/${encodeURIComponent(sel.ip)}`)}
-              onScan={() => sel.ip && runTool("port_scan", { target: sel.ip })}
-              onMine={() => act(() => patch(`/api/devices/${sel.id}`, { owned: !sel.owned }), sel.owned ? "Label removed" : "Labelled as mine")} />}
-          </div>
-          <div className="ov-nearby">
-            <MapLegend />
-            {nearby.length > 0 && <>
-              <span className="ov-nearby-label" style={{ marginLeft: "auto" }}><Icon name="broadcast" size={14} />Nearby, not on this network</span>
-              <div className="ov-nearby-list">
-                {nearby.slice(0, 8).map((d) => (
-                  <button key={d.id} type="button" className="ov-pill" onClick={() => go(`devices/${encodeURIComponent(d.bt_address || d.bssid || deviceName(d))}`)} {...ctxMenu(() => deviceMenu(d))}>
-                    <Icon name={d.mediums.includes("Wi-Fi") ? "wifi" : "bluetooth"} size={13} />{deviceName(d)}
-                  </button>
-                ))}
-                {nearby.length > 8 && <a href="#/devices" className="ov-pill more">+{nearby.length - 8}</a>}
-              </div>
-            </>}
-          </div>
-        </section>
-
-        <div className="ov-side">
-          <section className="card">
-            <div className="card-head"><h2>Needs attention</h2>{attention.length > 0 ? <Chip tone="warn" sm>{attention.length}</Chip> : <Chip tone="ok" sm icon="check">All clear</Chip>}</div>
-            {attention.length === 0 && (
-              <div className="ov-clear"><Tile icon="check" tone="ok" size={36} /><div><b>Nothing needs a look</b><div className="muted">No new devices, alerts or serious findings.</div></div></div>
-            )}
-            <div className="ov-att">
-              {attention.map((a) => (
-                <div key={a.key} className={`ov-att-row tone-${a.tone}`} {...(a.device ? ctxMenu(() => deviceMenu(a.device!)) : {})}>
-                  <Tile icon={a.icon} tone={a.tone} size={32} />
-                  <div className="grow" style={{ minWidth: 0 }}>
-                    <div className={`ov-att-t ${a.device && !realName(a.device) ? "mono" : ""}`}>{a.t}</div>
-                    <div className="ov-att-s">{a.s}</div>
-                  </div>
-                  {a.device ? (
-                    <span className="row" style={{ gap: 4 }}>
-                      <Btn sm kind="ghost" title="Show on the map" onClick={() => setSelId(a.device!.id)}>View</Btn>
-                      <Btn sm icon="shield" title="Label as mine" onClick={() => act(() => patch(`/api/devices/${a.device!.id}`, { owned: true }), "Labelled as mine")}>Mine</Btn>
-                    </span>
-                  ) : a.b && <Btn sm onClick={a.act}>{a.b}</Btn>}
-                </div>
-              ))}
-            </div>
-            {setup.length > 0 && (
-              <div className="ov-setup">
-                <div className="ov-setup-head">Finish setting up <span>{3 - setup.length} of 3 done</span></div>
-                {setup.map((s) => (
-                  <button key={s.text} type="button" className="ov-setup-row" onClick={s.act}><span className="ring" />{s.text}<Icon name="chev" size={13} /></button>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="card">
-            <div className="card-head"><h2>On this network</h2><a href="#/devices">Devices</a></div>
-            {byCat.length === 0 ? <div className="muted">Nothing discovered yet.</div> : (
-              <>
-                <div className="ov-stack" role="img" aria-label={byCat.map((c) => `${c.label} ${c.n}`).join(", ")}>
-                  {byCat.map((c) => <span key={c.id} style={{ flex: c.n, background: c.color }} title={`${c.label}: ${c.n}`} />)}
-                </div>
-                <div className="ov-legend">
-                  {byCat.map((c) => (
-                    <div key={c.id} className="ov-legend-row">
-                      <span className="nm-swatch" style={{ background: c.color }} /><span className="grow">{c.label}</span>
-                      <b>{c.n}</b><span className="muted ov-pct">{Math.round((c.n / here.length) * 100)}%</span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-            {mediums.length > 0 && (
-              <div className="ov-mediums">
-                <span className="muted">Seen over</span>
-                {mediums.map(([m, n]) => <span key={m} className="ov-medium"><Icon name={MEDIUM_ICON[m] || "devices"} size={13} />{m}<b>{n}</b></span>)}
-              </div>
-            )}
-          </section>
-        </div>
-      </div>
-
-      <Collapsible variant="section" title="Risks and activity" storeKey="ov-details" defaultOpen
-        hint={`${risks?.total ? `${risks.total} finding${risks.total === 1 ? "" : "s"} · ` : ""}${jobs.length} recent run${jobs.length === 1 ? "" : "s"}`}>
-        <div className="grid g3">
-          <section className="card" style={{ gridColumn: "span 2" }}>
-            <div className="card-head"><h2>Top risks</h2>
-              <span className="row" style={{ gap: 6 }}>{risks && ["critical", "high", "medium", "low"].filter((k) => risks.counts?.[k]).map((k) => <Chip key={k} sm tone={SEV_TONE[k]}>{risks.counts[k]} {k}</Chip>)}
-                <a href="#/investigate">Host dossier</a></span></div>
-            {!risks ? <div className="muted">Loading…</div> : risks.hosts === 0 ? (
-              <div className="ov-clear"><Tile icon="investigate" size={36} /><div><b>No host dossiers yet</b><div className="muted">Build one for any device and its risks show here.</div></div></div>
-            ) : risks.total === 0 ? (
-              <div className="ov-clear"><Tile icon="check" tone="ok" size={36} /><div><b>No findings</b><div className="muted">across {risks.hosts} host{risks.hosts === 1 ? "" : "s"} checked in the last 30 days</div></div></div>
-            ) : risks.findings.map((f: any) => (
-              <button key={`${f.ip}-${f.id}`} type="button" className="list-row clickrow ov-row" onClick={() => go(`investigate/${encodeURIComponent(f.ip)}`)}>
-                <span className={`sev-bar ${SEV_TONE[f.severity]}`} />
-                <span className="grow ellipsis"><b style={{ fontWeight: 600 }}>{f.title}</b></span>
-                <Chip tone={SEV_TONE[f.severity]} sm>{f.severity}</Chip>
-                <span className="mono muted ov-row-addr">{f.name ? `${f.name} · ` : ""}{f.ip}</span>
-              </button>
-            ))}
-          </section>
-          <Watching go={go} mon={mon} />
-        </div>
-        <section className="card">
-          <div className="card-head"><h2>Recent activity</h2><span className="row" style={{ gap: 10 }}>{jobs.length > 0 && <ClearHistoryButton onDone={load} />}<a href="#/jobs">Run history</a></span></div>
-          {jobs.length === 0 && <div className="muted">No runs yet. Tools you run show here.</div>}
-          <div className="ov-runs">
-            {dedupeJobs(jobs).slice(0, 6).map((j) => (
-              <a key={j.id} href={`#/jobs/${j.id}`} className="ov-run" {...ctxMenu(() => runMenu(j))}>
-                <span className={`ov-run-dot ${j.status}`} />
-                <span className="ov-run-tool">{toolName(j.tool)}</span>
-                <span className="mono muted ov-run-target ellipsis">{j.params?.network || j.params?.host || j.params?.target || ""}</span>
-                <span className="muted ellipsis ov-run-sum">{j.summary || j.error || "Running…"}</span>
-                <span className="muted mono ov-run-time">{clock(j.started)}</span>
-                {statusChip(j.status)}
-              </a>
-            ))}
-          </div>
-        </section>
-      </Collapsible>
-    </div>
-  );
 }
 
 /** The selected map node: key facts and the main actions, over the right edge of the map. */
@@ -405,23 +220,9 @@ export function Watching({ go, mon }: { go: (p: string) => void; mon: any[] | nu
   );
 }
 
-/** Temporary while the two Overview designs are compared: pick A or B, remembered between visits. */
+/** Overview: the Console design (see OverviewB.tsx). */
 export default function Overview() {
   const v = useOverview();
-  const [design, setDesign] = useState<string>(() => localStorage.getItem("nt-ov-design") || "a");
   if (!v) return <Skeleton rows={4} cards={4} />;
-  const pick = (d: string) => { setDesign(d); localStorage.setItem("nt-ov-design", d); };
-  return (
-    <>
-      {design === "b" ? <OverviewB v={v} /> : <OverviewA v={v} />}
-      <div className="design-switch" role="group" aria-label="Compare Overview designs">
-        <span>Compare designs</span>
-        <div className="seg">
-          {[["a", "A · Cards"], ["b", "B · Console"]].map(([id, l]) => (
-            <button key={id} type="button" className={design === id ? "on" : ""} aria-pressed={design === id} onClick={() => pick(id)}>{l}</button>
-          ))}
-        </div>
-      </div>
-    </>
-  );
+  return <OverviewB v={v} />;
 }

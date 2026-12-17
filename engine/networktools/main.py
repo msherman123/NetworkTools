@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
-from . import addons, programs, progpaths
+from . import addons, programs, progpaths, pulse
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -984,6 +984,15 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     def delete_network(network_id: int) -> dict[str, bool]:
         state.db.delete_network(network_id)
         return {"deleted": True}
+
+    # ---- Overview: live internet health and the programs talking to the internet ----------------
+    @app.get("/api/pulse/health")
+    async def pulse_health() -> dict[str, Any]:
+        return await pulse.health()
+
+    @app.get("/api/pulse/talkers")
+    async def pulse_talkers() -> dict[str, Any]:
+        return await pulse.talkers()
 
     # ---- live connections -------------------------------------------------------
     @app.get("/api/connections")
