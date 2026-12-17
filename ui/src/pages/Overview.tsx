@@ -1,251 +1,393 @@
 import { ClearHistoryButton } from "../manage";
-import { useCallback, useEffect, useState } from "react";
-import { api, clock, dedupeJobs, Device, onEvent, post } from "../api";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { ago, api, clock, dedupeJobs, del, Device, Job, onEvent, patch, post } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { statusChip } from "../jobview";
 import { Skeleton } from "../shell";
-import { Btn, Chip, deviceIcon, deviceName, inCidr, PageHead, realName, Tile } from "../ui";
+import { ctxMenu, MenuSpec, openMenu } from "../menu";
+import { categorize, CATEGORIES, catOf, LayoutToggle, MapLegend, NetworkMap, nodeIcon, useMapPrefs } from "../netmap";
+import { Btn, Chip, Collapsible, deviceName, inCidr, PageHead, realName, Tile, Tone } from "../ui";
+import { webPort } from "./Devices";
+
+/* Overview: the network at a glance.
+ * Order on the page is key information first: the health strip, then the map with what needs a look beside it,
+ * then the details (risks, background checks, recent runs) in a fold that remembers whether it is open.
+ * Native Windows app: map nodes, attention items and recent runs have right-click menus (see each *Menu below);
+ * the health strip cells are left-click shortcuts; the header's More button is a ready-made menu-bar menu. */
 
 const MEDIUM_ICON: Record<string, string> = { LAN: "lan", "Wi-Fi": "wifi", "Bluetooth LE": "bluetooth", mDNS: "globe", SSDP: "globe" };
+const SEV_TONE: Record<string, Tone> = { critical: "bad", high: "bad", medium: "warn", low: "neutral", info: "neutral" };
 
 export default function Overview() {
   const { go, toast, status, runTool, network, tools } = useApp();
   const [o, setO] = useState<any>(null);
   const [devices, setDevices] = useState<Device[]>([]);
+  const [risks, setRisks] = useState<any>(null);
+  const [mon, setMon] = useState<any[] | null>(null);
+  const [prefs, setPrefs] = useMapPrefs();
+  const [selId, setSelId] = useState<number | null>(null);
 
   const load = useCallback(() => {
     api("/api/overview").then(setO).catch(() => {});
     api<Device[]>("/api/devices").then(setDevices).catch(() => {});
   }, []);
-  useEffect(() => { load(); return onEvent((m) => { if (m.type === "job" || m.type === "devices_changed" || m.type === "jobs_cleared") load(); }); }, [load]);
+  const loadRisks = useCallback(() => api("/api/risks?days=30&limit=6").then(setRisks).catch(() => setRisks({ total: 0, hosts: 0, findings: [], counts: {} })), []);
+  useEffect(() => {
+    load(); loadRisks();
+    api<any[]>("/api/monitor").then(setMon).catch(() => setMon([]));
+    return onEvent((m) => {
+      if (m.type === "job" || m.type === "devices_changed" || m.type === "jobs_cleared") load();
+      if (m.type === "job" && m.job?.tool === "investigate" && m.job?.status !== "running") loadRisks();
+    });
+  }, [load, loadRisks]);
+
+  const subnets = (o?.networks || []).filter((n: any) => n.kind === "subnet");
+  const ifaces: any[] = status?.interfaces || [];
+  const pcSubnet = ifaces.find((i) => i.subnet && !i.ip.startsWith("127."))?.subnet as string | undefined;
+  const target: string | undefined = network.value || subnets[0]?.value || pcSubnet;
+  const pcIp = ifaces.find((i) => inCidr(i.ip, target))?.ip || ifaces[0]?.ip || "";
+  const here = useMemo(() => (target ? devices.filter((d) => inCidr(d.ip, target)) : devices.filter((d) => d.ip)), [devices, target]);
+  const nearby = devices.filter((d) => !d.ip);
+  const sel = devices.find((d) => d.id === selId) || null;
 
   if (!o) return <Skeleton rows={4} cards={4} />;
-  const subnets = (o.networks || []).filter((n: any) => n.kind === "subnet");
-  const pcSubnet = (status?.interfaces || []).find((i: any) => i.subnet && !i.ip.startsWith("127."))?.subnet as string | undefined;
-  const target = network.value || subnets[0]?.value || pcSubnet;
-  const discovered = o.jobs.some((j: any) => j.tool === "lan_discovery" && j.status === "done");
+
+  const jobs: Job[] = o.jobs || [];
+  const lastScan = jobs.find((j) => j.tool === "lan_discovery" && j.status === "done");
+  const newHere = here.filter((d) => d.is_new);
+  const mineHere = here.filter((d) => d.owned).length;
+  const down = (mon || []).filter((m) => m.status === "down");
+  const serious = (risks?.counts?.critical || 0) + (risks?.counts?.high || 0);
 
   const runDiscovery = async () => {
     if (!target) { go("tools/lan_discovery"); return; }
-    try {
-      await post("/api/jobs", { tool: "lan_discovery", params: { network: target } });
-      toast(`Discovery started on ${target}`);
-    } catch (e: any) { toast(e.message, "bad"); }
+    try { await post("/api/jobs", { tool: "lan_discovery", params: { network: target } }); toast(`Discovery started on ${target}`); }
+    catch (e: any) { toast(e.message, "bad"); }
   };
+  const act = (fn: () => Promise<any>, ok: string) => fn().then(() => { toast(ok); load(); }).catch((e: any) => toast(e.message, "bad"));
+  const copy = (v: string, what: string) => { navigator.clipboard.writeText(v); toast(`Copied the ${what}`); };
+  const connect = (d: Device) => d.ip && go(`connect/${encodeURIComponent(d.ip)}`);
 
-  const steps = [
-    { done: discovered, text: "Run your first discovery", act: runDiscovery },
+  // right-click on a device anywhere on this page (map node, attention item): the same actions as on the Devices page
+  const deviceMenu = (d: Device): MenuSpec => {
+    const ip = d.ip, web = webPort(d);
+    return { label: `Actions for ${deviceName(d)}`, head: deviceName(d), width: 240, items: [
+      { icon: "info", label: selId === d.id ? "Hide details" : "Details", onClick: () => setSelId(selId === d.id ? null : d.id) },
+      ip && { icon: "connect", label: "Connect", hint: "Double-click", onClick: () => connect(d) },
+      ip && { icon: "investigate", label: "Host dossier", onClick: () => go(`investigate/${encodeURIComponent(ip)}`) },
+      ip && { icon: "scan", label: "Scan ports", onClick: () => runTool("port_scan", { target: ip }) },
+      ip && { icon: "pulse", label: "Ping", onClick: () => runTool("ping", { host: ip }) },
+      ip && web && { icon: "external", label: `Open web UI :${web.port}`, onClick: () => act(() => post("/api/connect", { kind: "web", host: ip, port: web.port, scheme: web.scheme }), "Opened the web UI in your browser") },
+      "-",
+      { icon: "shield", label: d.owned ? "Remove the Mine label" : "Label as mine", onClick: () => act(() => patch(`/api/devices/${d.id}`, { owned: !d.owned }), d.owned ? "Label removed" : "Labelled as mine") },
+      { icon: "devices", label: "Show on the Devices page", onClick: () => go(`devices/${encodeURIComponent(ip || d.mac || deviceName(d))}`) },
+      "-",
+      ip && { icon: "copy", label: "Copy IP address", onClick: () => copy(ip, "IP address") },
+      d.mac && { icon: "copy", label: "Copy MAC", onClick: () => copy(d.mac!, "MAC") },
+      "-",
+      { icon: "trash", label: "Forget device", danger: true, title: "Removes it from the list; it comes back if it is seen again",
+        onClick: () => act(() => del(`/api/devices/${d.id}`), "Device removed").then(() => { if (selId === d.id) setSelId(null); }) },
+    ] };
+  };
+  // right-click on the empty map: layout, filter and labels, plus a rescan
+  const canvasMenu = (): MenuSpec => ({ label: "Map options", head: "Network map", width: 240, items: [
+    { icon: "refresh", label: "Scan network", onClick: runDiscovery },
+    "-", { heading: "Layout" },
+    { label: "Radial", checked: prefs.layout === "radial", onClick: () => setPrefs({ layout: "radial" }) },
+    { label: "Tiered by type", checked: prefs.layout === "tiered", onClick: () => setPrefs({ layout: "tiered" }) },
+    "-", { heading: "Show" },
+    { label: "All devices", checked: prefs.filter === "all", onClick: () => setPrefs({ filter: "all" }) },
+    { label: "Mine", checked: prefs.filter === "mine", onClick: () => setPrefs({ filter: "mine" }) },
+    { label: "New", checked: prefs.filter === "new", onClick: () => setPrefs({ filter: "new" }) },
+    { label: "Not labelled", checked: prefs.filter === "unlabelled", onClick: () => setPrefs({ filter: "unlabelled" }) },
+    "-",
+    { label: "Show addresses", checked: prefs.addresses, onClick: () => setPrefs({ addresses: !prefs.addresses }) },
+  ] });
+  // right-click on a recent run
+  const runMenu = (j: Job): MenuSpec => ({ label: "Run options", head: toolName(j.tool), width: 240, items: [
+    { icon: "jobs", label: "Show results", onClick: () => go(`jobs/${j.id}`) },
+    { icon: "play", label: "Run again", disabled: j.status === "running", onClick: () => runTool(j.tool, j.params || {}) },
+    { icon: "edit", label: "Open tool with these settings", onClick: () => runTool(j.tool, j.params || {}, false) },
+  ] });
+  const toolName = (id: string) => tools.find((t) => t.id === id)?.name || id.replace(/_/g, " ");
+  const moreMenu = (el: HTMLElement) => openMenu({ label: "More actions", width: 230, items: [
+    { icon: "investigate", label: "Host dossier", onClick: () => go("investigate") },
+    { icon: "route", label: "Traceroute", onClick: () => go("tools/traceroute") },
+    { icon: "capture", label: "Capture packets", onClick: () => go("tools/packet_capture") },
+    "-",
+    { icon: "wifi", label: "Wi-Fi scan", onClick: () => go("tools/wifi_scan") },
+    { icon: "bluetooth", label: "Bluetooth scan", onClick: () => go("tools/ble_scan") },
+    "-",
+    { icon: "search", label: "Search all tools", hint: "Ctrl K", onClick: () => go("tools") },
+  ] }, el);
+
+  // what needs a look, most important first
+  const attention: { key: string; icon: string; tone: Tone; t: string; s: string; b?: string; act?: () => void; device?: Device }[] = [
+    ...(serious ? [{ key: "risk", icon: "shield", tone: "bad" as Tone, t: `${serious} serious finding${serious === 1 ? "" : "s"}`, s: "Critical or high, from host dossiers in the last 30 days", b: "Review", act: () => go("investigate") }] : []),
+    ...down.slice(0, 3).map((m) => ({ key: `down${m.id}`, icon: "gauge", tone: "bad" as Tone, t: `${m.name || m.host} is down`, s: `Device check · ${m.host}`, b: "Open", act: () => go("monitor") })),
+    ...newHere.slice(0, 4).map((d) => ({ key: `new${d.id}`, icon: nodeIcon(d, categorize(d)), tone: "warn" as Tone, t: realName(d) || d.ip || deviceName(d),
+      s: `${[realName(d) ? d.ip : null, d.vendor].filter(Boolean).join(" · ")} · joined ${ago(d.first_seen)} ago`, device: d })),
+    ...(newHere.length > 4 ? [{ key: "newmore", icon: "devices", tone: "warn" as Tone, t: `${newHere.length - 4} more new devices`, s: "Joined in the last hour", b: "Review", act: () => go("devices") }] : []),
+    ...(o.alerts ? [{ key: "alerts", icon: "bell", tone: "warn" as Tone, t: `${o.alerts} unread alert${o.alerts === 1 ? "" : "s"}`, s: "From Monitor and Network watch", b: "Open", act: () => go("monitor") }] : []),
+    ...(status && !status.admin ? [{ key: "admin", icon: "lock", tone: "accent" as Tone, t: "Running without admin rights", s: "Some process details and Nmap SYN scans are limited", b: "Fix", act: () => go("settings/addons") }] : []),
+  ];
+  const setup = [
+    { done: !!lastScan, text: "Run your first discovery", act: runDiscovery },
     { done: !!status?.oui, text: "Download the vendor lists", act: () => go("tools/mac_vendor") },
-    { done: !!status?.nmap, text: "Install Nmap for deeper port scans (optional)", act: () => go("settings/addons") },
-  ];
-  const doneCount = steps.filter((s) => s.done).length;
+    { done: !!status?.nmap, text: "Install Nmap for deeper scans", act: () => go("settings/addons") },
+  ].filter((s) => !s.done);
+
+  // composition of this network by device type
+  const byCat = CATEGORIES.map((c) => ({ ...c, n: here.filter((d) => categorize(d) === c.id).length })).filter((c) => c.n > 0);
   const mediums = Object.entries(o.by_medium as Record<string, number>).sort((a, b) => b[1] - a[1]);
-  const maxMedium = Math.max(1, ...mediums.map((m) => m[1]));
-  const attention = [
-    ...(o.new > 0 ? [{ icon: "alert", tone: "warn" as const, t: `${o.new} new device${o.new > 1 ? "s" : ""} in the last hour`, s: "Joined after the first discovery", b: "Review", act: () => go("devices") }] : []),
-    ...(status && !status.admin ? [{ icon: "lock", tone: "accent" as const, t: "Running without admin rights", s: "Some process details and Nmap SYN scans are limited", b: "Restart as administrator", act: () => go("settings/addons") }] : []),
+
+  const cells = [
+    { icon: "devices", label: "Devices", v: here.length, sub: newHere.length ? `+${newHere.length} new` : target ? `on ${target}` : "known", tone: newHere.length ? "warn" : "", href: "devices" },
+    { icon: "shield", label: "Labelled mine", v: mineHere, sub: here.length ? `${Math.round((mineHere / here.length) * 100)}% of this network` : "none yet", tone: "", href: "owned", pct: here.length ? mineHere / here.length : 0 },
+    { icon: "connections", label: "Connections", v: o.connections.established, sub: `${o.connections.external ?? 0} to the internet`, tone: "", href: "connections" },
+    { icon: "broadcast", label: "Listening ports", v: o.connections.listening, sub: "on this PC", tone: "", href: "connections" },
+    { icon: "bell", label: "Alerts", v: o.alerts || 0, sub: o.alerts ? "unread" : "all clear", tone: o.alerts ? "warn" : "ok", href: "monitor" },
   ];
-  // counts and the map follow the active network (top bar); all networks when none is known yet
-  const here = target ? devices.filter((d) => inCidr(d.ip, target)) : devices;
-  const newHere = here.filter((d) => d.is_new).length;
-  const mapDevices = here.filter((d) => d.ip).slice(0, 8);
 
   return (
-    <div className="page">
-      <PageHead title="Overview" sub={target ? `${target} · ${here.length} ${here.length === 1 ? "device" : "devices"} on this network${devices.length > here.length ? ` · ${devices.length} on all networks` : ""}` : `${devices.length} devices known`}>
+    <div className="page ov">
+      <PageHead title="Overview" sub="Your network at a glance: what is on it, what this PC is talking to, and what needs a look.">
+        <Btn kind="ghost" icon="pulse" onClick={() => (target ? runTool("ping", { host: target }, false) : go("tools/ping"))}>Ping sweep</Btn>
+        <button type="button" className="btn ghost icon-only" aria-label="More actions" title="More actions" onClick={(e) => moreMenu(e.currentTarget)}><Icon name="more" size={16} /></button>
         <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
       </PageHead>
 
-      <div className="grid g4">
-        {[
-          { t: target ? "Devices on this network" : "Devices", v: here.length, sub: newHere ? `${newHere} new in the last hour` : `${here.filter((d) => d.owned).length} labelled mine`, tone: newHere ? "warn" : "" },
-          { t: "Active connections", v: o.connections.established, sub: `${o.connections.processes} processes`, tone: "" },
-          { t: "Open alerts", v: o.alerts || 0, sub: o.alerts ? "See Monitor" : "All clear", tone: o.alerts ? "warn" : "ok" },
-          { t: "Listening ports", v: o.connections.listening, sub: "On this PC", tone: "" },
-        ].map((k) => (
-          <section className="card stat-card" key={k.t}>
-            <div className="stat-label">{k.t}</div>
-            <div className="stat">{k.v}</div>
-            <div className={`stat-sub ${k.tone}`}>{k.sub}</div>
-          </section>
+      <section className="card ov-strip" aria-label="Summary">
+        {cells.map((c) => (
+          <button key={c.label} type="button" className="ov-cell" onClick={() => go(c.href)} title={`Open ${c.label.toLowerCase()}`}>
+            <span className="ov-cell-label"><Icon name={c.icon} size={14} />{c.label}</span>
+            <span className="ov-cell-value">{c.v}
+              {c.pct !== undefined && <span className="ov-meter" aria-hidden="true"><span style={{ width: `${Math.round(c.pct * 100)}%` }} /></span>}
+            </span>
+            <span className={`ov-cell-sub ${c.tone}`}>{c.sub}</span>
+          </button>
         ))}
-      </div>
+      </section>
 
-      {attention.length > 0 && (
-        <section className="card attention">
-          <div className="card-head"><h2>Needs attention</h2><Chip tone="warn">{attention.length}</Chip></div>
-          {attention.map((a) => (
-            <div key={a.t} className="list-row" style={{ gap: 14 }}>
-              <Tile icon={a.icon} tone={a.tone} size={36} />
-              <div className="grow"><div style={{ fontWeight: 600 }}>{a.t}</div><div className="muted" style={{ fontSize: 12 }}>{a.s}</div></div>
-              <Btn sm onClick={a.act}>{a.b}</Btn>
+      <div className="ov-main">
+        <section className="card ov-map">
+          <div className="ov-map-head">
+            <div style={{ minWidth: 0 }}>
+              <h2>Network map</h2>
+              <div className="ov-map-sub">
+                {target ? <span className="mono">{target}</span> : "All networks"}
+                <span className="dot-sep" />{here.length} {here.length === 1 ? "device" : "devices"}
+                <span className="dot-sep" />{lastScan ? `Scanned ${ago(lastScan.finished || lastScan.started)}${ago(lastScan.finished || lastScan.started) === "now" ? "" : " ago"}` : "Not scanned yet"}
+              </div>
             </div>
-          ))}
-        </section>
-      )}
-
-      <div className="grid g3">
-        <section className="card" style={{ gridColumn: "span 2" }}>
-          <div className="card-head"><h2>Network map</h2><a href="#/devices">Open devices</a></div>
-          <div style={{ position: "relative", height: 300, borderRadius: 10, background: "var(--surface2)", border: "1px solid var(--border)", overflow: "hidden" }}>
-            {mapDevices.length === 0 ? (
-              <div className="empty" style={{ paddingTop: 60 }}>No devices on {target || "this network"} yet.<div style={{ marginTop: 12 }}><Btn icon="refresh" onClick={runDiscovery}>Scan network</Btn></div></div>
+            <div className="row" style={{ gap: 8 }}>
+            <div className="seg" role="tablist" aria-label="Show">
+              {([["all", "All"], ["mine", "Mine"], ["new", "New"], ["unlabelled", "Not labelled"]] as const).map(([v, l]) => (
+                <button key={v} role="tab" aria-selected={prefs.filter === v} className={prefs.filter === v ? "on" : ""} onClick={() => setPrefs({ filter: v })}>
+                  {l}{v === "new" && newHere.length > 0 && <span className="seg-count">{newHere.length}</span>}
+                </button>
+              ))}
+            </div>
+            <LayoutToggle value={prefs.layout} onChange={(layout) => setPrefs({ layout })} />
+            </div>
+          </div>
+          <div className="ov-map-body">
+            {here.length === 0 ? (
+              <div className="nm nm-empty">
+                <div className="nm-empty-art"><Icon name="discover" size={28} /></div>
+                <h3>No devices on {target || "this network"} yet</h3>
+                <p className="muted">A discovery finds everything that answers on your network. It takes about a minute.</p>
+                <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
+              </div>
             ) : (
+              <NetworkMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
+                onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} />
+            )}
+            {sel && <DevicePanel d={sel} onClose={() => setSelId(null)} menu={deviceMenu}
+              onConnect={() => connect(sel)} onDossier={() => sel.ip && go(`investigate/${encodeURIComponent(sel.ip)}`)}
+              onScan={() => sel.ip && runTool("port_scan", { target: sel.ip })}
+              onMine={() => act(() => patch(`/api/devices/${sel.id}`, { owned: !sel.owned }), sel.owned ? "Label removed" : "Labelled as mine")} />}
+          </div>
+          <div className="ov-nearby">
+            <MapLegend />
+            {nearby.length > 0 && <>
+              <span className="ov-nearby-label" style={{ marginLeft: "auto" }}><Icon name="broadcast" size={14} />Nearby, not on this network</span>
+              <div className="ov-nearby-list">
+                {nearby.slice(0, 8).map((d) => (
+                  <button key={d.id} type="button" className="ov-pill" onClick={() => go(`devices/${encodeURIComponent(d.bt_address || d.bssid || deviceName(d))}`)} {...ctxMenu(() => deviceMenu(d))}>
+                    <Icon name={d.mediums.includes("Wi-Fi") ? "wifi" : "bluetooth"} size={13} />{deviceName(d)}
+                  </button>
+                ))}
+                {nearby.length > 8 && <a href="#/devices" className="ov-pill more">+{nearby.length - 8}</a>}
+              </div>
+            </>}
+          </div>
+        </section>
+
+        <div className="ov-side">
+          <section className="card">
+            <div className="card-head"><h2>Needs attention</h2>{attention.length > 0 ? <Chip tone="warn" sm>{attention.length}</Chip> : <Chip tone="ok" sm icon="check">All clear</Chip>}</div>
+            {attention.length === 0 && (
+              <div className="ov-clear"><Tile icon="check" tone="ok" size={36} /><div><b>Nothing needs a look</b><div className="muted">No new devices, alerts or serious findings.</div></div></div>
+            )}
+            <div className="ov-att">
+              {attention.map((a) => (
+                <div key={a.key} className={`ov-att-row tone-${a.tone}`} {...(a.device ? ctxMenu(() => deviceMenu(a.device!)) : {})}>
+                  <Tile icon={a.icon} tone={a.tone} size={32} />
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className={`ov-att-t ${a.device && !realName(a.device) ? "mono" : ""}`}>{a.t}</div>
+                    <div className="ov-att-s">{a.s}</div>
+                  </div>
+                  {a.device ? (
+                    <span className="row" style={{ gap: 4 }}>
+                      <Btn sm kind="ghost" title="Show on the map" onClick={() => setSelId(a.device!.id)}>View</Btn>
+                      <Btn sm icon="shield" title="Label as mine" onClick={() => act(() => patch(`/api/devices/${a.device!.id}`, { owned: true }), "Labelled as mine")}>Mine</Btn>
+                    </span>
+                  ) : a.b && <Btn sm onClick={a.act}>{a.b}</Btn>}
+                </div>
+              ))}
+            </div>
+            {setup.length > 0 && (
+              <div className="ov-setup">
+                <div className="ov-setup-head">Finish setting up <span>{3 - setup.length} of 3 done</span></div>
+                {setup.map((s) => (
+                  <button key={s.text} type="button" className="ov-setup-row" onClick={s.act}><span className="ring" />{s.text}<Icon name="chev" size={13} /></button>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card-head"><h2>On this network</h2><a href="#/devices">Devices</a></div>
+            {byCat.length === 0 ? <div className="muted">Nothing discovered yet.</div> : (
               <>
-                <svg style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                  {mapDevices.map((d, i) => {
-                    const a = (i / mapDevices.length) * Math.PI * 2 - Math.PI / 2;
-                    return <line key={d.id} x1="50" y1="50" x2={50 + 38 * Math.cos(a)} y2={50 + 38 * Math.sin(a)} stroke="var(--border2)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />;
-                  })}
-                </svg>
-                <MapNode x={50} y={50} icon="cpu" name="This PC" sub={(status?.interfaces || []).find((i: any) => inCidr(i.ip, target))?.ip || status?.interfaces?.[0]?.ip || ""} tone="accent" />
-                {mapDevices.map((d, i) => {
-                  const a = (i / mapDevices.length) * Math.PI * 2 - Math.PI / 2;
-                  const named = realName(d);
-                  return <MapNode key={d.id} x={50 + 38 * Math.cos(a)} y={50 + 38 * Math.sin(a)} icon={deviceIcon(d)} name={named || deviceName(d)}
-                    sub={named ? d.ip || "" : d.vendor || ""} mono={!named}
-                    tone={d.owned ? "ok" : d.is_new ? "warn" : "neutral"} onClick={() => go(`devices/${encodeURIComponent(d.ip || "")}`)} />;
-                })}
+                <div className="ov-stack" role="img" aria-label={byCat.map((c) => `${c.label} ${c.n}`).join(", ")}>
+                  {byCat.map((c) => <span key={c.id} style={{ flex: c.n, background: c.color }} title={`${c.label}: ${c.n}`} />)}
+                </div>
+                <div className="ov-legend">
+                  {byCat.map((c) => (
+                    <div key={c.id} className="ov-legend-row">
+                      <span className="nm-swatch" style={{ background: c.color }} /><span className="grow">{c.label}</span>
+                      <b>{c.n}</b><span className="muted ov-pct">{Math.round((c.n / here.length) * 100)}%</span>
+                    </div>
+                  ))}
+                </div>
               </>
             )}
-          </div>
-        </section>
-        <div className="stackcol">
-        <section className="card">
-          <div className="card-head"><h2>Quick actions</h2><span className="kbd" title="Press Ctrl+K anywhere">Ctrl K</span></div>
-          <div style={{ display: "grid", gap: 10 }}>
-            {[
-              { icon: "investigate", t: "Host dossier", s: "Everything about an IP, name or range", act: () => go("investigate") },
-              { icon: "pulse", t: "Ping sweep", s: "Find live hosts", act: () => (target ? runTool("ping", { host: target }, false) : go("tools/ping")) },
-              { icon: "capture", t: "Capture packets", s: "All traffic or one program", act: () => go("tools/packet_capture") },
-              { icon: "route", t: "Traceroute", s: "Map the path", act: () => go("tools/traceroute") },
-            ].map((q) => (
-              <button key={q.t} type="button" className="quick" onClick={q.act}>
-                <Tile icon={q.icon} tone="accent" size={36} />
-                <span style={{ minWidth: 0 }}><b>{q.t}</b><small>{q.s}</small></span>
-              </button>
-            ))}
-          </div>
-        </section>
-        <section className="card">
-          <div className="card-head"><h2>Devices by medium</h2></div>
-          {mediums.length === 0 && <div className="muted">Nothing discovered yet.</div>}
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {mediums.map(([m, n]) => (
-              <div key={m}>
-                <div className="row"><Tile icon={MEDIUM_ICON[m] || "devices"} size={28} /><span style={{ flex: 1 }}>{m}</span><b>{n}</b></div>
-                <div className="bar" style={{ marginTop: 6 }}><div style={{ width: `${Math.round((n / maxMedium) * 100)}%` }} /></div>
+            {mediums.length > 0 && (
+              <div className="ov-mediums">
+                <span className="muted">Seen over</span>
+                {mediums.map(([m, n]) => <span key={m} className="ov-medium"><Icon name={MEDIUM_ICON[m] || "devices"} size={13} />{m}<b>{n}</b></span>)}
               </div>
-            ))}
-          </div>
-        </section>
+            )}
+          </section>
         </div>
       </div>
 
-      <div className="grid g3">
-        <TopRisks go={go} />
-        <Watching go={go} />
-      </div>
-
-      <div className="grid g3">
-        <section className="card" style={{ gridColumn: doneCount < steps.length ? "span 2" : "1 / -1" }}>
-          <div className="card-head"><h2>Recent activity</h2><span className="row" style={{ gap: 10 }}>{o.jobs.length > 0 && <ClearHistoryButton onDone={load} />}<a href="#/jobs">All runs</a></span></div>
-          {o.jobs.length === 0 && <div className="muted">No jobs run yet.</div>}
-          {dedupeJobs(o.jobs).slice(0, 5).map((j: any) => (
-            <a key={j.id} href={`#/jobs/${j.id}`} className="row" style={{ padding: "8px 0", color: "var(--text)", gap: 12 }}>
-              <span className="muted mono" style={{ width: 64 }}>{clock(j.started)}</span>
-              <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontWeight: 600 }}>{tools.find((t) => t.id === j.tool)?.name || j.tool.replace(/_/g, " ")}</b><br /><span className="muted" style={{ fontSize: 12 }}>{j.summary || j.error || "Running…"}</span></span>
-              {statusChip(j.status)}
-            </a>
-          ))}
-        </section>
-        {doneCount < steps.length && <section className="card">
-          <div className="card-head"><h2>Getting started</h2><span className="muted" style={{ fontSize: 12 }}>{doneCount} of {steps.length}</span></div>
-          <div className="bar" style={{ marginBottom: 16 }}><div style={{ width: `${(doneCount / steps.length) * 100}%`, background: "var(--ok)" }} /></div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {steps.map((s) => (
-              <button key={s.text} type="button" onClick={s.act} className="row" style={{ background: "none", border: 0, padding: 0, cursor: "pointer", textAlign: "left", color: s.done ? "var(--text2)" : "var(--text)" }}>
-                {s.done
-                  ? <span style={{ width: 20, height: 20, borderRadius: "50%", background: "var(--ok)", color: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={12} stroke={3} /></span>
-                  : <span style={{ width: 18, height: 18, borderRadius: "50%", border: "1.5px solid var(--border2)" }} />}
-                <span style={s.done ? { textDecoration: "line-through" } : { fontWeight: 500 }}>{s.text}</span>
+      <Collapsible variant="section" title="Risks and activity" storeKey="ov-details" defaultOpen
+        hint={`${risks?.total ? `${risks.total} finding${risks.total === 1 ? "" : "s"} · ` : ""}${jobs.length} recent run${jobs.length === 1 ? "" : "s"}`}>
+        <div className="grid g3">
+          <section className="card" style={{ gridColumn: "span 2" }}>
+            <div className="card-head"><h2>Top risks</h2>
+              <span className="row" style={{ gap: 6 }}>{risks && ["critical", "high", "medium", "low"].filter((k) => risks.counts?.[k]).map((k) => <Chip key={k} sm tone={SEV_TONE[k]}>{risks.counts[k]} {k}</Chip>)}
+                <a href="#/investigate">Host dossier</a></span></div>
+            {!risks ? <div className="muted">Loading…</div> : risks.hosts === 0 ? (
+              <div className="ov-clear"><Tile icon="investigate" size={36} /><div><b>No host dossiers yet</b><div className="muted">Build one for any device and its risks show here.</div></div></div>
+            ) : risks.total === 0 ? (
+              <div className="ov-clear"><Tile icon="check" tone="ok" size={36} /><div><b>No findings</b><div className="muted">across {risks.hosts} host{risks.hosts === 1 ? "" : "s"} checked in the last 30 days</div></div></div>
+            ) : risks.findings.map((f: any) => (
+              <button key={`${f.ip}-${f.id}`} type="button" className="list-row clickrow ov-row" onClick={() => go(`investigate/${encodeURIComponent(f.ip)}`)}>
+                <span className={`sev-bar ${SEV_TONE[f.severity]}`} />
+                <span className="grow ellipsis"><b style={{ fontWeight: 600 }}>{f.title}</b></span>
+                <Chip tone={SEV_TONE[f.severity]} sm>{f.severity}</Chip>
+                <span className="mono muted ov-row-addr">{f.name ? `${f.name} · ` : ""}{f.ip}</span>
               </button>
             ))}
+          </section>
+          <Watching go={go} mon={mon} />
+        </div>
+        <section className="card">
+          <div className="card-head"><h2>Recent activity</h2><span className="row" style={{ gap: 10 }}>{jobs.length > 0 && <ClearHistoryButton onDone={load} />}<a href="#/jobs">Run history</a></span></div>
+          {jobs.length === 0 && <div className="muted">No runs yet. Tools you run show here.</div>}
+          <div className="ov-runs">
+            {dedupeJobs(jobs).slice(0, 6).map((j) => (
+              <a key={j.id} href={`#/jobs/${j.id}`} className="ov-run" {...ctxMenu(() => runMenu(j))}>
+                <span className={`ov-run-dot ${j.status}`} />
+                <span className="ov-run-tool">{toolName(j.tool)}</span>
+                <span className="mono muted ov-run-target ellipsis">{j.params?.network || j.params?.host || j.params?.target || ""}</span>
+                <span className="muted ellipsis ov-run-sum">{j.summary || j.error || "Running…"}</span>
+                <span className="muted mono ov-run-time">{clock(j.started)}</span>
+                {statusChip(j.status)}
+              </a>
+            ))}
           </div>
-        </section>}
-      </div>
+        </section>
+      </Collapsible>
     </div>
   );
 }
 
-function MapNode({ x, y, icon, name, sub, tone, onClick, mono }: { x: number; y: number; icon: string; name: string; sub: string; tone: any; onClick?: () => void; mono?: boolean }) {
+/** The selected map node: key facts and the main actions, over the right edge of the map. */
+function DevicePanel({ d, onClose, menu, onConnect, onDossier, onScan, onMine }: {
+  d: Device; onClose: () => void; menu: (d: Device) => MenuSpec; onConnect: () => void; onDossier: () => void; onScan: () => void; onMine: () => void }) {
+  useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", f); return () => removeEventListener("keydown", f); }, [onClose]);
+  const c = categorize(d);
+  const named = realName(d);
+  const rows: [string, string | null | undefined, boolean?][] = [
+    ["IP address", d.ip, true], ["MAC", d.mac, true], ["Vendor", d.vendor], ["Seen over", d.mediums.join(", ")],
+    ["First seen", d.first_seen ? new Date(d.first_seen * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : null],
+    ["Last seen", d.last_seen ? `${ago(d.last_seen)}${ago(d.last_seen) === "now" ? "" : " ago"}` : null],
+  ];
   return (
-    <button type="button" onClick={onClick} style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -50%)",
-      display: "flex", alignItems: "center", gap: 8, padding: "6px 10px 6px 6px", background: "var(--surface)", cursor: onClick ? "pointer" : "default",
-      border: `1px solid ${tone === "warn" ? "var(--warn)" : "var(--border2)"}`, borderRadius: 10, boxShadow: "var(--shadow)", whiteSpace: "nowrap", color: "var(--text)" }}>
-      <Tile icon={icon} size={28} tone={tone} />
-      <span style={{ display: "flex", flexDirection: "column", lineHeight: 1.25, textAlign: "left" }}>
-        <span className={mono ? "mono" : ""} style={{ fontWeight: 600, fontSize: 12, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
-        {sub && <span className={`muted ${mono ? "" : "mono"}`} style={{ fontSize: 11, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</span>}
-      </span>
-    </button>
-  );
-}
-
-const SEV_TONE: Record<string, any> = { critical: "bad", high: "bad", medium: "warn", low: "neutral", info: "neutral" };
-
-/** The worst findings from the latest dossier of each host in the last 30 days. */
-function TopRisks({ go }: { go: (p: string) => void }) {
-  const [r, setR] = useState<any>(null);
-  useEffect(() => {
-    const f = () => api("/api/risks?days=30&limit=6").then(setR).catch(() => setR({ total: 0, hosts: 0, findings: [], counts: {} }));
-    f(); return onEvent((m) => { if (m.type === "job" && m.job?.tool === "investigate" && m.job?.status !== "running") f(); });
-  }, []);
-  const order = ["critical", "high", "medium", "low"];
-  return (
-    <section className="card" style={{ gridColumn: "span 2" }}>
-      <div className="card-head"><h2>Top risks</h2>
-        <span className="row" style={{ gap: 6 }}>{r && order.filter((k) => r.counts?.[k]).map((k) => <Chip key={k} sm tone={SEV_TONE[k]}>{r.counts[k]} {k}</Chip>)}
-          <a href="#/investigate">Host dossier</a></span></div>
-      {!r ? <div className="muted">Loading…</div> : r.hosts === 0 ? (
-        <div className="muted">No host dossiers in the last 30 days. Build one to see its risks here.</div>
-      ) : r.total === 0 ? (
-        <div className="row" style={{ gap: 8 }}><Chip tone="ok" icon="check">No findings</Chip><span className="muted">across {r.hosts} host{r.hosts === 1 ? "" : "s"} checked in the last 30 days</span></div>
-      ) : r.findings.map((f: any) => (
-        <button key={`${f.ip}-${f.id}`} type="button" className="list-row clickrow" style={{ width: "100%", background: "none", border: 0, color: "var(--text)", textAlign: "left", font: "inherit" }}
-          onClick={() => go(`investigate/${encodeURIComponent(f.ip)}`)}>
-          <span style={{ width: 66, flex: "none" }}><Chip tone={SEV_TONE[f.severity]} sm>{f.severity}</Chip></span>
-          <span className="grow ellipsis"><b style={{ fontWeight: 600 }}>{f.title}</b></span>
-          <span className="mono muted" style={{ fontSize: 12 }}>{f.name ? `${f.name} · ` : ""}{f.ip}</span>
-        </button>
-      ))}
-    </section>
+    <aside className="ov-panel" aria-label={`Details for ${deviceName(d)}`} {...ctxMenu(() => menu(d))}>
+      <div className="ov-panel-head">
+        <Tile icon={nodeIcon(d, c)} tone={d.owned ? "ok" : d.is_new ? "warn" : "accent"} size={40} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className={`ov-panel-name ${named ? "" : "mono"}`}>{named || deviceName(d)}</div>
+          <div className="row" style={{ gap: 6, marginTop: 4 }}>
+            <Chip sm>{catOf(c).label}</Chip>
+            {d.owned && <Chip sm tone="ok" icon="shield">Mine</Chip>}
+            {d.is_new && <Chip sm tone="warn">New</Chip>}
+          </div>
+        </div>
+        <button type="button" className="iconbtn" aria-label="Close details" onClick={onClose}><Icon name="x" size={15} /></button>
+      </div>
+      <dl className="kv ov-kv">
+        {rows.filter(([, v]) => v).map(([k, v, mono]) => <Fragment key={k}><dt>{k}</dt><dd className={mono ? "mono" : ""}>{v}</dd></Fragment>)}
+      </dl>
+      <div className="ov-panel-actions">
+        <Btn kind="primary" sm icon="connect" onClick={onConnect} disabled={!d.ip}>Connect</Btn>
+        <Btn sm icon="investigate" onClick={onDossier} disabled={!d.ip}>Dossier</Btn>
+        <Btn sm icon="scan" onClick={onScan} disabled={!d.ip}>Scan ports</Btn>
+        <Btn sm kind="ghost" icon="shield" onClick={onMine}>{d.owned ? "Remove Mine" : "Label as mine"}</Btn>
+      </div>
+    </aside>
   );
 }
 
 /** What runs in the background while the app is open: Monitor checks, scheduled re-checks, network watch. */
-function Watching({ go }: { go: (p: string) => void }) {
-  const [mon, setMon] = useState<any[] | null>(null);
+function Watching({ go, mon }: { go: (p: string) => void; mon: any[] | null }) {
   const [rc, setRc] = useState<any[]>([]);
   const [watch, setWatch] = useState<any>(null);
   useEffect(() => {
-    api<any[]>("/api/monitor").then(setMon).catch(() => setMon([]));
     api<any[]>("/api/rechecks").then(setRc).catch(() => {});
     api("/api/watch").then(setWatch).catch(() => {});
   }, []);
   const down = (mon || []).filter((m) => m.status === "down").length;
-  const rows: [string, string, string, string, any][] = [
-    ["gauge", "Device checks", mon === null ? "…" : mon.length ? `${mon.length} device${mon.length === 1 ? "" : "s"}${down ? `, ${down} down` : ", all up"}` : "None", "monitor", down ? "bad" : mon?.length ? "ok" : "neutral"],
-    ["refresh", "Re-checks", rc.length ? `${rc.length} scheduled` : "None", "monitor/rechecks", rc.some((x) => x.last_changes > 0) ? "warn" : rc.length ? "ok" : "neutral"],
-    ["broadcast", "Network watch", watch ? (watch.settings?.enabled ? (watch.status?.running ? "On" : "Starting") : "Off") : "…", "monitor/watch", watch?.settings?.enabled ? "ok" : "neutral"],
+  const rows: [string, string, string, string, Tone, string][] = [
+    ["gauge", "Device checks", mon === null ? "…" : mon.length ? `${mon.length} device${mon.length === 1 ? "" : "s"}${down ? `, ${down} down` : ", all up"}` : "None set up", "monitor", down ? "bad" : mon?.length ? "ok" : "neutral", "Pings or port checks on a timer"],
+    ["refresh", "Re-checks", rc.length ? `${rc.length} scheduled` : "None set up", "monitor/rechecks", rc.some((x) => x.last_changes > 0) ? "warn" : rc.length ? "ok" : "neutral", "Re-runs a scan and flags changes"],
+    ["broadcast", "Network watch", watch ? (watch.settings?.enabled ? (watch.status?.running ? "On" : "Starting") : "Off") : "…", "monitor/watch", watch?.settings?.enabled ? "ok" : "neutral", "Spots new devices and spoofing"],
   ];
   return (
     <section className="card">
       <div className="card-head"><h2>Watching</h2><a href="#/monitor">Monitor</a></div>
-      {rows.map(([icon, label, text, href, tone]) => (
-        <button key={label} type="button" className="list-row clickrow" style={{ width: "100%", background: "none", border: 0, color: "var(--text)", textAlign: "left", font: "inherit" }} onClick={() => go(href)}>
-          <Icon name={icon} size={16} /><span className="grow">{label}</span><Chip sm tone={tone}>{text}</Chip>
+      {rows.map(([icon, label, text, href, tone, sub]) => (
+        <button key={label} type="button" className="list-row clickrow ov-row" onClick={() => go(href)}>
+          <Tile icon={icon} size={30} tone={tone === "neutral" ? "neutral" : tone} />
+          <span className="grow" style={{ minWidth: 0 }}><b style={{ fontWeight: 600 }}>{label}</b><span className="muted ov-watch-sub">{sub}</span></span>
+          <Chip sm tone={tone}>{text}</Chip>
         </button>
       ))}
     </section>
