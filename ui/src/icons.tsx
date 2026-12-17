@@ -46,6 +46,7 @@ const PATHS: Record<string, JSX.Element> = {
   copy: <path d="M8 8h12v12H8zM4 16V4h12" />,
   external: <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />,
   down: <path d="M6 9l6 6 6-6" />,
+  up: <path d="M6 15l6-6 6 6" />,
   chev: <path d="M9 6l6 6-6 6" />,
   back: <path d="M15 6l-6 6 6 6" />,
   file: <path d="M6 3h8l4 4v14H6zM14 3v4h4" />,

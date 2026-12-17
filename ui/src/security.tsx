@@ -32,7 +32,6 @@ export function ownerText(o: any): string {
 
 /** Block or unblock an address or a program in Windows Firewall, with the exact rule shown first. */
 export function BlockButton({ kind, target, label, sm }: { kind: "ip" | "program"; target: string; label: string; sm?: boolean }) {
-  const { toast } = useApp();
   const [blocks, setBlocks] = useState<any[] | null>(null);
   const [ask, setAsk] = useState<"block" | "unblock" | null>(null);
   const load = () => api<any[]>("/api/firewall/blocks").then(setBlocks).catch(() => setBlocks([]));
@@ -44,16 +43,28 @@ export function BlockButton({ kind, target, label, sm }: { kind: "ip" | "program
       {mine
         ? <Btn sm={sm} icon="check" onClick={() => setAsk("unblock")} title="Remove the firewall rule NetworkTools added">Unblock</Btn>
         : <Btn sm={sm} kind="ghost" icon="lock" disabled={!blocks} onClick={() => setAsk("block")} title={`Block ${what} in Windows Firewall`}>{kind === "ip" ? "Block address" : "Block its network access"}</Btn>}
-      {ask === "block" && <ConfirmDialog title={kind === "ip" ? `Block ${target}?` : `Block ${label}?`} confirm="Block"
-        onClose={() => setAsk(null)} onConfirm={async () => { await post("/api/firewall/blocks", { kind, target, label }); toast(`Blocked ${kind === "ip" ? target : label}. Unblock any time here or in Settings > Data.`); load(); }}>
-        Windows Firewall will block {what}{kind === "program" ? " (outgoing connections it starts)" : ""}. Existing connections may stay up until they close.
-        This needs NetworkTools running as administrator. You can undo it with Unblock, here or in Settings &gt; Data.
-      </ConfirmDialog>}
-      {ask === "unblock" && mine && <ConfirmDialog title={`Unblock ${kind === "ip" ? target : label}?`} confirm="Unblock" danger={false}
-        onClose={() => setAsk(null)} onConfirm={async () => { await del(`/api/firewall/blocks?name=${encodeURIComponent(mine.name)}`); toast("Firewall rule removed"); load(); }}>
-        The Windows Firewall rule "{mine.name}" is removed.
-      </ConfirmDialog>}
+      {ask && <BlockDialog kind={kind} target={target} label={label} unblock={ask === "unblock" ? mine : undefined} onClose={() => setAsk(null)} onDone={load} />}
     </>
+  );
+}
+
+/** The confirm step for a firewall block (or, given the rule, for removing it). Also opened from right-click menus. */
+export function BlockDialog({ kind, target, label, unblock, onClose, onDone }: { kind: "ip" | "program"; target: string; label: string;
+  unblock?: { name: string }; onClose: () => void; onDone?: () => void }) {
+  const { toast } = useApp();
+  const what = kind === "ip" ? `all traffic to and from ${target}` : `internet and network access for ${label}`;
+  if (unblock) return (
+    <ConfirmDialog title={`Unblock ${kind === "ip" ? target : label}?`} confirm="Unblock" danger={false}
+      onClose={onClose} onConfirm={async () => { await del(`/api/firewall/blocks?name=${encodeURIComponent(unblock.name)}`); toast("Firewall rule removed"); onDone?.(); }}>
+      The Windows Firewall rule "{unblock.name}" is removed.
+    </ConfirmDialog>
+  );
+  return (
+    <ConfirmDialog title={kind === "ip" ? `Block ${target}?` : `Block ${label}?`} confirm="Block"
+      onClose={onClose} onConfirm={async () => { await post("/api/firewall/blocks", { kind, target, label }); toast(`Blocked ${kind === "ip" ? target : label}. Unblock any time here or in Settings > Data.`); onDone?.(); }}>
+      Windows Firewall will block {what}{kind === "program" ? " (outgoing connections it starts)" : ""}. Existing connections may stay up until they close.
+      This needs NetworkTools running as administrator. You can undo it with Unblock, here or in Settings &gt; Data.
+    </ConfirmDialog>
   );
 }
 

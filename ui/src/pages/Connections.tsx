@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../api";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { api, post } from "../api";
 import { AddrMenu, DataGrid } from "../grid";
 import { useApp } from "../App";
 import { ProcAction, ProcessActionDialog, ProcessDetails, useProcess } from "../process";
 import { Btn, Chip, FilterChip, PageHead, Search, Tabs, Tile } from "../ui";
-import { BlockButton, ProgramFile, ownerText, useOwners } from "../security";
+import { BlockButton, BlockDialog, ProgramFile, ownerText, useOwners } from "../security";
+import { ctxMenu, MenuSpec } from "../menu";
 import { BackButton, useBackLayer } from "../nav";
 
 interface Row { pid: number | null; process: string; exe: string; user: string; cmdline: string; parent: string | null; started: number | null;
@@ -18,6 +19,8 @@ const SCOPE: Record<string, [string, "ok" | "accent" | "warn" | "neutral"]> = {
 };
 
 type View = "process" | "remote" | "listening";
+/** Right-click menu for one connection row, provided by the page so every table on it shares one. */
+const RowMenuCtx = createContext<(r: Row) => MenuSpec | null>(() => null);
 interface Group { key: string; title: string; sub: string; rows: Row[]; pid: number | null; internet: number }
 
 /** Split view: a quiet list on the left, everything about the selected process or host on the right.
@@ -32,7 +35,8 @@ export default function Connections({ arg }: { arg?: string }) {
   const [sel, setSel] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const [act, setAct] = useState<{ pid: number; action: ProcAction } | null>(null);
-  const { toast } = useApp();
+  const [blocking, setBlocking] = useState<{ kind: "ip" | "program"; target: string; label: string } | null>(null);
+  const { toast, go, runTool } = useApp();
 
   useEffect(() => {
     if (paused) return;
@@ -96,6 +100,54 @@ export default function Connections({ arg }: { arg?: string }) {
   const onAct = (pid: number, action: ProcAction) => setAct({ pid, action });
   const switchView = (v: View) => { setView(v); setSel(null); };
 
+  // right-click menus: a process or host in the list, and any connection row
+  const copy = (v: string, what: string) => { navigator.clipboard.writeText(v); toast(`Copied the ${what}`); };
+  const blockIp = (ip: string | null, scope: string) => !!ip && scope !== "loopback" &&
+    { icon: "lock", label: `Block ${ip}`, title: "Block all traffic to and from it in Windows Firewall", onClick: () => setBlocking({ kind: "ip", target: ip, label: ip }) };
+  const hostItems = (ip: string) => [
+    { icon: "investigate", label: "Host dossier", onClick: () => go(`investigate/${encodeURIComponent(ip)}`) },
+    { icon: "route", label: "Traceroute", onClick: () => runTool("traceroute", { host: ip }) },
+  ];
+  const groupMenu = (g: Group): MenuSpec => {
+    const r0 = g.rows[0];
+    if (view === "remote") {
+      const ip = r0.remote_ip;
+      return { label: `Actions for ${g.title}`, head: g.title, width: 240, items: [
+        { icon: "info", label: sel === g.key ? "Hide details" : "Details", onClick: () => setSel(sel === g.key ? null : g.key) },
+        ...(ip ? hostItems(ip) : []),
+        "-", blockIp(ip, r0.remote_scope),
+        "-", { icon: "copy", label: "Copy address", onClick: () => copy(g.title, "address") },
+      ] };
+    }
+    const pid = g.pid;
+    return { label: `Actions for ${g.title}`, head: `${g.title}${pid ? ` · PID ${pid}` : ""}`, width: 240, items: [
+      { icon: "info", label: sel === g.key ? "Hide details" : "Details", onClick: () => setSel(sel === g.key ? null : g.key) },
+      !!pid && { icon: "cpu", label: "Go to process", onClick: () => go(`processes/${pid}`) },
+      { icon: "capture", label: "Capture its traffic", onClick: () => runTool("packet_capture", { process: g.title }, false) },
+      "-",
+      !!pid && { icon: "refresh", label: "Restart", onClick: () => onAct(pid, "restart") },
+      !!pid && { icon: "stop", label: r0.services.length ? "Stop service" : "End process", danger: true, onClick: () => onAct(pid, "terminate") },
+      !!r0.exe && { icon: "lock", label: "Block its network access", onClick: () => setBlocking({ kind: "program", target: r0.exe, label: g.title }) },
+      "-",
+      !!r0.exe && { icon: "folder", label: "Open file location", onClick: () => { post("/api/reveal", { path: r0.exe }).catch((e) => toast(e.message, "bad")); } },
+      !!r0.exe && { icon: "copy", label: "Copy program path", onClick: () => copy(r0.exe, "program path") },
+    ] };
+  };
+  const rowMenu = (r: Row): MenuSpec => {
+    const ep = r.remote || r.local;
+    return { label: `Actions for ${r.process} ${ep}`, head: `${r.process || "Unknown"} · ${ep}`, width: 250, items: [
+      !!r.pid && { icon: "cpu", label: "Go to process", onClick: () => go(`processes/${r.pid}`) },
+      !!r.pid && view !== "process" && { icon: "connections", label: "Show its connections", onClick: () => { setView(r.remote ? "process" : "listening"); setSel(`${r.process}|${r.pid}`); } },
+      !!r.remote_ip && view !== "remote" && { icon: "globe", label: "Show this remote host", onClick: () => { setView("remote"); setSel(r.remote_ip); } },
+      ...(r.remote_ip ? ["-" as const, ...hostItems(r.remote_ip)] : []),
+      "-", blockIp(r.remote_ip, r.remote_scope),
+      "-",
+      !!r.remote && { icon: "copy", label: "Copy remote address", onClick: () => copy(r.remote, "remote address") },
+      { icon: "copy", label: "Copy local address", onClick: () => copy(r.local, "local address") },
+      { icon: "copy", label: "Copy row", onClick: () => copy([r.process, r.pid, r.protocol, r.local, r.remote, r.state].filter((x) => x !== null && x !== "").join("\t"), "row") },
+    ] };
+  };
+
   return (
     <div className="page conn-page">
       <PageHead title="Connections" sub="Every connection on this PC, the program behind it and where it goes."
@@ -104,6 +156,7 @@ export default function Connections({ arg }: { arg?: string }) {
         <span className="muted" style={{ fontSize: 13 }}>{paused ? "Paused" : snap ? `Live · updated ${new Date(snap.time * 1000).toLocaleTimeString()}` : "Live"}</span>
         <Btn icon={paused ? "play" : "stop"} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</Btn>
       </PageHead>
+    <RowMenuCtx.Provider value={rowMenu}>
     <div className="splitview boxed">
       <aside className="listpane" aria-label="Connections list">
         <div className="listpane-head">
@@ -117,7 +170,8 @@ export default function Connections({ arg }: { arg?: string }) {
         <div className="listpane-body" role="listbox" aria-label={view === "remote" ? "Remote hosts" : "Processes"}>
           {snap && groups.length === 0 && <div className="empty">Nothing matches these filters.</div>}
           {groups.map((g) => (
-            <button key={g.key} type="button" role="option" aria-selected={sel === g.key} className={`li ${sel === g.key ? "on" : ""}`} onClick={() => setSel(sel === g.key ? null : g.key)}>
+            <button key={g.key} type="button" role="option" aria-selected={sel === g.key} className={`li ${sel === g.key ? "on" : ""}`} onClick={() => setSel(sel === g.key ? null : g.key)}
+              {...ctxMenu(() => groupMenu(g))}>
               <Tile icon={view === "remote" ? "globe" : "cpu"} size={32} tone={sel === g.key ? "accent" : "neutral"} />
               <span style={{ minWidth: 0, flex: 1 }}>
                 <b className="ellipsis" style={{ display: "block" }}>{g.title}</b>
@@ -145,15 +199,18 @@ export default function Connections({ arg }: { arg?: string }) {
         )}
       </section>
       {act && <ProcessActionDialog pid={act.pid} action={act.action} onClose={() => setAct(null)} />}
+      {blocking && <BlockDialog {...blocking} onClose={() => setBlocking(null)} />}
     </div>
+    </RowMenuCtx.Provider>
     </div>
   );
 }
 
 function ConnTable({ rows, view, showProcess, onPick }: { rows: Row[]; view: View; showProcess?: boolean; onPick?: (r: Row) => void }) {
   const owner = useOwners(view === "listening" ? [] : rows.filter((r) => r.remote_scope === "public").map((r) => r.remote_ip));
+  const rowMenu = useContext(RowMenuCtx);
   return (
-    <DataGrid<Row> id={`conn-${view}${showProcess ? "-all" : ""}`} rows={rows} onRowClick={onPick} search={rows.length > 15} pageSize={500}
+    <DataGrid<Row> id={`conn-${view}${showProcess ? "-all" : ""}`} rows={rows} onRowClick={onPick} rowMenu={rowMenu} search={rows.length > 15} pageSize={500}
       rowKey={(r, i) => `${r.protocol}${r.local}${r.remote}${r.pid}${i}`} empty="No connections match these filters."
       noun={view === "listening" ? ["listening port", "listening ports"] : ["socket (all states)", "sockets (all states)"]} cols={[
         ...(showProcess ? [{ key: "process", label: "Process", render: (r: Row) => <span className="stack" style={{ maxWidth: 220 }}><b className="ellipsis" style={{ fontWeight: 600, display: "block" }} title={r.exe || r.process}>{r.process}</b><small>PID {r.pid ?? "—"}{r.services.length ? ` · ${r.services.join(", ")}` : ""}</small></span> }] : []),

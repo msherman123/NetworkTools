@@ -203,7 +203,18 @@ export default function Monitor({ arg }: { arg?: string }) {
                   <div className="row" style={{ justifyContent: "center", marginTop: 14 }}><Btn icon="plus" onClick={() => setAdding(true)}>Add device</Btn></div></Empty>
               )}
               {targets && targets.length > 0 && (
-                <DataGrid<Target> id="monitor-targets" rows={targets} rowKey={(t) => t.id} selected={(t) => selected?.id === t.id} onRowClick={(t) => setSel(t.id)} cols={[
+                <DataGrid<Target> id="monitor-targets" rows={targets} rowKey={(t) => t.id} selected={(t) => selected?.id === t.id} onRowClick={(t) => setSel(t.id)}
+                  rowMenu={(t) => ({ label: `Actions for ${t.name || t.host}`, head: t.name || t.host, width: 230, items: [
+                    { icon: "history", label: "Show history", onClick: () => setSel(t.id) },
+                    { icon: "refresh", label: "Check now", onClick: () => post(`/api/monitor/${t.id}/check`, {}).then(() => setTimeout(load, 1500)) },
+                    { icon: t.enabled ? "stop" : "play", label: t.enabled ? "Pause" : "Resume", onClick: () => patch(`/api/monitor/${t.id}`, { enabled: !t.enabled }).then(load) },
+                    "-",
+                    t.kind !== "http" && { icon: "investigate", label: "Host dossier", onClick: () => go(`investigate/${encodeURIComponent(t.host)}`) },
+                    t.kind !== "http" && { icon: "connect", label: "Connect", onClick: () => go(`connect/${encodeURIComponent(t.host)}`) },
+                    { icon: "copy", label: "Copy address", onClick: () => { navigator.clipboard.writeText(t.host); toast("Copied"); } },
+                    "-",
+                    { icon: "trash", label: "Remove…", danger: true, onClick: () => setRemoving(t) },
+                  ] })} cols={[
                   { key: "status", label: "Status", value: (t) => (STATUS[t.status] || ["—"])[0], render: (t) => { const [label, tone] = STATUS[t.status] || ["—", "neutral"];
                     return <span className="nowrap"><Chip sm tone={tone}>{label}</Chip>{t.since && t.status !== "paused" && t.status !== "pending" ? <small className="muted"> {dur(Date.now() / 1000 - t.since)}</small> : null}</span>; } },
                   { key: "host", label: "Device", value: (t) => t.name || t.host, addr: false, render: (t) => <span className="addrcell"><span className="stack"><b style={{ fontWeight: 600 }}>{t.name || t.host}</b>{t.name && <small className="mono">{t.host}</small>}</span><AddrMenu value={t.host} /></span> },

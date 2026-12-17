@@ -6,6 +6,7 @@ import { Btn, useDialog } from "./ui";
 import { ConfirmDialog } from "./manage";
 import { statusChip } from "./jobview";
 import { THEMES } from "./theme";
+import { ctxMenu, MenuEntry } from "./menu";
 
 /** Starred tools: shown at the top of the sidebar and in Ctrl+K. */
 export function useFavorites() {
@@ -80,7 +81,14 @@ export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: 
         </label>
         <div className="activity-wrap">
           <button type="button" className={`iconbtn bell ${open ? "on" : ""}`} aria-label="Activity" aria-expanded={open} onClick={() => setOpen(!open)}
-            title={running ? `${running} running` : "Activity"}>
+            title={running ? `${running} running` : "Activity"}
+            {...ctxMenu(() => ({ label: "Activity options", width: 230, items: [
+              { icon: "bell", label: open ? "Close activity" : "Show activity", onClick: () => setOpen(!open) },
+              { icon: "check", label: "Clear notifications", title: "Hides the alerts and runs listed in the bell. Nothing is deleted.", onClick: clearBell },
+              "-",
+              { icon: "jobs", label: "Open Run history", onClick: () => go("jobs") },
+              { icon: "gauge", label: "Open Monitor alerts", onClick: () => go("monitor/alerts") },
+            ] }))}>
             <Icon name="bell" size={17} />
             {running + alerts > 0 && <span className={`badge ${alerts ? "warn" : ""}`}>{running + alerts}</span>}
           </button>
@@ -97,9 +105,17 @@ export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: 
   );
 }
 
+const BELL_CLEARED = "nt-bell-cleared";
+/** Hide what the bell lists now and mark alerts as read (bell Clear button and its right-click menu). */
+function clearBell() {
+  localStorage.setItem("nt-bell-cleared", String(Date.now() / 1000));
+  dispatchEvent(new Event(BELL_CLEARED));
+  post("/api/alerts/seen", {}).catch(() => {});
+}
+
 /** The activity center: runs in progress, recent results, and new alerts, each linking to its details. */
 function Activity({ onClose }: { onClose: () => void }) {
-  const { tools } = useApp();
+  const { tools, runTool } = useApp();
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
   const ref = useRef<HTMLDivElement>(null);
@@ -111,8 +127,8 @@ function Activity({ onClose }: { onClose: () => void }) {
   }, []);
   useEffect(() => { loadAll(); return onEvent((m) => { if (m.type === "job" || m.type === "alert" || m.type === "jobs_cleared") loadAll(); }); }, [loadAll]);
   useEffect(() => {
-    const f = (e: MouseEvent) => { if (ref.current && !ref.current.parentElement!.contains(e.target as Node)) onClose(); };
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const f = (e: MouseEvent) => { if (ref.current && !ref.current.parentElement!.contains(e.target as Node) && !(e.target as HTMLElement).closest?.(".ctxmenu")) onClose(); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector(".ctxmenu")) onClose(); };
     addEventListener("mousedown", f); addEventListener("keydown", k);
     return () => { removeEventListener("mousedown", f); removeEventListener("keydown", k); };
   }, [onClose]);
@@ -120,15 +136,19 @@ function Activity({ onClose }: { onClose: () => void }) {
   const live = (jobs || []).filter((j) => j.running || j.status === "running");
   const done = (jobs || []).filter((j) => !(j.running || j.status === "running") && (j.finished || j.started) > cleared).slice(0, 6);
   const shownAlerts = alerts.filter((a) => a.ts > cleared);
-  const clear = () => {
-    const now = Date.now() / 1000;
-    localStorage.setItem("nt-bell-cleared", String(now));
-    setCleared(now);
-    post("/api/alerts/seen", {}).catch(() => {});
-  };
+  useEffect(() => {
+    const f = () => setCleared(Number(localStorage.getItem("nt-bell-cleared")) || 0);
+    addEventListener(BELL_CLEARED, f); return () => removeEventListener(BELL_CLEARED, f);
+  }, []);
+  const clear = clearBell;
   const target = (j: Job) => String(Object.values(j.params || {}).find((v) => typeof v === "string" && v) || "");
   const row = (j: Job) => (
-    <a key={j.id} className="act-row" href={`#/jobs/${j.id}`} onClick={onClose}>
+    <a key={j.id} className="act-row" href={`#/jobs/${j.id}`} onClick={onClose}
+      {...ctxMenu(() => ({ label: `${name(j.tool)} run options`, head: name(j.tool), width: 240, items: [
+        { icon: "jobs", label: "Open in Run history", onClick: () => { onClose(); location.hash = `#/jobs/${j.id}`; } },
+        { icon: "edit", label: "Open tool with these settings", onClick: () => { onClose(); runTool(j.tool, j.params || {}, false); } },
+        { icon: "play", label: "Run again", disabled: j.running || j.status === "running", onClick: () => { onClose(); runTool(j.tool, j.params || {}); } },
+      ] }))}>
       <span className="grow"><b>{name(j.tool)}</b>{target(j) && <span className="mono muted"> {target(j)}</span>}
         <small className="ellipsis">{j.summary || j.error || "Working…"} · {ago(j.started)}</small></span>
       {statusChip(j.status, j.running)}
@@ -144,7 +164,11 @@ function Activity({ onClose }: { onClose: () => void }) {
         {shownAlerts.length > 0 && <>
           <div className="pop-head">Alerts <a href="#/monitor/alerts" onClick={onClose}>See all</a></div>
           {shownAlerts.map((a) => (
-            <a key={a.id} className="act-row" href="#/monitor/alerts" onClick={onClose}>
+            <a key={a.id} className="act-row" href="#/monitor/alerts" onClick={onClose}
+              {...ctxMenu(() => ({ label: "Alert options", head: a.title, width: 240, items: [
+                { icon: "gauge", label: "Open Monitor alerts", onClick: () => { onClose(); location.hash = "#/monitor/alerts"; } },
+                { icon: "check", label: "Clear notifications", onClick: clearBell },
+              ] }))}>
               <span className={`led ${a.level === "bad" ? "bad" : "warn"}`} />
               <span className="grow"><b>{a.title}</b><small className="ellipsis">{a.detail} · {ago(a.ts)}</small></span>
               {!a.seen && <span className="chip warn sm">New</span>}
@@ -185,7 +209,16 @@ function ThemeMenu() {
   return (
     <div className="activity-wrap" ref={wrap}>
       <button type="button" className={`iconbtn ${open ? "on" : ""}`} aria-label="Theme" aria-expanded={open} aria-haspopup="dialog"
-        title={`Theme: ${cur?.name || active}`} onClick={() => setOpen(!open)}>
+        title={`Theme: ${cur?.name || active}`} onClick={() => setOpen(!open)}
+        {...ctxMenu(() => ({ label: "Theme", width: 230, items: [
+          ...([["Dark", true], ["Light", false]] as const).flatMap(([label, isDark]): MenuEntry[] => [
+            { heading: prefs.followSystem ? `${label} (when Windows is ${label.toLowerCase()})` : label },
+            ...THEMES.filter((t) => t.dark === isDark).map((t) => ({ label: t.name, title: t.sub, checked: chosen(t), onClick: () => pick(t) })),
+          ]),
+          "-",
+          { label: "Follow Windows", checked: prefs.followSystem, onClick: () => update({ followSystem: !prefs.followSystem }) },
+          { icon: "settings", label: "Appearance settings", onClick: () => { location.hash = "#/settings/appearance"; } },
+        ] }))}>
         <Icon name="theme" size={16} />
       </button>
       {open && (
@@ -223,7 +256,8 @@ const KEYS: [string, string][] = [
   ["Ctrl K", "Search, open a tool, or run one on an address"], ["?", "Show this list"],
   ["G then O", "Overview"], ["G then D", "Devices"], ["G then C", "Connections"], ["G then P", "Processes"], ["G then I", "Host dossier"],
   ["G then M", "Monitor"], ["G then N", "Connect"], ["G then T", "All tools"], ["G then H", "Run history"],
-  ["G then W", "My networks"], ["G then S", "Settings"], ["Alt + Up / Down", "Move the focused sidebar section"], ["Alt + Left / Right", "Move the focused tab (Alt + Home / End: to the start or end)"], ["Shift + F10", "Tab options, including Reset tab order"], ["Esc", "Close a dialog"],
+  ["G then W", "My networks"], ["G then S", "Settings"], ["Alt + Up / Down", "Move the focused sidebar section"], ["Alt + Left / Right", "Move the focused tab (Alt + Home / End: to the start or end)"],
+  ["Shift + F10", "Right-click menu for the focused row, tab, address or sidebar item (the Menu key works too)"], ["Esc", "Close a menu or dialog"],
 ];
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {
