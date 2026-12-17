@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ago, api, del, Device, onEvent, patch, post } from "../api";
 import { isPinned, pinHost, unpinHost, useQuick } from "../quick";
 import { useApp } from "../App";
+import { startJob } from "../jobs";
 import { Icon } from "../icons";
 import { Skeleton } from "../shell";
 import { BackButton, useBackLayer } from "../nav";
@@ -177,7 +178,7 @@ function Inspector({ d, onChanged, onClose, toast, go }: { d: Device; onChanged:
     try { const r = await fn(); if (ok) toast(ok); onChanged(); return r; } catch (e: any) { toast(e.message, "bad"); }
   };
   const scan = async () => {
-    const r = await act(() => post("/api/jobs", { tool: "port_scan", params: { target: d.ip } }));
+    const r = await act(() => startJob("port_scan", { target: d.ip! }));
     if (r?.id) go(`jobs/${r.id}`);
   };
 

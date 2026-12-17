@@ -3,6 +3,7 @@ import { RestartAdmin } from "../shell";
 import { BackupsDialog } from "../manage";
 import { api, del, post, put } from "../api";
 import { useApp } from "../App";
+import { RunButton, startJob, useRunning } from "../jobs";
 import { Icon } from "../icons";
 import { THEMES } from "../theme";
 import { ctxMenu } from "../menu";
@@ -162,7 +163,7 @@ function Appearance() {
 function Addons() {
   const { status, refreshStatus, toast, go, tools, runTool } = useApp();
   const needSetup = tools.filter((t) => !t.ready && t.id !== "install_component");
-  const [vendors, setVendors] = useState(false);
+  const vendorRun = useRunning("mac_vendor", (p) => !!p.update);
   return <>
     <SettingGroup title="This PC">
       <SettingRow icon="lock" title="Administrator rights" desc="Needed for some process details, Nmap SYN scans and packet capture"
@@ -173,8 +174,9 @@ function Addons() {
           ? <a className="btn sm" href="https://apps.microsoft.com/detail/9nblggh4nns1" target="_blank" rel="noreferrer" title="App Installer from Microsoft Store includes winget"><Icon name="external" size={16} />Get App Installer</a>
           : <span className="muted">—</span>} />
       <SettingRow icon="tag" title="Vendor lists" desc="Name the maker of each device from its MAC address or Bluetooth ID"
-        control={status?.oui && status?.bt_names ? <Chip tone="ok" icon="check">Downloaded</Chip> : vendors ? <Chip tone="info" icon="download">Downloading</Chip>
-          : <Btn sm icon="download" onClick={async () => { try { await post("/api/jobs", { tool: "mac_vendor", params: { update: true } }); setVendors(true); toast("Downloading the vendor lists"); } catch (e: any) { toast(e.message, "bad"); } }}>Download</Btn>} />
+        control={status?.oui && status?.bt_names && !vendorRun ? <Chip tone="ok" icon="check">Downloaded</Chip>
+          : <RunButton sm kind="secondary" icon="download" label="Download" busy="Downloading" name="Vendor list download" live={vendorRun}
+              run={() => startJob("mac_vendor", { update: true }).catch((e: any) => toast(e.message, "bad"))} />} />
       <SettingRow icon="refresh" title="Look for add-ons again" desc="After installing something outside NetworkTools"
         control={<Btn sm icon="refresh" onClick={() => { refreshStatus(); toast("Checked again"); }}>Check again</Btn>} />
     </SettingGroup>

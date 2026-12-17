@@ -1,5 +1,6 @@
+import { startJob } from "./jobs";
 import { useCallback, useEffect, useState } from "react";
-import { api, del, onEvent, post } from "./api";
+import { api, del, onEvent } from "./api";
 import { useApp } from "./App";
 import { ConfirmDialog } from "./manage";
 import { Btn, Chip, Collapsible, Tile } from "./ui";
@@ -102,7 +103,7 @@ function UninstallDialog({ a, onClose, onStarted }: { a: InstalledAddon; onClose
     const params: Record<string, any> = { item: a.item };
     if (a.kind === "wsl") Object.assign(params, { confirm_delete: sure, remove_wsl: removeWsl && canRemoveWsl });
     if (a.kind === "apt") params.autoremove = autoremove;
-    const r = await post<{ id: string }>("/api/jobs", { tool: "uninstall_addon", params });
+    const r = await startJob("uninstall_addon", params);
     onStarted(r.id);
   };
   const distro = a.distro || "Ubuntu";

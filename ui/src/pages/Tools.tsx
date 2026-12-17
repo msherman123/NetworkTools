@@ -1,9 +1,10 @@
 import { ClearHistoryButton } from "../manage";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ago, api, dedupeJobs, Job, onEvent, post, Tool, ToolField } from "../api";
+import { ago, api, dedupeJobs, Job, onEvent, Tool, ToolField } from "../api";
 import { Section, useApp } from "../App";
 import { Icon } from "../icons";
 import { JobView, ResultsToolbar, statusChip } from "../jobview";
+import { RunButton, startJob, useLive } from "../jobs";
 import { noteRecentTool, Skeleton } from "../shell";
 import { FolderInput, LiveSelect } from "../recover";
 import { BluetoothPanel } from "../bluetooth";
@@ -206,6 +207,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   }, [values]); // eslint-disable-line react-hooks/exhaustive-deps
   const [runs, setRuns] = useState<Job[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
+  const liveRun = useLive(jobId);
   const [busy, setBusy] = useState(false);
   const [adv, setAdv] = useState(false);
   const [autorun, setAutorun] = useState(0);
@@ -275,7 +277,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
       localStorage.setItem(`nt-params-${tool.id}`, JSON.stringify(Object.fromEntries(Object.entries(params).filter(([k]) =>
         tool.fields.find((f) => f.name === k)?.type !== "password"))));
       if (override) fillFrom({ params: override } as Job);
-      const r = await post("/api/jobs", { tool: tool.id, params });
+      const r = await startJob(tool.id, params);
       setJobId(r.id);
       setCollapsed(true); // results get the room; Edit settings brings the form back
       if (tool.id === "mac_vendor" || tool.id === "install_component") setTimeout(refreshStatus, 1500);
@@ -292,6 +294,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   const changed = advanced.filter((f) => f.type !== "password" && values[f.name] !== (f.default ?? (f.type === "bool" ? false : ""))).length;
   const fieldEl = (f: ToolField) => <FieldInput key={f.name} f={f} value={values[f.name]} set={(v) => setValues((s) => ({ ...s, [f.name]: v }))} />;
   const job = runs.find((j) => j.id === jobId);
+  const sameSettings = !!liveRun && Object.entries(liveRun.job.params || {}).every(([k, v]) => String(values[k] ?? "") === String(v ?? ""));
   const summary = basic.filter((f) => f.type !== "password").map((f) => {
     const v = values[f.name];
     if (f.type === "bool") return v ? f.label : null;
@@ -340,7 +343,11 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
         )}
         {tool.admin_note && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{tool.admin_note}</div>}
         <span className="row" style={{ gap: 8 }}>
-          <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>
+          {/* while the shown run is going and the settings still match it, Run shows that run's progress;
+              change a setting and it is a plain Run button again, for a second run alongside */}
+          {liveRun && sameSettings
+            ? <RunButton live={liveRun} run={() => {}} label={tool.run_label || "Run"} name={tool.name} stoppable={tool.stoppable} />
+            : <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>}
           {canFold && <Btn type="button" kind="ghost" onClick={() => setCollapsed(true)}>Hide settings</Btn>}
         </span>
       </form>
@@ -362,7 +369,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
       <div className="card-head wrap"><h2>Results</h2>
         <span className="row wrap" style={{ gap: 8, marginLeft: "auto" }}>
           {(runs.length > 1 || !jobId) && picker}
-          {jobId && <ResultsToolbar jobId={jobId} tool={tool} onRunAgain={job && !busy && tool.ready ? () => run(undefined, job.params) : undefined} onClear={clearResults} />}
+          {jobId && <ResultsToolbar jobId={jobId} tool={tool} onRunAgain={job && !busy && tool.ready && !liveRun ? () => run(undefined, job.params) : undefined} onClear={clearResults} />}
         </span>
       </div>
       {jobId ? <JobView jobId={jobId} /> : tool.ready

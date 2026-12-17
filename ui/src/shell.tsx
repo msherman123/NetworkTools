@@ -7,6 +7,7 @@ import { ConfirmDialog } from "./manage";
 import { statusChip } from "./jobview";
 import { THEMES } from "./theme";
 import { ctxMenu, MenuEntry } from "./menu";
+import { Live, liveMenu, pctOf, startJob, useLiveJobs } from "./jobs";
 
 /** Starred tools: shown at the top of the sidebar and in Ctrl+K. */
 export function useFavorites() {
@@ -113,16 +114,34 @@ const fullDate = (ts: number | null | undefined) => (ts ? new Date(ts * 1000).to
  * Right: devices, runs in progress (click for progress and Stop), unread alerts, and the last discovery.
  * Every item is a left-click shortcut; right-click menus hold the rest (they map onto native context menus). */
 export function StatusBar({ running, alerts, devices, fresh, jobs }: { running: number; alerts: number; devices: number; fresh: number; jobs: Job[] }) {
-  const { status, network, go, runTool, toast } = useApp();
+  const { status, network, go, runTool, toast, tools } = useApp();
   const [runsOpen, setRunsOpen] = useState(false);
   const [admin, setAdmin] = useState(false);
   const iface = (status?.interfaces || []).find((i: any) => i.subnet === network.value)
     || (status?.interfaces || []).find((i: any) => i.ip && !String(i.ip).startsWith("127.")) || status?.interfaces?.[0];
   const netLabel = network.options.find((o) => o.value === network.value)?.label;
   const lastScan = jobs.find((j) => j.tool === "lan_discovery" && j.status === "done");
-  const scanning = jobs.some((j) => j.tool === "lan_discovery" && (j.running || j.status === "running"));
+  const liveJobs = useLiveJobs();
+  const scanJob = liveJobs.find((j) => j.job.tool === "lan_discovery");
+  const scanning = !!scanJob || jobs.some((j) => j.tool === "lan_discovery" && (j.running || j.status === "running"));
+  const scanPct = pctOf(scanJob?.progress);
   const canElevate = status && !status.admin && /windows/i.test(status.platform || "");
-  const scan = () => runTool("lan_discovery", network.value ? { network: network.value } : {});
+  const scan = () => (network.value ? startJob("lan_discovery", { network: network.value }, { announce: true }).catch((e) => toast(e.message, "bad"))
+    : runTool("lan_discovery", {}));
+  const nameOf = (id: string) => tools.find((t) => t.id === id)?.name || id;
+  // the live store answers at once; the overview count covers the moment before it has loaded
+  const nRunning = liveJobs.length || running;
+  const one: Live | undefined = liveJobs.length === 1 ? liveJobs[0] : undefined;
+  const withPct = liveJobs.filter((l) => pctOf(l.progress) !== null);
+  const avgPct = withPct.length ? Math.round(withPct.reduce((a, l) => a + pctOf(l.progress)!, 0) / withPct.length) : null;
+  // a short highlight when a new run appears, so the eye finds where its progress lives
+  const [flash, setFlash] = useState(false);
+  const newest = liveJobs[0]?.job.id;
+  const seen = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (newest && seen.current !== undefined && newest !== seen.current) { setFlash(true); const t = setTimeout(() => setFlash(false), 1600); seen.current = newest; return () => clearTimeout(t); }
+    seen.current = newest || "";
+  }, [newest]);
   const copy = (text: string, what: string) => { navigator.clipboard?.writeText(text).then(() => toast(`${what} copied`)).catch(() => {}); };
   return (
     <footer className="statusbar" role="contentinfo" aria-label="Status">
@@ -170,14 +189,21 @@ export function StatusBar({ running, alerts, devices, fresh, jobs }: { running: 
         <Icon name="devices" size={13} />{devices} device{devices === 1 ? "" : "s"}{fresh > 0 && <span className="sb-new">{fresh} new</span>}
       </button>
       <div className="sb-wrap">
-        <button type="button" className={`sb-item ${running ? "sb-busy" : ""}`} aria-expanded={runsOpen} onClick={() => setRunsOpen(!runsOpen)}
-          title={running ? "Runs in progress: click for progress and Stop" : "Nothing running. Click for recent runs."}
+        <button type="button" className={`sb-item sb-runs ${nRunning ? "sb-busy" : ""} ${flash ? "sb-flash" : ""}`} aria-expanded={runsOpen} onClick={() => setRunsOpen(!runsOpen)}
+          aria-live="polite"
+          title={nRunning ? `${liveJobs.map((l) => `${nameOf(l.job.tool)}${pctOf(l.progress) !== null ? ` ${pctOf(l.progress)}%` : ""}${l.progress?.text ? ` · ${l.progress.text}` : ""}`).join("\n") || `${nRunning} running`}\nClick for progress, Stop and Cancel`
+            : "Nothing running. Click for recent runs."}
           {...ctxMenu(() => ({ label: "Runs", items: [
-            { icon: "jobs", label: running ? "Show runs in progress" : "Show recent runs", onClick: () => setRunsOpen(true) },
+            ...(one ? [...liveMenu(one, nameOf(one.job.tool), tools.find((t) => t.id === one.job.tool)?.stoppable), "-" as const] : []),
+            { icon: "jobs", label: nRunning ? "Show runs in progress" : "Show recent runs", onClick: () => setRunsOpen(true) },
             { icon: "jobs", label: "Open Run history", onClick: () => go("jobs") },
           ] }))}>
-          {running ? <span className="spinner" aria-hidden="true" /> : <Icon name="play" size={12} />}
-          {running ? `${running} running` : "Nothing running"}
+          {nRunning ? <span className="spinner" aria-hidden="true" /> : <Icon name="play" size={12} />}
+          {!nRunning ? "Nothing running"
+            : one ? <><span className="sb-runname">{nameOf(one.job.tool)}</span>{pctOf(one.progress) !== null ? <b className="sb-pct">{pctOf(one.progress)}%</b> : <span className="sb-dim">running</span>}</>
+            : <>{nRunning} running{avgPct !== null && <b className="sb-pct">{avgPct}%</b>}</>}
+          {nRunning > 0 && <span className={`sb-bar ${(one ? pctOf(one.progress) : avgPct) === null ? "indet" : ""}`} aria-hidden="true">
+            <span style={{ width: `${(one ? pctOf(one.progress) : avgPct) ?? 30}%` }} /></span>}
         </button>
         {runsOpen && <RunsPopover onClose={() => setRunsOpen(false)} />}
       </div>
@@ -196,7 +222,7 @@ export function StatusBar({ running, alerts, devices, fresh, jobs }: { running: 
           { icon: "refresh", label: "Scan network now", disabled: scanning, onClick: scan },
           { icon: "jobs", label: "Open last discovery", disabled: !lastScan, onClick: () => lastScan && go(`jobs/${lastScan.id}`) },
         ] }))}>
-        <Icon name="discover" size={13} />{scanning ? "Scanning…" : `Last scan ${agoText(lastScan ? lastScan.finished || lastScan.started : null)}`}
+        <Icon name="discover" size={13} />{scanning ? `Scanning…${scanPct !== null ? ` ${scanPct}%` : ""}` : `Last scan ${agoText(lastScan ? lastScan.finished || lastScan.started : null)}`}
       </button>
       {admin && (
         <ConfirmDialog title="Restart as administrator?" confirm="Restart" danger={false} onClose={() => setAdmin(false)}
@@ -207,6 +233,9 @@ export function StatusBar({ running, alerts, devices, fresh, jobs }: { running: 
     </footer>
   );
 }
+
+const progressText = (p: { done: number; total: number; text: string } | null | undefined) =>
+  !p ? "Working…" : [pctOf(p) !== null ? `${pctOf(p)}%` : "", p.total ? `${p.done} of ${p.total}` : "", p.text].filter(Boolean).join(" · ");
 
 /** What is running now, with progress text, Stop and Cancel; recent runs when nothing is. Opens from the status bar. */
 function RunsPopover({ onClose }: { onClose: () => void }) {
@@ -222,6 +251,7 @@ function RunsPopover({ onClose }: { onClose: () => void }) {
     return () => { removeEventListener("mousedown", f); removeEventListener("keydown", k); };
   }, [onClose]);
   const tool = (id: string) => tools.find((t) => t.id === id);
+  const progressOf = new Map(useLiveJobs().map((l) => [l.job.id, l.progress]));
   const live = (jobs || []).filter((j) => j.running || j.status === "running");
   const list = live.length ? live : (jobs || []).slice(0, 5);
   return (
@@ -234,7 +264,8 @@ function RunsPopover({ onClose }: { onClose: () => void }) {
         return (
           <div key={j.id} className="act-row">
             <a className="grow" href={`#/jobs/${j.id}`} onClick={onClose}><b>{tool(j.tool)?.name || j.tool}</b>
-              <small className="ellipsis">{j.summary || j.error || (on ? "Working…" : "")} · {agoText(j.started)}</small></a>
+              <small className="ellipsis">{on ? progressText(progressOf.get(j.id)) : j.summary || j.error} · {agoText(j.started)}</small>
+              {on && <span className={`run-bar ${pctOf(progressOf.get(j.id)) === null ? "indet" : ""}`} aria-hidden="true"><span style={{ width: `${pctOf(progressOf.get(j.id)) ?? 30}%` }} /></span>}</a>
             {on ? <span className="row" style={{ gap: 4 }}>
               {tool(j.tool)?.stoppable && <Btn sm icon="stop" onClick={() => post(`/api/jobs/${j.id}/stop`, {}).catch(() => {})} title="Finish now and keep the results">Stop</Btn>}
               <Btn sm kind="ghost" icon="x" onClick={() => post(`/api/jobs/${j.id}/cancel`, {}).catch(() => {})} title="Abandon this run">Cancel</Btn>

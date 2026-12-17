@@ -1,3 +1,4 @@
+import { startJob } from "./jobs";
 import { useEffect, useState } from "react";
 import { post } from "./api";
 import { useApp } from "./App";
@@ -52,7 +53,7 @@ function WelcomeDialog({ onClose }: { onClose: () => void }) {
     } catch (e: any) { toast(e.message, "bad"); }
   };
   const getVendors = async () => {
-    try { await post("/api/jobs", { tool: "mac_vendor", params: { update: true } }); setVendorJob(true); }
+    try { await startJob("mac_vendor", { update: true }); setVendorJob(true); }
     catch (e: any) { toast(e.message, "bad"); }
   };
   const next = async () => {
