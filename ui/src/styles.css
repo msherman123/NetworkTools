@@ -1528,3 +1528,10 @@ button.nm-group.link:hover, button.nm-group.link:focus-visible { color: var(--ac
 .sm-empty { padding: 40px; text-align: center; }
 .ov-panel-ports { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; font-size: 12px; }
 .ov-panel-connect { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+
+/* Back at the top left: always in the same place, greyed out when there is nowhere to go */
+.topbar-left { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin-left: calc(-1 * var(--sp-3)); }
+.topbar .backnav { flex: none; color: var(--text); }
+.topbar .backnav:hover:not(:disabled) { background: var(--hover, rgba(127, 127, 127, .12)); }
+.topbar .backnav:disabled { color: var(--text3); opacity: .45; cursor: default; }
+.topbar .backnav:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

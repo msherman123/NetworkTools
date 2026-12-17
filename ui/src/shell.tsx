@@ -7,6 +7,7 @@ import { ConfirmDialog } from "./manage";
 import { statusChip } from "./jobview";
 import { THEMES } from "./theme";
 import { ctxMenu, MenuEntry } from "./menu";
+import { backClosesDetail, closeTopLayer, goBack, goBackTo, startOverHere, usePageHistory, useLayers } from "./nav";
 
 /** Starred tools: shown at the top of the sidebar and in Ctrl+K. */
 export function useFavorites() {
@@ -47,11 +48,38 @@ export interface Crumb { label: string; href?: string; onClick?: () => void }
 /** Light bar above every page, laid out like a Windows 11 title bar: a back trail (only when you are below a page),
  * search in the middle, then the active network, activity and theme. Engine state and rights live in the status bar.
  * Native app: this becomes the custom title bar (Mica), with the window controls after the theme button. */
+/** Back, at the top left: closes the open detail, or returns to the previous screen (even another tool).
+ *  Right-click lists the screens you came through, to jump back several at once. */
+function BackNav({ crumbs }: { crumbs: Crumb[] }) {
+  const steps = usePageHistory();
+  const layers = useLayers();
+  const prev = steps.length > 1 ? steps[steps.length - 2] : null;
+  const detail = layers.length > 0 && backClosesDetail();
+  const target = detail ? crumbs[crumbs.length - 2]?.label : prev ? prev.label || "the previous screen" : null;
+  const tip = target ? `Back to ${target} (Alt+Left)` : "Nothing to go back to yet. Opening a tool or page from inside another adds a step; the left pane starts over.";
+  const earlier = steps.slice(0, -1).map((s, i) => ({ s, i })).reverse().slice(0, 12);
+  return (
+    <button type="button" className="iconbtn backnav" disabled={!target} aria-label={target ? `Back to ${target}` : "Back"} title={tip}
+      onClick={() => goBack()}
+      {...ctxMenu(() => ({ label: "Back options", head: "Go back to", width: 260, items: [
+        ...(layers.length ? [{ icon: "x", label: `Close ${layers[layers.length - 1].label}`, hint: "Esc", onClick: () => closeTopLayer() }, "-" as const] : []),
+        ...earlier.map(({ s, i }) => ({ icon: "back", label: s.label || s.hash.replace(/^#\//, ""), onClick: () => goBackTo(i) })),
+        "-",
+        { icon: "refresh", label: "Start over from this page", title: "Forget the screens before this one, like clicking it in the left pane", disabled: steps.length < 2,
+          onClick: startOverHere },
+      ] }))}>
+      <Icon name="back" size={16} />
+    </button>
+  );
+}
+
 export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: number; alerts: number }) {
   const { network, openShortcuts, openPalette, go } = useApp();
   const [open, setOpen] = useState(false);
   return (
     <header className="topbar">
+      <div className="topbar-left">
+      <BackNav crumbs={crumbs} />
       {/* the big page title already names the page, so a one-step trail is left out */}
       <nav className="crumbs" aria-label="Breadcrumb" hidden={crumbs.length < 2}>
         {crumbs.map((c, i) => (
@@ -64,6 +92,7 @@ export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: 
           </span>
         ))}
       </nav>
+      </div>
       <button type="button" className="cmdk" onClick={() => openPalette("")} title="Search or run a tool (Ctrl+K)" aria-label="Search or run a tool">
         <Icon name="search" size={16} /><span className="lbl">Search devices, tools or an address</span><span className="kbd">Ctrl K</span>
       </button>
@@ -394,6 +423,7 @@ function ThemeMenu() {
 }
 
 const KEYS: [string, string][] = [
+  ["Alt + Left", "Back to the previous screen, even another tool (the mouse Back button too). Clicking the left pane starts over."],
   ["Ctrl K", "Search, open a tool, or run one on an address"], ["?", "Show this list"],
   ["G then O", "Overview"], ["G then D", "Devices"], ["G then C", "Connections"], ["G then P", "Processes"], ["G then I", "Host dossier"],
   ["G then M", "Monitor"], ["G then N", "Connect"], ["G then T", "All tools"], ["G then H", "Run history"],
