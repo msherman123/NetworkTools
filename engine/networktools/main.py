@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, quickconnect, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, progicons, quickconnect, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
 from . import addons, programs, progpaths, pulse
 from .db import Database
 from .plugins import base as plugin_base
@@ -1034,6 +1034,11 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
         except processes.ProcessError as e:
             raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/processes/icons")
+    async def program_icons(body: dict[str, list[str]]) -> dict[str, Any]:
+        """The Windows icon of each program file, for Processes and Connections (one PowerShell call per new batch)."""
+        return await asyncio.get_running_loop().run_in_executor(None, progicons.icons, body.get("paths") or [])
 
     @app.get("/api/processes")
     async def process_list() -> dict[str, Any]:
