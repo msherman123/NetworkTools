@@ -152,11 +152,11 @@ export default function Investigate({ arg }: { arg?: string }) {
             </label>
           </Collapsible>
         </div>
-        <div className="muted" style={{ fontSize: 12, marginTop: 12 }}>A range like <span className="mono">192.168.1.0/24</span> or <span className="mono">192.168.1.10-50</span> finds the hosts that answer, then investigates each one.</div>
+        <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 12 }}>A range like <span className="mono">192.168.1.0/24</span> or <span className="mono">192.168.1.10-50</span> finds the hosts that answer, then investigates each one.</div>
         {running && progress && (
-          <div style={{ marginTop: 14 }}>
+          <div style={{ marginTop: 16 }}>
             <div className="bar"><div style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%` }} /></div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>{progress.text}…</div>
+            <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 8 }}>{progress.text}…</div>
           </div>
         )}
       </section>
@@ -169,10 +169,10 @@ export default function Investigate({ arg }: { arg?: string }) {
           {(network.value || known.length > 0) && <>
             <div className="label">Suggestions</div>
             <div className="row wrap" style={{ gap: 8, marginBottom: history.length ? 18 : 0 }}>
-              {network.value && <button type="button" className="fchip" onClick={() => pickTarget(network.value)} title="Find every host that answers, then investigate each one">
-                <Icon name="subnet" size={14} />Whole network <span className="mono muted">{network.value}</span></button>}
-              {known.map((d) => <button key={d.id} type="button" className="fchip" onClick={() => pickTarget(d.ip!)}>
-                <Icon name={deviceIcon(d)} size={14} />{realName(d) || d.vendor || "Device"} <span className="mono muted">{d.ip}</span></button>)}
+              {network.value && <button type="button" className="btn sm" onClick={() => pickTarget(network.value)} title="Find every host that answers, then investigate each one">
+                <Icon name="subnet" size={16} />Whole network <span className="mono muted">{network.value}</span></button>}
+              {known.map((d) => <button key={d.id} type="button" className="btn sm" onClick={() => pickTarget(d.ip!)}>
+                <Icon name={deviceIcon(d)} size={16} />{realName(d) || d.vendor || "Device"} <span className="mono muted">{d.ip}</span></button>)}
             </div>
           </>}
           {history.length > 0 && <>
@@ -181,7 +181,7 @@ export default function Investigate({ arg }: { arg?: string }) {
             {dedupeJobs(history).slice(0, 8).map((j) => (
               <button key={j.id} type="button" className="list-row" onClick={() => { setTarget(j.params.target); setJobId(j.id); }}
                 style={{ width: "100%", background: "none", border: 0, color: "var(--text)", cursor: "pointer", textAlign: "left", padding: "8px 0" }}>
-                <Icon name="history" size={15} /><span className="grow mono">{j.params.target}</span><span className="muted">{j.summary || j.error}</span><span className="muted">{ago(j.started)}</span>
+                <Icon name="history" size={16} /><span className="grow mono">{j.params.target}</span><span className="muted">{j.summary || j.error}</span><span className="muted">{ago(j.started)}</span>
               </button>
             ))}
           </>}
@@ -317,7 +317,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
   return (
     <>
       {done && <div className="row wrap dz-actions">
-        <span className="row" style={{ gap: 10, minWidth: 0, flex: 1 }}>{job && statusChip(job.status)}
+        <span className="row" style={{ gap: 12, minWidth: 0, flex: 1 }}>{job && statusChip(job.status)}
           <span className="dim ellipsis">{job?.summary || job?.error}</span>
           {age && <span className="muted nowrap" title={new Date(age * 1000).toLocaleString()}>· {clock(age)}</span>}</span>
         {schedule && !running && <Schedule target={ip} toast={toast} onClose={() => setSchedule(false)} />}
@@ -338,7 +338,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
               cmp.lines.map((l: any, i: number) => <div key={i} className="list-row"><Chip tone={l.tone} sm>{l.tag}</Chip><span className="grow">{l.text}</span></div>)}
           </section>
         )}
-        {nothing.length > 0 && <div className="dz-nothing"><Icon name="check" size={14} /><span><b>Checked, nothing found:</b> {nothing.join(", ")}</span></div>}
+        {nothing.length > 0 && <div className="dz-nothing"><Icon name="check" size={16} /><span><b>Checked, nothing found:</b> {nothing.join(", ")}</span></div>}
       </div>
       <DzGroup fold={fold} id="identity" title="Identity">
         {data.domain && <DomainCard d={data.domain} />}
@@ -361,11 +361,11 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
         <section className="card">
           <div className="card-head"><h2>Open ports</h2>{data.ports && <Chip>{data.ports.length}</Chip>}</div>
           {!data.ports ? <div className="muted">Checking…</div> : data.ports.length === 0 ? <div className="muted">None of the common ports answered.</div> : (
-            <div className="row wrap" style={{ gap: 6 }}>{data.ports.map((p: any) => <Chip key={p.port} tone="accent"><span className="mono">{p.port}</span> {p.service}</Chip>)}</div>
+            <div className="row wrap" style={{ gap: 8 }}>{data.ports.map((p: any) => <Chip key={p.port} tone="accent"><span className="mono">{p.port}</span> {p.service}</Chip>)}</div>
           )}
           {data.banners?.length > 0 && <>
             <div className="label" style={{ marginTop: 16 }}>Banners</div>
-            {data.banners.map((b: any) => <div key={b.port} className="list-row"><Chip>{b.service}</Chip><span className="mono grow" style={{ fontSize: 12, overflowWrap: "anywhere" }}>{b.banner}</span></div>)}
+            {data.banners.map((b: any) => <div key={b.port} className="list-row"><Chip>{b.service}</Chip><span className="mono grow" style={{ fontSize: "var(--fs-caption)", overflowWrap: "anywhere" }}>{b.banner}</span></div>)}
           </>}
         </section>
 
@@ -378,12 +378,12 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
             <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)" }}>
               {fp.ssh.banner && <><dt>Version</dt><dd>{fp.ssh.banner}</dd></>}
               {fp.ssh.host_key_type && <><dt>Host key</dt><dd>{fp.ssh.host_key_type}</dd></>}
-              {fp.ssh.fingerprint_sha256 && <><dt>Fingerprint</dt><dd className="mono" style={{ fontSize: 11, overflowWrap: "anywhere" }}>{fp.ssh.fingerprint_sha256}</dd></>}
+              {fp.ssh.fingerprint_sha256 && <><dt>Fingerprint</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)", overflowWrap: "anywhere" }}>{fp.ssh.fingerprint_sha256}</dd></>}
               {fp.ssh.auth_methods && <><dt>Auth methods</dt><dd>{fp.ssh.auth_methods.join(", ")}</dd></>}
-              {fp.ssh.kex && <><dt>Key exchange</dt><dd style={{ fontSize: 11 }}>{fp.ssh.kex}</dd></>}
-              {fp.ssh.ciphers && <><dt>Ciphers</dt><dd style={{ fontSize: 11 }}>{fp.ssh.ciphers}</dd></>}
+              {fp.ssh.kex && <><dt>Key exchange</dt><dd style={{ fontSize: "var(--fs-caption)" }}>{fp.ssh.kex}</dd></>}
+              {fp.ssh.ciphers && <><dt>Ciphers</dt><dd style={{ fontSize: "var(--fs-caption)" }}>{fp.ssh.ciphers}</dd></>}
             </dl>
-            <div style={{ marginTop: 10 }}><Btn sm icon="connect" onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>Connect over SSH</Btn></div>
+            <div style={{ marginTop: 12 }}><Btn sm icon="connect" onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>Connect over SSH</Btn></div>
           </section>
         )}
 
@@ -408,7 +408,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
               <dt>NLA</dt><dd>{fp.rdp.nla ? "Required" : <><span>Not required </span><Chip tone="warn" sm>weaker</Chip></>}</dd>
               {fp.rdp.cert && <><dt>Certificate</dt><dd>{fp.rdp.cert.subject}{fp.rdp.cert.self_signed ? " (self-signed)" : ""}<br /><span className="muted">Expires {fp.rdp.cert.expires}</span></dd></>}
             </dl>
-            <div style={{ marginTop: 10 }}><Btn sm icon="connect" onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>Open RDP</Btn></div>
+            <div style={{ marginTop: 12 }}><Btn sm icon="connect" onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>Open RDP</Btn></div>
           </section>
         )}
 
@@ -426,7 +426,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
         {fp.ftp?.anonymous && (
           <section className="card">
             <div className="card-head"><h2>FTP</h2><Chip tone="warn">Anonymous login allowed</Chip></div>
-            {fp.ftp.welcome && <div className="muted mono" style={{ fontSize: 12 }}>{fp.ftp.welcome}</div>}
+            {fp.ftp.welcome && <div className="muted mono" style={{ fontSize: "var(--fs-caption)" }}>{fp.ftp.welcome}</div>}
           </section>
         )}
 
@@ -445,12 +445,12 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
           {data.shares?.filter((s: any) => s.type === "Disk").map((s: any) => (
             <div key={s.name} className="list-row">
               <Tile icon="folder" size={28} />
-              <div className="grow"><b>{s.name}</b><div className="muted" style={{ fontSize: 12 }}>{s.comment || "Disk share"}{s.mounted_as ? ` · mounted as ${s.mounted_as}` : ""}</div></div>
+              <div className="grow"><b>{s.name}</b><div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{s.comment || "Disk share"}{s.mounted_as ? ` · mounted as ${s.mounted_as}` : ""}</div></div>
               <Btn sm onClick={() => post("/api/open", { path: `\\\\${ip}\\${s.name}` }).catch((x) => toast(x.message, "bad"))}>Open</Btn>
               <Btn sm icon="mount" onClick={() => mount(s.name)}>Mount</Btn>
             </div>
           ))}
-          {data.shares?.some((s: any) => s.type !== "Disk") && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+          {data.shares?.some((s: any) => s.type !== "Disk") && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 8 }}>
             Also: {data.shares.filter((s: any) => s.type !== "Disk").map((s: any) => `${s.name} (${s.type})`).join(", ")}</div>}
         </section>
 
@@ -492,23 +492,23 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
               <dt>Status</dt><dd>{w.status || "—"}{w.login_page && <Chip tone="warn" sm>login page</Chip>}</dd>
               {w.server && <><dt>Server</dt><dd>{w.server}</dd></>}
               {w.powered_by && <><dt>Powered by</dt><dd>{w.powered_by}</dd></>}
-              {w.location && <><dt>Redirects to</dt><dd className="mono" style={{ fontSize: 12 }}>{w.location}</dd></>}
+              {w.location && <><dt>Redirects to</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)" }}>{w.location}</dd></>}
               {w.auth && <><dt>Sign-in</dt><dd>{w.auth}</dd></>}
               {w.tls && <><dt>TLS</dt><dd>{w.tls.versions.map((v: any) => v.version).join(", ")}{w.tls.weak?.length > 0 && <div><Chip tone="bad" sm>{w.tls.weak.join("; ")}</Chip></div>}</dd></>}
               {w.cert && <><dt>Certificate</dt><dd>{w.cert.subject}{w.cert.self_signed ? " (self-signed)" : ` · issued by ${w.cert.issuer}`}<br /><span className="muted">Expires {w.cert.expires}{w.cert.names.length ? ` · ${w.cert.names.join(", ")}` : ""}</span></dd></>}
-              {w.missing_security_headers?.length > 0 && <><dt>Missing headers</dt><dd className="muted" style={{ fontSize: 12 }}>{w.missing_security_headers.join(", ")}</dd></>}
-              {w.robots && <><dt>robots.txt</dt><dd className="mono" style={{ fontSize: 11, whiteSpace: "pre-wrap" }}>{w.robots}</dd></>}
-              {w.paths?.length > 0 && <><dt>Paths found</dt><dd style={{ fontSize: 12 }}>{w.paths.map((p: any) => <Chip key={p.path} sm><span className="mono">{p.path}</span> {p.status}</Chip>)}</dd></>}
+              {w.missing_security_headers?.length > 0 && <><dt>Missing headers</dt><dd className="muted" style={{ fontSize: "var(--fs-caption)" }}>{w.missing_security_headers.join(", ")}</dd></>}
+              {w.robots && <><dt>robots.txt</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)", whiteSpace: "pre-wrap" }}>{w.robots}</dd></>}
+              {w.paths?.length > 0 && <><dt>Paths found</dt><dd style={{ fontSize: "var(--fs-caption)" }}>{w.paths.map((p: any) => <Chip key={p.path} sm><span className="mono">{p.path}</span> {p.status}</Chip>)}</dd></>}
               {w.tech?.length > 0 && <><dt>Technology</dt><dd>{w.tech.map((t: string) => <Chip key={t} sm>{t}</Chip>)}</dd></>}
-              {w.favicon && <><dt>Favicon hash</dt><dd className="mono" style={{ fontSize: 12 }}>{w.favicon.hash}</dd></>}
-              {w.http_methods && <><dt>HTTP methods</dt><dd style={{ fontSize: 12 }}>{w.http_methods.methods.join(", ")}{w.http_methods.risky?.length > 0 && <div><Chip tone="warn" sm>risky: {w.http_methods.risky.join(", ")}</Chip></div>}</dd></>}
-              {w.cors && <><dt>CORS</dt><dd style={{ fontSize: 12 }}><span className="mono">{w.cors.allow_origin}</span>{w.cors.allow_credentials ? " + credentials" : ""}{w.cors.risk && <div><Chip tone="bad" sm>{w.cors.risk}</Chip></div>}</dd></>}
-              {w.cookies?.insecure?.length > 0 && <><dt>Cookies</dt><dd style={{ fontSize: 12 }}><Chip tone="warn" sm>{w.cookies.insecure.length} missing Secure/HttpOnly</Chip> <span className="muted">{w.cookies.insecure.join(", ")}</span></dd></>}
-              {w.sensitive_files?.length > 0 && <><dt>Sensitive files</dt><dd style={{ fontSize: 12 }}>{w.sensitive_files.map((f: any) => <div key={f.path}><Chip tone={f.looks_real ? "bad" : "warn"} sm><span className="mono">{f.path}</span></Chip> {f.looks_real ? "exposed" : "present"}</div>)}</dd></>}
+              {w.favicon && <><dt>Favicon hash</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)" }}>{w.favicon.hash}</dd></>}
+              {w.http_methods && <><dt>HTTP methods</dt><dd style={{ fontSize: "var(--fs-caption)" }}>{w.http_methods.methods.join(", ")}{w.http_methods.risky?.length > 0 && <div><Chip tone="warn" sm>risky: {w.http_methods.risky.join(", ")}</Chip></div>}</dd></>}
+              {w.cors && <><dt>CORS</dt><dd style={{ fontSize: "var(--fs-caption)" }}><span className="mono">{w.cors.allow_origin}</span>{w.cors.allow_credentials ? " + credentials" : ""}{w.cors.risk && <div><Chip tone="bad" sm>{w.cors.risk}</Chip></div>}</dd></>}
+              {w.cookies?.insecure?.length > 0 && <><dt>Cookies</dt><dd style={{ fontSize: "var(--fs-caption)" }}><Chip tone="warn" sm>{w.cookies.insecure.length} missing Secure/HttpOnly</Chip> <span className="muted">{w.cookies.insecure.join(", ")}</span></dd></>}
+              {w.sensitive_files?.length > 0 && <><dt>Sensitive files</dt><dd style={{ fontSize: "var(--fs-caption)" }}>{w.sensitive_files.map((f: any) => <div key={f.path}><Chip tone={f.looks_real ? "bad" : "warn"} sm><span className="mono">{f.path}</span></Chip> {f.looks_real ? "exposed" : "present"}</div>)}</dd></>}
             </dl>
             {w.screenshot_needs && <div style={{ marginTop: 12 }}><ProgramPanel ids={[w.screenshot_needs]} compact title="Web page screenshots need Chrome or Edge" /></div>}
             {w.screenshot?.data_url && <div style={{ marginTop: 12 }}><img src={w.screenshot.data_url} alt={`Screenshot of ${w.scheme}:${w.port}`} style={{ maxWidth: "100%", border: "1px solid var(--line)", borderRadius: 8 }} /></div>}
-            {w.screenshot && !w.screenshot.data_url && w.screenshot.path && <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>Screenshot saved to <span className="mono">{w.screenshot.path}</span></div>}
+            {w.screenshot && !w.screenshot.data_url && w.screenshot.path && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 8 }}>Screenshot saved to <span className="mono">{w.screenshot.path}</span></div>}
           </section>
         ))}
 
@@ -526,7 +526,7 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
               {data.netinfo.whois?.netname && <><dt>Netname</dt><dd>{data.netinfo.whois.netname}</dd></>}
               {data.netinfo.whois?.range && <><dt>Range</dt><dd className="mono">{data.netinfo.whois.range}</dd></>}
             </dl>
-            {data.netinfo.shodan && <div style={{ marginTop: 10 }}><a className="btn sm" href={data.netinfo.shodan} target="_blank" rel="noreferrer">View on Shodan</a></div>}
+            {data.netinfo.shodan && <div style={{ marginTop: 12 }}><a className="btn sm" href={data.netinfo.shodan} target="_blank" rel="noreferrer">View on Shodan</a></div>}
           </section>
         )}
 
@@ -535,15 +535,15 @@ function SingleHost({ data, ip, running, go, mount, toast, onRescan, age, job, o
           <section className="card" style={{ gridColumn: "1 / -1" }}>
             <div className="card-head"><h2>Known CVEs</h2><Chip tone="warn">{data.cves.reduce((n: number, m: any) => n + (m.cves?.length || 0), 0)}</Chip></div>
             {data.cves.map((m: any) => (
-              <div key={`${m.product}-${m.version}`} style={{ marginBottom: 14 }}>
+              <div key={`${m.product}-${m.version}`} style={{ marginBottom: 16 }}>
                 <div className="label">{m.product} {m.version}{m.source === "not_checked" ? " · not checked (turn on the CVE option)" : m.source === "cache" ? " · from cache" : ""}</div>
                 {m.cves?.length ? m.cves.map((c: any) => (
                   <div key={c.id} className="list-row">
                     <Chip tone={c.cvss >= 7 ? "bad" : c.cvss >= 4 ? "warn" : "neutral"}>{c.cvss ?? "?"}</Chip>
                     <a className="mono" href={`https://nvd.nist.gov/vuln/detail/${c.id}`} target="_blank" rel="noreferrer">{c.id}</a>
-                    <span className="grow muted" style={{ fontSize: 12 }}>{c.summary}</span>
+                    <span className="grow muted" style={{ fontSize: "var(--fs-caption)" }}>{c.summary}</span>
                   </div>
-                )) : <div className="muted" style={{ fontSize: 12 }}>No CVEs matched.</div>}
+                )) : <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>No CVEs matched.</div>}
               </div>
             ))}
           </section>
@@ -567,15 +567,15 @@ function Position({ pos }: { pos: any }) {
       <dl className="kv" style={{ gridTemplateColumns: "150px minmax(0,1fr)" }}>
         {t && <><dt>OS guess from TTL</dt><dd>{t.os} <span className="muted">· TTL {t.observed} of {t.initial}{t.hops_away > 0 ? `, about ${t.hops_away} hops away` : ", same network"}</span></dd></>}
         {pos.mtu && <><dt>Path MTU</dt><dd><span className="mono">{pos.mtu.bytes}</span> <span className="muted">· {pos.mtu.note}</span></dd></>}
-        {mp && <><dt>MAC address</dt><dd><span className="mono">{mp.mac}</span> {mp.randomized ? <Chip tone="warn" sm>randomized</Chip> : <Chip sm>hardware address</Chip>}<div className="muted" style={{ fontSize: 12 }}>{mp.note}</div></dd></>}
-        {pos.shared_mac?.length > 0 && <><dt>Same MAC as</dt><dd className="mono">{pos.shared_mac.join(", ")}<div className="muted" style={{ fontSize: 12, fontFamily: "inherit" }}>A multi-homed host, proxy ARP, or ARP spoofing.</div></dd></>}
-        {pos.same_name?.length > 0 && <><dt>Same name as</dt><dd style={{ fontSize: 13 }}>{pos.same_name.map((d: any, i: number) => <div key={i}><span className="mono">{d.ip || "—"}</span> <span className="muted">{d.name}{d.mac ? ` · ${d.mac}` : ""}</span></div>)}</dd></>}
+        {mp && <><dt>MAC address</dt><dd><span className="mono">{mp.mac}</span> {mp.randomized ? <Chip tone="warn" sm>randomized</Chip> : <Chip sm>hardware address</Chip>}<div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{mp.note}</div></dd></>}
+        {pos.shared_mac?.length > 0 && <><dt>Same MAC as</dt><dd className="mono">{pos.shared_mac.join(", ")}<div className="muted" style={{ fontSize: "var(--fs-caption)", fontFamily: "inherit" }}>A multi-homed host, proxy ARP, or ARP spoofing.</div></dd></>}
+        {pos.same_name?.length > 0 && <><dt>Same name as</dt><dd style={{ fontSize: "var(--fs-body)" }}>{pos.same_name.map((d: any, i: number) => <div key={i}><span className="mono">{d.ip || "—"}</span> <span className="muted">{d.name}{d.mac ? ` · ${d.mac}` : ""}</span></div>)}</dd></>}
       </dl>
       {path && (
         <div style={{ marginTop: 12 }}>
           <div className="label">Path from this PC · {path.hop_count} hops{path.reached ? "" : " (did not reach the host)"}</div>
-          <div style={{ fontSize: 12 }}>{path.hops.map((h: any) => (
-            <div key={h.hop} className="row" style={{ gap: 10 }}><span className="muted" style={{ width: 22, textAlign: "right" }}>{h.hop}</span>
+          <div style={{ fontSize: "var(--fs-caption)" }}>{path.hops.map((h: any) => (
+            <div key={h.hop} className="row" style={{ gap: 12 }}><span className="muted" style={{ width: 22, textAlign: "right" }}>{h.hop}</span>
               <span className="mono" style={{ width: 130 }}>{h.ip || "*"}</span>
               <span className="muted" style={{ width: 70 }}>{h.avg_ms != null ? `${h.avg_ms} ms` : ""}</span>
               <span className="muted">{h.as_name || ""}</span></div>))}</div>
@@ -592,7 +592,7 @@ function TlsIdentity({ list, dns }: { list: any[]; dns: any }) {
       <div className="card-head"><h2>TLS and identity</h2>{bad && <Chip tone="warn">needs attention</Chip>}</div>
       {dns && (
         <div className="list-row"><b style={{ minWidth: 130 }}>Reverse vs forward DNS</b>
-          <span className="grow mono" style={{ fontSize: 12 }}>{dns.ptr} → {dns.forward?.length ? dns.forward.join(", ") : "no forward record"}</span>
+          <span className="grow mono" style={{ fontSize: "var(--fs-caption)" }}>{dns.ptr} → {dns.forward?.length ? dns.forward.join(", ") : "no forward record"}</span>
           {dns.match === true && <Chip tone="ok" sm>matches</Chip>}
           {dns.match === false && <Chip tone="warn" sm>does not resolve back to this IP</Chip>}
           {dns.match === null && <Chip sm>unresolved</Chip>}</div>
@@ -607,13 +607,13 @@ function TlsIdentity({ list, dns }: { list: any[]; dns: any }) {
               {c?.expired && <Chip tone="bad" sm>expired</Chip>}
               {c && !c.expired && c.days_until_expiry <= 30 && <Chip tone="warn" sm>expires in {c.days_until_expiry} days</Chip>}
               {c?.name_mismatch && <Chip tone="warn" sm>name does not match host</Chip>}</div>
-            <dl className="kv" style={{ gridTemplateColumns: "130px minmax(0,1fr)", marginTop: 6 }}>
+            <dl className="kv" style={{ gridTemplateColumns: "130px minmax(0,1fr)", marginTop: 8 }}>
               {leaf && <><dt>Issuer</dt><dd>{leaf.issuer}</dd>
                 <dt>Valid</dt><dd>{leaf.valid_from} to {leaf.expires} ({c.days_until_expiry} days left)</dd>
                 <dt>Key / signature</dt><dd>{leaf.key} · {leaf.signature}</dd>
-                <dt>SHA-256</dt><dd className="mono" style={{ fontSize: 11, overflowWrap: "anywhere" }}>{c.sha256}</dd></>}
-              {c?.chain_length > 1 && <><dt>Chain ({c.chain_length})</dt><dd style={{ fontSize: 12 }}>{c.chain.map((x: any, i: number) => <div key={i}>{x.subject} <span className="muted">← {x.issuer}</span></div>)}</dd></>}
-              {f && <><dt>JA3S</dt><dd><span className="mono" style={{ fontSize: 12 }}>{f.ja3s}</span> <span className="muted">· {f.tls_version}</span></dd></>}
+                <dt>SHA-256</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)", overflowWrap: "anywhere" }}>{c.sha256}</dd></>}
+              {c?.chain_length > 1 && <><dt>Chain ({c.chain_length})</dt><dd style={{ fontSize: "var(--fs-caption)" }}>{c.chain.map((x: any, i: number) => <div key={i}>{x.subject} <span className="muted">← {x.issuer}</span></div>)}</dd></>}
+              {f && <><dt>JA3S</dt><dd><span className="mono" style={{ fontSize: "var(--fs-caption)" }}>{f.ja3s}</span> <span className="muted">· {f.tls_version}</span></dd></>}
             </dl>
           </div>
         );
@@ -634,7 +634,7 @@ function RiskSummary({ risk, onJump }: { risk: any; onJump?: (group: string) => 
   return (
     <section className="card" style={{ borderColor: risk.worst === "critical" || risk.worst === "high" ? "var(--bad)" : risk.worst === "medium" ? "var(--warn)" : undefined }}>
       <div className="card-head"><h2>Risk summary</h2>
-        <span className="row wrap" style={{ gap: 6 }}>
+        <span className="row wrap" style={{ gap: 8 }}>
           {risk.total === 0 ? <Chip tone="ok" icon="check">No findings</Chip> :
             order.filter((k) => risk.counts[k]).map((k) => <Chip key={k} tone={SEV_TONE[k]}>{risk.counts[k]} {k}</Chip>)}
         </span></div>
@@ -644,9 +644,9 @@ function RiskSummary({ risk, onJump }: { risk: any; onJump?: (group: string) => 
           title={onJump ? "Show the details" : undefined} onClick={() => onJump?.(RISK_GROUP[f.area] || "services")}
           onKeyDown={(e) => { if (onJump && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onJump(RISK_GROUP[f.area] || "services"); } }}>
           <span style={{ width: 66, flex: "none" }}><Chip tone={SEV_TONE[f.severity]} sm>{f.severity}</Chip></span>
-          <span className="muted" style={{ width: 110, flex: "none", fontSize: 12 }}>{f.area}</span>
-          <span className="grow"><b>{f.title}</b>{f.detail && <span className="muted" style={{ fontSize: 12 }}> · {f.detail}</span>}</span>
-          {f.port ? <span className="mono muted" style={{ fontSize: 12 }}>:{f.port}</span> : null}
+          <span className="muted" style={{ width: 110, flex: "none", fontSize: "var(--fs-caption)" }}>{f.area}</span>
+          <span className="grow"><b>{f.title}</b>{f.detail && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}> · {f.detail}</span>}</span>
+          {f.port ? <span className="mono muted" style={{ fontSize: "var(--fs-caption)" }}>:{f.port}</span> : null}
         </div>
       ))}
       {risk.findings.length > 8 && <div style={{ marginTop: 8 }}><Btn sm onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${risk.findings.length}`}</Btn></div>}
@@ -666,7 +666,7 @@ function Schedule({ target, toast, onClose }: { target: string; toast: (m: strin
     catch (x: any) { toast(x.message, "bad"); }
   };
   if (!open) return <Btn sm icon="refresh" onClick={() => setOpen(true)} title="Re-run this investigation on a schedule and alert when something changes">Watch for changes</Btn>;
-  return <span className="row" style={{ gap: 6 }}>
+  return <span className="row" style={{ gap: 8 }}>
     <select className="input" style={{ width: "auto" }} value={hours} onChange={(e) => setHours(Number(e.target.value))} aria-label="Re-check interval">
       {INTERVALS.map((i) => <option key={i.h} value={i.h}>{i.label}</option>)}</select>
     <Btn sm kind="primary" onClick={add}>Schedule</Btn><Btn sm onClick={() => setOpen(false)}>Cancel</Btn></span>;
@@ -680,12 +680,12 @@ export function Rechecks({ toast, onOpen, empty }: { toast: (m: string, t?: "ok"
   const act = async (fn: () => Promise<any>) => { try { await fn(); load(); } catch (x: any) { toast(x.message, "bad"); } };
   return (
     <section className="card">
-      <div className="card-head"><h2>Scheduled re-checks</h2><span className="muted" style={{ fontSize: 12 }}>Run while NetworkTools is open. Changes appear under Monitor, Alerts.</span></div>
+      <div className="card-head"><h2>Scheduled re-checks</h2><span className="muted" style={{ fontSize: "var(--fs-caption)" }}>Run while NetworkTools is open. Changes appear under Monitor, Alerts.</span></div>
       {items.map((i) => (
         <div key={i.id} className="list-row">
           <button type="button" className="mono linklike" style={{ background: "none", border: 0, color: "var(--accent)", cursor: "pointer", padding: 0 }} onClick={() => onOpen(i.target)}>{i.target}</button>
-          <span className="muted" style={{ fontSize: 12 }}>{intervalLabel(i.interval_hours)}</span>
-          <span className="grow muted" style={{ fontSize: 12 }}>{i.running ? "running…" : i.last_result}{i.last_run ? ` · ${ago(i.last_run)}` : ""}</span>
+          <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{intervalLabel(i.interval_hours)}</span>
+          <span className="grow muted" style={{ fontSize: "var(--fs-caption)" }}>{i.running ? "running…" : i.last_result}{i.last_run ? ` · ${ago(i.last_run)}` : ""}</span>
           {i.last_changes > 0 && <Chip tone="warn" sm>{i.last_changes} changed</Chip>}
           <Btn sm icon="refresh" disabled={i.running} onClick={() => act(() => post(`/api/rechecks/${i.id}/run`, {}))}>Run now</Btn>
           <Btn sm onClick={() => act(() => patch(`/api/rechecks/${i.id}`, { enabled: !i.enabled }))}>{i.enabled ? "Pause" : "Resume"}</Btn>
@@ -709,7 +709,7 @@ function Services({ list }: { list: any[] }) {
         <div key={s.port} className="list-row">
           <Chip tone="accent" sm><span className="mono">{s.port}</span></Chip>
           <span style={{ minWidth: 150 }}><b>{s.service}</b>{s.version ? <span className="muted"> {s.version}</span> : ""}</span>
-          <span className="grow muted" style={{ fontSize: 12 }}>
+          <span className="grow muted" style={{ fontSize: "var(--fs-caption)" }}>
             {[s.cluster && `cluster ${s.cluster}`, s.replica_set && `replica set ${s.replica_set}`,
               s.role, s.os, s.connack, s.pods != null && `${s.pods} pods`, s.api_version && `API ${s.api_version}`,
               s.platform, s.tls === true && "TLS", s.error].filter(Boolean).join(" · ")}
@@ -730,17 +730,17 @@ function Mail({ mail }: { mail: any }) {
     <section className="card" style={{ gridColumn: "1 / -1", borderColor: relay ? "var(--bad)" : undefined }}>
       <div className="card-head"><h2>Mail</h2>{relay && <Chip tone="bad">open relay</Chip>}</div>
       {(mail.smtp || []).map((s: any) => (
-        <div key={s.port} style={{ marginBottom: 10 }}>
+        <div key={s.port} style={{ marginBottom: 12 }}>
           <div className="row wrap" style={{ gap: 8 }}><Chip sm><span className="mono">{s.port}</span></Chip>
-            <span className="grow mono" style={{ fontSize: 12 }}>{s.banner}</span>
+            <span className="grow mono" style={{ fontSize: "var(--fs-caption)" }}>{s.banner}</span>
             {s.open_relay ? <Chip tone="bad" sm>open relay</Chip> : <Chip tone="ok" sm>relay closed</Chip>}
             {s.starttls ? <Chip sm>STARTTLS</Chip> : <Chip tone="warn" sm>no STARTTLS</Chip>}</div>
-          {s.auth && <div className="muted" style={{ fontSize: 12, marginLeft: 4 }}>{s.auth}</div>}
+          {s.auth && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginLeft: 4 }}>{s.auth}</div>}
         </div>
       ))}
       {dns && (
         <dl className="kv" style={{ gridTemplateColumns: "120px minmax(0,1fr)", marginTop: 8 }}>
-          <dt>SPF</dt><dd>{spfMissing ? <Chip tone="warn" sm>none</Chip> : <>{dns.spf.policy} <span className="muted mono" style={{ fontSize: 11 }}>{dns.spf.record}</span></>}</dd>
+          <dt>SPF</dt><dd>{spfMissing ? <Chip tone="warn" sm>none</Chip> : <>{dns.spf.policy} <span className="muted mono" style={{ fontSize: "var(--fs-caption)" }}>{dns.spf.record}</span></>}</dd>
           <dt>DMARC</dt><dd>{dmarcMissing ? <Chip tone="warn" sm>none</Chip> : <>policy <b>{dns.dmarc.policy}</b>{dns.dmarc.pct ? ` · pct ${dns.dmarc.pct}` : ""}</>}</dd>
           <dt>DKIM</dt><dd>{dns.dkim_selectors?.length ? dns.dkim_selectors.map((s: string) => <Chip key={s} sm>{s}</Chip>) : <span className="muted">no common selector found</span>}</dd>
         </dl>
@@ -760,22 +760,22 @@ function Infra({ infra }: { infra: any }) {
           <div><div className="label">SNMP communities that answer</div>
             {snmp.map((c: any) => <div key={c.community} className="list-row">
               <Chip tone={["public", "private"].includes(c.community) ? "warn" : "bad"} sm>{c.community}</Chip>
-              <span className="grow muted" style={{ fontSize: 12 }}>{c.name || c.description}</span></div>)}</div>
+              <span className="grow muted" style={{ fontSize: "var(--fs-caption)" }}>{c.name || c.description}</span></div>)}</div>
         )}
         {ntp && (
           <div><div className="label">NTP</div>
-            <div style={{ fontSize: 13 }}>v{ntp.version} · stratum {ntp.stratum} · ref {ntp.ref_id}</div>
+            <div style={{ fontSize: "var(--fs-body)" }}>v{ntp.version} · stratum {ntp.stratum} · ref {ntp.ref_id}</div>
             {ntp.monlist && <div style={{ marginTop: 4 }}><Chip tone="bad" sm>monlist enabled (amplification)</Chip></div>}</div>
         )}
         {tftp?.present && (
           <div><div className="label">TFTP</div>
             <div className="row"><Chip tone="warn" sm>server present</Chip></div>
-            {tftp.message && <div className="muted" style={{ fontSize: 12 }}>{tftp.message}</div>}</div>
+            {tftp.message && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{tftp.message}</div>}</div>
         )}
         {ldap && (
           <div><div className="label">LDAP</div>
             {ldap.anonymous_bind && <Chip tone="warn" sm>anonymous bind allowed</Chip>}
-            {ldap.naming_contexts?.length > 0 && <div className="mono" style={{ fontSize: 12, marginTop: 4 }}>{ldap.naming_contexts.map((n: string) => <div key={n}>{n}</div>)}</div>}</div>
+            {ldap.naming_contexts?.length > 0 && <div className="mono" style={{ fontSize: "var(--fs-caption)", marginTop: 4 }}>{ldap.naming_contexts.map((n: string) => <div key={n}>{n}</div>)}</div>}</div>
         )}
       </div>
     </section>
@@ -800,45 +800,45 @@ function Reputation({ rep }: { rep: any }) {
         {dnsbl.length > 0 && (
           <div><div className="label">DNS blocklists</div>
             {dnsbl.map((b: any) => <div key={b.zone} className="list-row"><Chip tone="bad" sm>{b.list}</Chip>
-              <span className="grow muted" style={{ fontSize: 12 }}>{b.reason || b.codes?.join(", ")}</span></div>)}</div>
+              <span className="grow muted" style={{ fontSize: "var(--fs-caption)" }}>{b.reason || b.codes?.join(", ")}</span></div>)}</div>
         )}
         {abuse && (
           <div><div className="label">AbuseIPDB</div>
             <div className="row" style={{ gap: 8 }}><Chip tone={abuse.score >= 50 ? "bad" : abuse.score > 0 ? "warn" : "ok"}>{abuse.score ?? "?"}% abuse</Chip>
-              <span className="muted" style={{ fontSize: 12 }}>{abuse.reports ?? 0} reports</span></div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{[abuse.isp, abuse.usage, abuse.tor && "Tor exit"].filter(Boolean).join(" · ")}</div>
+              <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{abuse.reports ?? 0} reports</span></div>
+            <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 4 }}>{[abuse.isp, abuse.usage, abuse.tor && "Tor exit"].filter(Boolean).join(" · ")}</div>
           </div>
         )}
         {vt && (
           <div><div className="label">VirusTotal</div>
             <div className="row" style={{ gap: 8 }}><Chip tone={vt.malicious > 0 ? "bad" : vt.suspicious > 0 ? "warn" : "ok"}>{vt.malicious} malicious</Chip>
               {vt.suspicious > 0 && <Chip tone="warn" sm>{vt.suspicious} suspicious</Chip>}</div>
-            <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{vt.harmless} harmless · {vt.undetected} undetected{vt.as_owner ? ` · ${vt.as_owner}` : ""}</div>
+            <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 4 }}>{vt.harmless} harmless · {vt.undetected} undetected{vt.as_owner ? ` · ${vt.as_owner}` : ""}</div>
           </div>
         )}
         {gn && (
           <div><div className="label">GreyNoise</div>
-            <div className="row wrap" style={{ gap: 6 }}>
+            <div className="row wrap" style={{ gap: 8 }}>
               {gn.noise ? <Chip tone="warn" sm>Internet scanner</Chip> : <Chip tone="ok" sm>not seen scanning</Chip>}
               {gn.riot && <Chip sm>common service (RIOT)</Chip>}
               {gn.classification && <Chip tone={gn.classification === "malicious" ? "bad" : gn.classification === "benign" ? "ok" : "neutral"} sm>{gn.classification}</Chip>}
             </div>
-            {(gn.name || gn.last_seen) && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{[gn.name, gn.last_seen && `last seen ${gn.last_seen}`].filter(Boolean).join(" · ")}</div>}
+            {(gn.name || gn.last_seen) && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 4 }}>{[gn.name, gn.last_seen && `last seen ${gn.last_seen}`].filter(Boolean).join(" · ")}</div>}
           </div>
         )}
         {idb && (
           <div><div className="label">Shodan InternetDB</div>
-            {idb.ports?.length > 0 && <div className="muted" style={{ fontSize: 12 }}>Ports seen: <span className="mono">{idb.ports.join(", ")}</span></div>}
-            {idb.tags?.length > 0 && <div className="row wrap" style={{ gap: 6, marginTop: 4 }}>{idb.tags.map((t: string) => <Chip key={t} sm>{t}</Chip>)}</div>}
-            {idb.vulns?.length > 0 && <div style={{ marginTop: 6 }}><Chip tone="bad" sm>{idb.vulns.length} known vulns</Chip>
-              <div className="muted mono" style={{ fontSize: 11, marginTop: 4, overflowWrap: "anywhere" }}>{idb.vulns.slice(0, 12).join(", ")}{idb.vulns.length > 12 ? "…" : ""}</div></div>}
-            {idb.cpes?.length > 0 && <div className="muted" style={{ fontSize: 11, marginTop: 4, overflowWrap: "anywhere" }}>{idb.cpes.slice(0, 8).join(", ")}</div>}
+            {idb.ports?.length > 0 && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Ports seen: <span className="mono">{idb.ports.join(", ")}</span></div>}
+            {idb.tags?.length > 0 && <div className="row wrap" style={{ gap: 8, marginTop: 4 }}>{idb.tags.map((t: string) => <Chip key={t} sm>{t}</Chip>)}</div>}
+            {idb.vulns?.length > 0 && <div style={{ marginTop: 8 }}><Chip tone="bad" sm>{idb.vulns.length} known vulns</Chip>
+              <div className="muted mono" style={{ fontSize: "var(--fs-caption)", marginTop: 4, overflowWrap: "anywhere" }}>{idb.vulns.slice(0, 12).join(", ")}{idb.vulns.length > 12 ? "…" : ""}</div></div>}
+            {idb.cpes?.length > 0 && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 4, overflowWrap: "anywhere" }}>{idb.cpes.slice(0, 8).join(", ")}</div>}
           </div>
         )}
         {censys && (
           <div><div className="label">Censys</div>
-            {censys.services?.length > 0 && <div className="muted" style={{ fontSize: 12 }}>{censys.services.map((s: any) => `${s.port}/${s.service}`).join(", ")}</div>}
-            {(censys.as_name || censys.asn) && <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>AS{censys.asn} {censys.as_name}</div>}
+            {censys.services?.length > 0 && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{censys.services.map((s: any) => `${s.port}/${s.service}`).join(", ")}</div>}
+            {(censys.as_name || censys.asn) && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 4 }}>AS{censys.asn} {censys.as_name}</div>}
           </div>
         )}
       </div>
@@ -846,11 +846,11 @@ function Reputation({ rep }: { rep: any }) {
         <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12, marginTop: 12 }}>
           {ct.length > 0 && (
             <div><div className="label">Shared certificate names{rep.cert_domain ? ` · %.${rep.cert_domain}` : ""} ({ct.length})</div>
-              <div style={{ fontSize: 12 }}>{ct.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
+              <div style={{ fontSize: "var(--fs-caption)" }}>{ct.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
           )}
           {pdns.length > 0 && (
             <div><div className="label">Names that resolved here ({pdns.length})</div>
-              <div style={{ fontSize: 12 }}>{pdns.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
+              <div style={{ fontSize: "var(--fs-caption)" }}>{pdns.map((n: string) => <div key={n} className="mono">{n}</div>)}</div></div>
           )}
         </div>
       )}
@@ -893,7 +893,7 @@ function reportHtml(ip: string, data: any, extras: Extras = {}): string {
     ["Names resolved here", (rep.passive_dns || []).join(", ")],
   ])}</table>` : "";
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Host dossier: ${esc(ip)}</title>
-<style>body{font:14px/1.5 system-ui,Segoe UI,Arial;margin:40px;color:#111;max-width:900px}h1{margin:0}h2{margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ddd;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f5f5f5;width:200px}.muted{color:#666}</style></head><body>
+<style>body{font:14px/1.5 system-ui,Segoe UI,Arial;margin:40px;color:#111;max-width:900px}h1{margin: 0}h2{margin-top:28px;border-bottom:1px solid #ddd;padding-bottom:4px}table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #ddd;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f5f5f5;width:200px}.muted{color:#666}</style></head><body>
 <h1>Host dossier</h1><p class="muted">${esc(ip)} · generated ${esc(new Date().toLocaleString())}</p>
 ${section("Risk summary", riskHtml)}
 ${data.domain && !data.domain.error ? section(`Domain ${data.domain.name}`, `<table>${rows([["Registered as", data.domain.registered], ["Registrar", data.domain.whois?.registrar], ["Registrant", data.domain.whois?.registrant], ["Registered", data.domain.whois?.created], ["Expires", data.domain.whois?.expires], ["Name servers", (data.domain.name_servers || []).join(", ")], ["Addresses", (data.domain.addresses || []).map((a: any) => a.ip + (a.as_name ? ` (${a.as_name})` : "")).join(", ")], ["Mail servers", (data.domain.mail || []).join(", ")], ["SPF", data.domain.spf], ["Subdomains in CT logs", (data.domain.subdomains || []).join(", ")]])}</table>`) : ""}
@@ -962,31 +962,31 @@ function DomainCard({ d }: { d: any }) {
   return (
     <section className="card" style={{ gridColumn: "1 / -1" }}>
       <div className="card-head"><h2>Domain {d.name}</h2>
-        {d.registered !== d.name && <span className="muted" style={{ fontSize: 13 }}>registered as {d.registered}</span>}
+        {d.registered !== d.name && <span className="muted" style={{ fontSize: "var(--fs-body)" }}>registered as {d.registered}</span>}
         {expDays !== null && expDays < 30 && <Chip tone={expDays < 0 ? "bad" : "warn"}>{expDays < 0 ? "Registration expired" : `Expires in ${expDays} days`}</Chip>}</div>
-      <div className="grid g2" style={{ gap: 18 }}>
+      <div className="grid g2" style={{ gap: 20 }}>
         <dl className="kv" style={{ gridTemplateColumns: "130px minmax(0,1fr)", margin: 0 }}>
           <dt>Registrar</dt><dd>{w.registrar || <span className="muted">not given</span>}</dd>
           {w.registrant && <><dt>Registrant</dt><dd>{w.registrant}{w.country ? ` · ${w.country}` : ""}</dd></>}
           <dt>Registered</dt><dd>{w.created || "—"}</dd>
           <dt>Expires</dt><dd>{w.expires || "—"}</dd>
           {w.updated && <><dt>Updated</dt><dd>{w.updated}</dd></>}
-          <dt>Name servers</dt><dd className="mono" style={{ fontSize: 12.5 }}>{(d.name_servers || []).join(", ") || "—"}</dd>
+          <dt>Name servers</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)" }}>{(d.name_servers || []).join(", ") || "—"}</dd>
           {w.dnssec && <><dt>DNSSEC</dt><dd>{w.dnssec}</dd></>}
-          {w.status?.length > 0 && <><dt>Status</dt><dd style={{ fontSize: 12.5 }}>{w.status.join(", ")}</dd></>}
+          {w.status?.length > 0 && <><dt>Status</dt><dd style={{ fontSize: "var(--fs-caption)" }}>{w.status.join(", ")}</dd></>}
         </dl>
         <dl className="kv" style={{ gridTemplateColumns: "130px minmax(0,1fr)", margin: 0 }}>
           <dt>Addresses</dt><dd>{(d.addresses || []).length === 0 ? <span className="muted">none</span> : d.addresses.map((a: any) => (
             <div key={a.ip} className="addrcell"><span className="mono">{a.ip}</span>{a.as_name && <small className="muted"> · {a.as_name}{a.country ? ` · ${a.country}` : ""}</small>}<AddrMenu value={a.ip} /></div>))}</dd>
           {recs.CNAME && <><dt>Alias of</dt><dd className="mono">{recs.CNAME.join(", ")}</dd></>}
-          <dt>Mail servers</dt><dd className="mono" style={{ fontSize: 12.5 }}>{(d.mail || []).join(", ") || "—"}</dd>
-          <dt>SPF</dt><dd className="mono" style={{ fontSize: 12, overflowWrap: "anywhere" }}>{d.spf || <span className="muted">none</span>}</dd>
-          {recs.CAA && <><dt>CAA</dt><dd className="mono" style={{ fontSize: 12 }}>{recs.CAA.join("; ")}</dd></>}
+          <dt>Mail servers</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)" }}>{(d.mail || []).join(", ") || "—"}</dd>
+          <dt>SPF</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)", overflowWrap: "anywhere" }}>{d.spf || <span className="muted">none</span>}</dd>
+          {recs.CAA && <><dt>CAA</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)" }}>{recs.CAA.join("; ")}</dd></>}
         </dl>
       </div>
       <div className="label" style={{ marginTop: 16 }}>Subdomains in certificate logs <span className="muted">{d.subdomain_count}</span></div>
       {subs.length === 0 ? <div className="muted">None found (or crt.sh did not answer).</div> : <>
-        <div className="row wrap" style={{ gap: 6 }}>{(all ? subs : subs.slice(0, 40)).map((n) => <span key={n} className="addrcell"><Chip sm><span className="mono">{n}</span></Chip><AddrMenu value={n} /></span>)}</div>
+        <div className="row wrap" style={{ gap: 8 }}>{(all ? subs : subs.slice(0, 40)).map((n) => <span key={n} className="addrcell"><Chip sm><span className="mono">{n}</span></Chip><AddrMenu value={n} /></span>)}</div>
         {subs.length > 40 && <button className="linkbtn" style={{ marginTop: 8 }} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${subs.length}`}</button>}
       </>}
     </section>
@@ -1031,10 +1031,10 @@ function HostContext({ ip, go, onData }: { ip: string; go: (p: string) => void; 
         <section className="card">
           <div className="card-head"><h2>Connections from this PC</h2>{conns && <Chip>{conns.length}</Chip>}</div>
           {!conns ? <div className="muted">Reading…</div> : conns.length === 0 ? <div className="muted">No program on this PC is talking to {ip} right now.</div> : <>
-            <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>{procs.slice(0, 4).join(", ")}{procs.length > 4 ? ` and ${procs.length - 4} more` : ""}</div>
+            <div className="muted" style={{ fontSize: "var(--fs-caption)", marginBottom: 8 }}>{procs.slice(0, 4).join(", ")}{procs.length > 4 ? ` and ${procs.length - 4} more` : ""}</div>
             {conns.slice(0, 6).map((c, i) => (
               <div key={i} className="list-row"><span className="grow ellipsis"><b>{c.process || "Unknown"}</b> <span className="muted">PID {c.pid ?? "—"}</span></span>
-                <span className="mono" style={{ fontSize: 12 }}>{c.remote}</span><span className="muted" style={{ fontSize: 12 }}>{c.state}</span></div>
+                <span className="mono" style={{ fontSize: "var(--fs-caption)" }}>{c.remote}</span><span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{c.state}</span></div>
             ))}
             <div style={{ marginTop: 8 }}><Btn sm icon="connections" onClick={() => go("connections")}>Open Connections</Btn></div>
           </>}
@@ -1043,15 +1043,15 @@ function HostContext({ ip, go, onData }: { ip: string; go: (p: string) => void; 
           <div className="card-head"><h2>Watching this host</h2></div>
           {mon.length === 0 && rc.length === 0 && <div className="muted">Not monitored and no scheduled re-checks. Use More, Watch for changes, or add it under Monitor.</div>}
           {mon.map((m) => (
-            <div key={m.id} className="list-row"><Icon name="pulse" size={15} />
+            <div key={m.id} className="list-row"><Icon name="pulse" size={16} />
               <span className="grow">Monitor {m.kind === "tcp" ? `port ${m.port}` : "ping"} <span className="muted">every {m.interval_s} s</span></span>
               <Chip tone={m.status === "up" ? "ok" : m.status === "down" ? "bad" : "neutral"} sm>{m.status}</Chip>
-              {m.uptime_24h != null && <span className="muted" style={{ fontSize: 12 }}>{m.uptime_24h}% 24 h</span>}</div>
+              {m.uptime_24h != null && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{m.uptime_24h}% 24 h</span>}</div>
           ))}
           {rc.map((r) => (
-            <div key={r.id} className="list-row"><Icon name="refresh" size={15} />
+            <div key={r.id} className="list-row"><Icon name="refresh" size={16} />
               <span className="grow">Re-check {intervalLabel(r.interval_hours)}</span>
-              <span className="muted" style={{ fontSize: 12 }}>{r.last_run ? ago(r.last_run) : "not run yet"}</span>
+              <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{r.last_run ? ago(r.last_run) : "not run yet"}</span>
               {r.last_changes > 0 && <Chip tone="warn" sm>{r.last_changes} changed</Chip>}</div>
           ))}
           {(mon.length > 0 || rc.length > 0) && <div style={{ marginTop: 8 }}><Btn sm icon="gauge" onClick={() => go("monitor")}>Open Monitor</Btn></div>}
@@ -1085,7 +1085,7 @@ function MoreTools({ ip, snmp, onData }: { ip: string; snmp: boolean; onData: (f
   return (
     <>
       <section className="card">
-        <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>Run other tools on {ip}. Their latest results stay with this dossier and go into its export.</div>
+        <div className="muted" style={{ fontSize: "var(--fs-body)", marginBottom: 8 }}>Run other tools on {ip}. Their latest results stay with this dossier and go into its export.</div>
         {list.map((d) => {
           const j = latest(d.tool);
           const t = tools.find((x) => x.id === d.tool);
@@ -1093,7 +1093,7 @@ function MoreTools({ ip, snmp, onData }: { ip: string; snmp: boolean; onData: (f
             <div key={d.tool} className="dz-tool">
               <div className="list-row">
                 <Icon name={d.icon} size={16} />
-                <span className="grow"><b>{d.label}</b> <span className="muted" style={{ fontSize: 12 }}>{j ? `${j.summary || j.error || "Running…"} · ${ago(j.started)}` : "Not run on this host yet"}</span></span>
+                <span className="grow"><b>{d.label}</b> <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{j ? `${j.summary || j.error || "Running…"} · ${ago(j.started)}` : "Not run on this host yet"}</span></span>
                 {j && statusChip(j.status)}
                 {j && <Btn sm onClick={() => setOpen(open === j.id ? null : j.id)}>{open === j.id ? "Hide results" : "Show results"}</Btn>}
                 <Btn sm icon="play" disabled={!t?.ready || j?.status === "running"} title={t && !t.ready ? t.status : undefined} onClick={() => run(d)}>{j ? "Run again" : "Run"}</Btn>
@@ -1135,35 +1135,35 @@ function NullSession({ ns }: { ns: any }) {
     : ns.rpcclient ? (users.length || groups.length || Object.keys(policy).length || Object.keys(domain).length
       ? [users.length && `${users.length} users`, groups.length && `${groups.length} groups`, Object.keys(policy).length && "password policy", Object.keys(domain).length && "domain details"].filter(Boolean).join(", ")
       : "rpcclient ran but the host returned nothing.") : "";
-  const kv = (o: Record<string, any>) => Object.entries(o).map(([k, v]) => <div key={k} style={{ fontSize: 13 }}>{k.replace(/_/g, " ")}: {String(v)}</div>);
+  const kv = (o: Record<string, any>) => Object.entries(o).map(([k, v]) => <div key={k} style={{ fontSize: "var(--fs-body)" }}>{k.replace(/_/g, " ")}: {String(v)}</div>);
   return (
     <section className="card" style={{ gridColumn: "1 / -1" }}>
       <div className="card-head"><h2>Anonymous (null-session) enumeration</h2>{chip}</div>
-      <p style={{ margin: "0 0 10px" }}>{summary}</p>
+      <p style={{ margin: "0 0 12px" }}>{summary}</p>
       {!ns.skipped && !ns.error && (
-        <dl className="kv" style={{ gridTemplateColumns: "170px minmax(0,1fr)", marginBottom: 10 }}>
+        <dl className="kv" style={{ gridTemplateColumns: "170px minmax(0,1fr)", marginBottom: 12 }}>
           <dt>Anonymous IPC$ session</dt><dd>{ns.anonymous_error ? `Refused: ${ns.anonymous_error}` : "Allowed"}</dd>
           <dt>Shares</dt><dd>{ns.shares_error ? `Could not list: ${ns.shares_error}` : shares.length ? shares.map((s) => s.name).join(", ") : "None listed"}</dd>
           <dt>Users, groups, policy</dt><dd>{rpcLine}</dd>
         </dl>
       )}
-      {ns.needs && <div style={{ marginBottom: 10 }}>
+      {ns.needs && <div style={{ marginBottom: 12 }}>
         <ProgramPanel ids={[ns.needs]} compact title="Install rpcclient to also list users, groups and the password policy" />
-        <div className="muted" style={{ fontSize: 12 }}>{ns.note || "Settings > Add-ons shows how to install it."}</div></div>}
-      {ns.rpc_errors && !ns.rpc_error && <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+        <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{ns.note || "Settings > Add-ons shows how to install it."}</div></div>}
+      {ns.rpc_errors && !ns.rpc_error && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginBottom: 8 }}>
         Some requests were refused: {Object.entries(ns.rpc_errors).map(([c, e]) => `${c} (${e})`).join("; ")}</div>}
       {leaked && (
         <Collapsible variant="inline" title="Details" hint={[shares.length && `${shares.length} shares`, users.length && `${users.length} users`, groups.length && `${groups.length} groups`].filter(Boolean).join(" · ")} storeKey="dossier-null-details">
           <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
             {shares.length > 0 && <div><div className="label">Shares</div>{shares.map((s) => <div key={s.name}>{s.name} <span className="muted">({s.type})</span></div>)}</div>}
-            {users.length > 0 && <div><div className="label">Users ({users.length})</div><div style={{ fontSize: 13 }}>{users.join(", ")}</div></div>}
-            {groups.length > 0 && <div><div className="label">Groups ({groups.length})</div><div style={{ fontSize: 13 }}>{groups.join(", ")}</div></div>}
+            {users.length > 0 && <div><div className="label">Users ({users.length})</div><div style={{ fontSize: "var(--fs-body)" }}>{users.join(", ")}</div></div>}
+            {groups.length > 0 && <div><div className="label">Groups ({groups.length})</div><div style={{ fontSize: "var(--fs-body)" }}>{groups.join(", ")}</div></div>}
             {Object.keys(policy).length > 0 && <div><div className="label">Password policy</div>{kv(policy)}</div>}
             {Object.keys(domain).length > 0 && <div><div className="label">Domain</div>{kv(domain)}</div>}
           </div>
         </Collapsible>
       )}
-      {ns.rpcclient && <div className="muted" style={{ fontSize: 11, marginTop: 8 }}>Ran <span className="mono">{ns.rpcclient}</span></div>}
+      {ns.rpcclient && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 8 }}>Ran <span className="mono">{ns.rpcclient}</span></div>}
     </section>
   );
 }

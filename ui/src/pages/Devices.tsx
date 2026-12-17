@@ -127,7 +127,7 @@ export default function Devices({ arg }: { arg?: string }) {
               onRowClick={(d) => setSelId(d.id === selId ? null : d.id)} empty="No devices match these filters."
               rowMenu={deviceMenu} onRowDoubleClick={(d) => { if (d.ip) go(`connect/${encodeURIComponent(d.ip)}`); }}
               noun={["device", "devices"]}
-              title={<span className="row wrap" style={{ gap: 6 }}>
+              title={<span className="row wrap" style={{ gap: 8 }}>
                 <FilterChip label="All" on={!medium && !only} count={devices.length} onClick={() => { setMedium(""); setOnly(""); }} />
                 {MEDIUMS.filter((m) => count(m) > 0).map((m) => (
                   <FilterChip key={m} label={m} on={medium === m} count={count(m)} onClick={() => setMedium(medium === m ? "" : m)} />
@@ -189,7 +189,7 @@ function Inspector({ d, onChanged, onClose, toast, go }: { d: Device; onChanged:
         <div style={{ flex: 1, minWidth: 0 }}>
           <input className="title-input" aria-label="Device name" value={name} placeholder={deviceName(d)} title="Click to rename"
             onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setName(d.name || ""); }} />
-          <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{[d.vendor, d.kind].filter(Boolean).join(" · ") || "Unknown type"}</div>
+          <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 2 }}>{[d.vendor, d.kind].filter(Boolean).join(" · ") || "Unknown type"}</div>
         </div>
         <button className="iconbtn" aria-label="Close details" title="Close" onClick={onClose}><Icon name="x" size={16} /></button>
       </div>
@@ -230,16 +230,16 @@ function Inspector({ d, onChanged, onClose, toast, go }: { d: Device; onChanged:
       {(ports.length > 0 || announced.length > 0) && (
         <div>
           <div className="label">Services</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {ports.map((p) => (
-              <div key={`${p.protocol}${p.port}`} className="row"><span className="mono" style={{ width: 70 }}>{p.port}/{p.protocol}</span><span>{p.service}</span><span className="muted" style={{ fontSize: 12 }}>{p.product}</span></div>
+              <div key={`${p.protocol}${p.port}`} className="row"><span className="mono" style={{ width: 70 }}>{p.port}/{p.protocol}</span><span>{p.service}</span><span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{p.product}</span></div>
             ))}
             {announced.map((s) => <div key={s} className="muted">{s}</div>)}
           </div>
         </div>
       )}
 
-      <div className="row" style={{ borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+      <div className="row" style={{ borderTop: "1px solid var(--border)", paddingTop: 16 }}>
         <Btn kind="danger" icon="trash" sm onClick={() => act(() => del(`/api/devices/${d.id}`), "Device removed").then(onClose)}>Forget device</Btn>
       </div>
     </aside>

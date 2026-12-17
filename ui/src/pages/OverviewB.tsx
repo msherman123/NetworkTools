@@ -40,7 +40,7 @@ export default function OverviewB({ v }: { v: V }) {
     <div className="page ovb">
       <header className="ovb-head">
         <div className="ovb-id">
-          <span className="ovb-id-icon"><Icon name="lan" size={22} /></span>
+          <span className="ovb-id-icon"><Icon name="lan" size={20} /></span>
           <div style={{ minWidth: 0 }}>
             <div className="ovb-eyebrow">Overview · active network</div>
             <h1>{net?.label || (target ? "This network" : "All networks")}</h1>
@@ -68,9 +68,9 @@ export default function OverviewB({ v }: { v: V }) {
 
         <div className="ovb-stage">
           <div className="ovb-stage-head">
-            <div className="seg" role="tablist" aria-label="Show">
+            <div className="row wrap" role="group" aria-label="Show" style={{ gap: 8 }}>
               {([["all", "All"], ["mine", "Known"], ["new", "New"], ["unlabelled", "Not known yet"]] as const).map(([val, l]) => (
-                <button key={val} role="tab" aria-selected={prefs.filter === val} className={prefs.filter === val ? "on" : ""} onClick={() => setPrefs({ filter: val })}>
+                <button key={val} type="button" aria-pressed={prefs.filter === val} className={`fchip sm ${prefs.filter === val ? "on" : ""}`} onClick={() => setPrefs({ filter: val })}>
                   {l}{val === "new" && newHere.length > 0 && <span className="seg-count">{newHere.length}</span>}
                 </button>
               ))}
@@ -97,7 +97,7 @@ export default function OverviewB({ v }: { v: V }) {
           <div className="ovb-nearby">
             <MapLegend />
             {nearby.length > 0 && <>
-              <span className="ovb-nearby-sep" /><Icon name="broadcast" size={14} /><span className="muted">Nearby</span>
+              <span className="ovb-nearby-sep" /><Icon name="broadcast" size={16} /><span className="muted">Nearby</span>
               {nearby.slice(0, 6).map((d) => (
                 <button key={d.id} type="button" className="ov-pill" onClick={() => go(`devices/${encodeURIComponent(d.bt_address || d.bssid || deviceName(d))}`)} {...ctxMenu(() => deviceMenu(d))}>
                   <Icon name={d.mediums.includes("Wi-Fi") ? "wifi" : "bluetooth"} size={13} />{deviceName(d)}
@@ -145,7 +145,7 @@ export default function OverviewB({ v }: { v: V }) {
       <div className="ovb-lower">
         <section className="card">
           <div className="card-head">
-            <div className="ovb-tabs" role="tablist">
+            <div className="seg" role="tablist" aria-label="Show">
               <button role="tab" aria-selected={tab === "activity"} className={tab === "activity" ? "on" : ""} onClick={() => setTab("activity")}>Timeline</button>
               <button role="tab" aria-selected={tab === "risks"} className={tab === "risks" ? "on" : ""} onClick={() => setTab("risks")}>
                 Risks{risks?.total ? <span className="seg-count">{risks.total}</span> : null}
@@ -262,7 +262,7 @@ function PulseRail({ go }: { go: (p: string) => void }) {
         <span>Talking to the internet</span>
         <a href="#/connections">{t ? `${t.external} conn.` : ""}</a>
       </div>
-      {t && t.talkers.length === 0 && <div className="muted" style={{ padding: "4px 18px 14px", fontSize: 12 }}>Nothing right now.</div>}
+      {t && t.talkers.length === 0 && <div className="muted" style={{ padding: "4px 20px 16px", fontSize: "var(--fs-caption)" }}>Nothing right now.</div>}
       <div className="ovb-talkers">
         {(t?.talkers || []).map((x: any) => (
           <button key={x.process} type="button" className="ovb-talker" onClick={() => go(x.pids[0] ? `connections/${x.pids[0]}` : "connections")} {...ctxMenu(() => talkerMenu(x))}
@@ -312,8 +312,8 @@ function QuickConnect({ devices, menu, go, act }: { devices: Device[]; menu: (d:
   };
   return (
     <div className="ovb-qc">
-      <div className="ovb-rail-head" style={{ marginTop: 6 }}><h2>Quick connect</h2><a href="#/connect" style={{ fontSize: 13 }}>Connect</a></div>
-      {q.slots.length === 0 && <div className="muted" style={{ fontSize: 12.5 }}>Hosts you connect to show here. Right-click any device and choose Pin to Quick connect to keep it here.</div>}
+      <div className="ovb-rail-head" style={{ marginTop: 8 }}><h2>Quick connect</h2><a href="#/connect" style={{ fontSize: "var(--fs-body)" }}>Connect</a></div>
+      {q.slots.length === 0 && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Hosts you connect to show here. Right-click any device and choose Pin to Quick connect to keep it here.</div>}
       {q.slots.map(({ host, pinned, last }) => {
         const d = byIp.get(host);
         const ports = d ? openPorts(d).map((p) => p.port) : [];
@@ -327,7 +327,7 @@ function QuickConnect({ devices, menu, go, act }: { devices: Device[]; menu: (d:
             {pinned ? <span className="ovb-qc-pin" title="Pinned"><Icon name="pin" size={13} /></span> : <span className="ovb-qc-pin muted" title={last ? `Connected ${ago(last.ts)} ago` : ""}><Icon name="history" size={13} /></span>}
             <span className="grow" style={{ minWidth: 0 }}>
               <b className="ellipsis" style={{ display: "block" }}>{name || host}</b>
-              <span className="muted ellipsis" style={{ display: "block", fontSize: 11.5 }}>{name && <span className="mono">{host} · </span>}{last ? `${KIND_LABEL[last.kind] || last.kind} ${when(last.ts)}` : "Pinned"}</span>
+              <span className="muted ellipsis" style={{ display: "block", fontSize: "var(--fs-caption)" }}>{name && <span className="mono">{host} · </span>}{last ? `${KIND_LABEL[last.kind] || last.kind} ${when(last.ts)}` : "Pinned"}</span>
             </span>
             {webTarget && <button type="button" className="ovb-qc-btn" title={`Open ${webTarget.scheme}://${host}:${webTarget.port}`}
               onClick={() => act(() => post("/api/connect", { kind: "web", host, port: webTarget.port, scheme: webTarget.scheme }), "Opened the web UI in your browser")}>Web</button>}

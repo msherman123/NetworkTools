@@ -19,7 +19,7 @@ export function PingView({ d, running }: { d: any; running: boolean }) {
   const dur = s[n - 1][0];
   const fmtDur = (sec: number) => (sec < 120 ? `${Math.round(sec)} s` : sec < 7200 ? `${Math.round(sec / 60)} min` : `${(sec / 3600).toFixed(1)} h`);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div className="statrow">
         <div><b>{d.sent.toLocaleString()}</b><small>sent</small></div>
         <div><b className={d.loss > 0 ? "warn-text" : undefined}>{d.loss}%</b><small>lost</small></div>
@@ -37,9 +37,9 @@ export function PingView({ d, running }: { d: any; running: boolean }) {
         <line className="axis" x1={0} x2={W} y1={H} y2={H} />
         <text x={0} y={H + 14}>0 s</text><text x={W} y={H + 14} textAnchor="end">{running ? "now" : fmtDur(dur)}</text>
       </svg>
-      <div className="row muted" style={{ gap: 16, fontSize: 12 }}>
-        <span className="row" style={{ gap: 6 }}><span className="key avg" />Reply time</span>
-        <span className="row" style={{ gap: 6 }}><span className="key loss" />No reply</span>
+      <div className="row muted" style={{ gap: 16, fontSize: "var(--fs-caption)" }}>
+        <span className="row" style={{ gap: 8 }}><span className="key avg" />Reply time</span>
+        <span className="row" style={{ gap: 8 }}><span className="key loss" />No reply</span>
         {running && <span>Press Stop to finish and keep the results.</span>}
       </div>
     </div>

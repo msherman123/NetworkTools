@@ -153,7 +153,7 @@ export default function Connections({ arg }: { arg?: string }) {
       <PageHead title="Connections" sub="Every connection on this PC, the program behind it and where it goes."
         tabs={<Tabs label="Group by" reorderKey="connections" value={view} onChange={(v) => switchView(v as View)} items={[
           { id: "process", label: "Processes", icon: "cpu" }, { id: "remote", label: "Remote hosts", icon: "globe" }, { id: "listening", label: "Listening", icon: "lan" }]} />}>
-        <span className="muted" style={{ fontSize: 13 }}>{paused ? "Paused" : snap ? `Live · updated ${new Date(snap.time * 1000).toLocaleTimeString()}` : "Live"}</span>
+        <span className="muted" style={{ fontSize: "var(--fs-body)" }}>{paused ? "Paused" : snap ? `Live · updated ${new Date(snap.time * 1000).toLocaleTimeString()}` : "Live"}</span>
         <Btn icon={paused ? "play" : "stop"} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</Btn>
       </PageHead>
     <RowMenuCtx.Provider value={rowMenu}>
@@ -161,7 +161,7 @@ export default function Connections({ arg }: { arg?: string }) {
       <aside className="listpane" aria-label="Connections list">
         <div className="listpane-head">
           <Search value={q} onChange={setQ} placeholder="Filter by process, address or port" />
-          <div className="row wrap" style={{ gap: 6 }}>
+          <div className="row wrap" style={{ gap: 8 }}>
             <FilterChip label="Internet only" icon="globe" on={ext} onClick={() => setExt(!ext)} />
             <FilterChip label="TCP" on={proto === "TCP"} onClick={() => setProto(proto === "TCP" ? "" : "TCP")} />
             <FilterChip label="UDP" on={proto === "UDP"} onClick={() => setProto(proto === "UDP" ? "" : "UDP")} />
@@ -177,7 +177,7 @@ export default function Connections({ arg }: { arg?: string }) {
                 <b className="ellipsis" style={{ display: "block" }}>{g.title}</b>
                 <small className="ellipsis muted" style={{ display: "block" }}>{g.sub}</small>
               </span>
-              <span className="muted" style={{ fontSize: 13 }}>{g.rows.length}</span>
+              <span className="muted" style={{ fontSize: "var(--fs-body)" }}>{g.rows.length}</span>
             </button>
           ))}
         </div>
@@ -237,8 +237,8 @@ function AllConnections({ rows, view, stats, onPick }: { rows: Row[]; view: View
         ))}
       </div>
       <div className="row wrap" style={{ gap: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 15 }}>{view === "listening" ? "Listening" : "All connections"}</h2>
-        <span className="muted" style={{ fontSize: 13 }}>Select a {view === "remote" ? "host" : "process"} on the left, or a row, for details and actions.</span>
+        <h2 style={{ margin: 0, fontSize: "var(--fs-title)" }}>{view === "listening" ? "Listening" : "All connections"}</h2>
+        <span className="muted" style={{ fontSize: "var(--fs-body)" }}>Select a {view === "remote" ? "host" : "process"} on the left, or a row, for details and actions.</span>
       </div>
       <ConnTable rows={rows} view={view} showProcess onPick={onPick} />
     </>
@@ -255,8 +255,8 @@ function ProcessDetail({ g, view, onAct }: { g: Group; view: View; onAct: (pid: 
       <div className="row wrap" style={{ gap: 16 }}>
         <Tile icon="cpu" size={52} tone={info?.critical ? "warn" : "accent"} />
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="row wrap" style={{ gap: 10 }}>
-            <span style={{ fontSize: 22, fontWeight: 600, letterSpacing: "-.01em" }}>{g.title}</span>
+          <div className="row wrap" style={{ gap: 12 }}>
+            <span style={{ fontSize: "var(--fs-subtitle)", fontWeight: 600, letterSpacing: "-.01em" }}>{g.title}</span>
             {info?.is_service && <Chip tone="accent">Windows service</Chip>}
             {info?.critical && <Chip tone="warn">Core Windows process</Chip>}
             {info?.needs_admin && <Chip tone="warn" icon="lock">Needs admin</Chip>}
@@ -275,7 +275,7 @@ function ProcessDetail({ g, view, onAct }: { g: Group; view: View; onAct: (pid: 
 
       <section className="card flush">
         <div className="card-head"><h2>{view === "listening" ? "Listening ports" : "Connections"}</h2>
-          <span className="muted" style={{ fontSize: 13 }}>{g.rows.length} open{g.internet ? ` · ${g.internet} to the internet` : ""} · live</span></div>
+          <span className="muted" style={{ fontSize: "var(--fs-body)" }}>{g.rows.length} open{g.internet ? ` · ${g.internet} to the internet` : ""} · live</span></div>
         <ConnTable rows={g.rows} view={view} />
       </section>
 
@@ -296,7 +296,7 @@ function ProcessDetail({ g, view, onAct }: { g: Group; view: View; onAct: (pid: 
       </div>
       {g.pid ? (
         <section className="card">
-          <div className="card-head"><h2>Program file</h2><span className="muted" style={{ fontSize: 13 }}>Signature, hash and reputation</span></div>
+          <div className="card-head"><h2>Program file</h2><span className="muted" style={{ fontSize: "var(--fs-body)" }}>Signature, hash and reputation</span></div>
           <ProgramFile pid={g.pid} name={g.title} />
         </section>
       ) : null}
@@ -314,7 +314,7 @@ function RemoteDetail({ g, onPickProcess }: { g: Group; onPickProcess: (r: Row) 
       <div className="row wrap" style={{ gap: 16 }}>
         <Tile icon="globe" size={52} tone="accent" />
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="row wrap" style={{ gap: 10 }}><span className="mono" style={{ fontSize: 22, fontWeight: 600 }}>{g.title}</span><Chip tone={tone}>{label}</Chip>
+          <div className="row wrap" style={{ gap: 12 }}><span className="mono" style={{ fontSize: "var(--fs-subtitle)", fontWeight: 600 }}>{g.title}</span><Chip tone={tone}>{label}</Chip>
             {owner && <Chip tone="neutral" title={owner.prefix ? `${owner.prefix} · AS${owner.asn}` : undefined}>{ownerText(owner)}{owner.asn ? ` · AS${owner.asn}` : ""}</Chip>}</div>
           <div className="dim">{g.rows.length} connections from {new Set(g.rows.map((r) => r.process)).size} processes. Select a row to open its process, where you can end or restart it.</div>
         </div>

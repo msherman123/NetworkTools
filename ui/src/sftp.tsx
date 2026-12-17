@@ -108,7 +108,7 @@ function SignIn({ onOpen }: { onOpen: (s: Sess) => void }) {
             <label className="field"><span>Password</span>
               <span className="pw"><input className="input" type={showPw ? "text" : "password"} autoComplete="off" value={password}
                 placeholder={savedOne ? "Saved password will be used" : ""} onChange={(e) => setPassword(e.target.value)} />
-                <button type="button" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => setShowPw(!showPw)}><Icon name={showPw ? "eyeoff" : "eye"} size={15} /></button></span>
+                <button type="button" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => setShowPw(!showPw)}><Icon name={showPw ? "eyeoff" : "eye"} size={16} /></button></span>
             </label>
           )}
           {auth === "key" && (
@@ -129,7 +129,7 @@ function SignIn({ onOpen }: { onOpen: (s: Sess) => void }) {
           <div className="row wrap" style={{ gap: 12 }}>
             <label className="check" title="Stored for your Windows account on this PC only, shared with Connect > SSH. The app never shows it again.">
               <input type="checkbox" checked={savePw} onChange={(e) => setSavePw(e.target.checked)} />Save password (Windows Credential Manager)</label>
-            {savedOne && <span className="muted" style={{ fontSize: 12 }}>A password is saved for {savedOne.user ? savedOne.user + "@" : ""}{savedOne.host}.</span>}
+            {savedOne && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>A password is saved for {savedOne.user ? savedOne.user + "@" : ""}{savedOne.host}.</span>}
           </div>
         )}
         <Collapsible title="Advanced options" variant="inline" storeKey="nt-sftp-adv">
@@ -230,19 +230,19 @@ function Browser({ sess, folder, setFolder, onClose }: { sess: Sess; folder: str
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <section className="card">
-        <div className="row wrap" style={{ gap: 10 }}>
+        <div className="row wrap" style={{ gap: 12 }}>
           <Tile icon="folder" size={34} tone="accent" />
-          <div className="grow" style={{ flex: 1, minWidth: 0 }}><b>{sess.title}</b><div className="muted mono" style={{ fontSize: 11 }}>{sess.detail}</div></div>
+          <div className="grow" style={{ flex: 1, minWidth: 0 }}><b>{sess.title}</b><div className="muted mono" style={{ fontSize: "var(--fs-caption)" }}>{sess.detail}</div></div>
           <Chip tone={sess.mode === "sftp" ? "ok" : "warn"}>{sess.mode.toUpperCase()}</Chip>
           <Btn icon="x" onClick={disconnect}>Disconnect</Btn>
         </div>
-        <div className="formgrid" style={{ marginTop: 14 }}>
+        <div className="formgrid" style={{ marginTop: 16 }}>
           <label className="field"><span>Download to (this PC)</span><FolderInput value={folder} set={setFolder} title="Choose where downloads go" /></label>
         </div>
       </section>
 
       {sess.mode === "scp" ? (
-        <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <section className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div className="banner warn"><span className="grow">This device offers SCP only, so its folders can't be listed. Type the full path of a file to fetch, or where to put an upload (for example <span className="mono">flash:</span> or <span className="mono">/tmp/</span>).</span></div>
           <div className="row wrap" style={{ gap: 8 }}>
             <input className="input mono" style={{ flex: "1 1 280px" }} value={scpPath} placeholder="flash:config.text or /etc/config" onChange={(e) => setScpPath(e.target.value)} />
@@ -255,7 +255,7 @@ function Browser({ sess, folder, setFolder, onClose }: { sess: Sess; folder: str
         </section>
       ) : (
         <section className={`card sftp-list ${drag ? "drop" : ""}`} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={onDrop}>
-          <div className="row wrap" style={{ gap: 8, marginBottom: 10 }}>
+          <div className="row wrap" style={{ gap: 8, marginBottom: 12 }}>
             <Btn sm icon="back" disabled={!list?.parent} title="Up one folder" onClick={() => list?.parent && open(list.parent)}>Up</Btn>
             <form className="grow" style={{ display: "flex", minWidth: 200 }} onSubmit={(e) => { e.preventDefault(); open(pathText.trim() || "/"); }}>
               <input className="input mono" style={{ flex: 1 }} aria-label="Remote folder" value={pathText} onChange={(e) => setPathText(e.target.value)} />
@@ -276,18 +276,18 @@ function Browser({ sess, folder, setFolder, onClose }: { sess: Sess; folder: str
                   <tr key={e.path} className={picked.has(e.path) ? "sel" : ""} onDoubleClick={() => (e.type === "dir" ? open(e.path) : download([e.path]))}>
                     <td><input type="checkbox" aria-label={`Select ${e.name}`} checked={picked.has(e.path)} onChange={() => toggle(e.path)} /></td>
                     <td>
-                      <button type="button" className="linkbtn row" style={{ gap: 6, color: "var(--text)" }} onClick={() => (e.type === "dir" ? open(e.path) : toggle(e.path))}
+                      <button type="button" className="linkbtn row" style={{ gap: 8, color: "var(--text)" }} onClick={() => (e.type === "dir" ? open(e.path) : toggle(e.path))}
                         title={e.type === "dir" ? "Open folder" : "Select"}>
-                        <Icon name={e.type === "dir" ? "folder" : "file"} size={15} />{e.name}{e.link && <span className="muted"> (link)</span>}{e.broken && <Chip sm tone="bad">broken link</Chip>}
+                        <Icon name={e.type === "dir" ? "folder" : "file"} size={16} />{e.name}{e.link && <span className="muted"> (link)</span>}{e.broken && <Chip sm tone="bad">broken link</Chip>}
                       </button>
                     </td>
                     <td className="num mono">{e.type === "file" ? size(e.size) : ""}</td>
                     <td className="muted">{when(e.modified)}</td>
                     <td className="mono muted">{e.mode}</td>
                     <td className="row" style={{ gap: 2, justifyContent: "flex-end" }}>
-                      <button className="iconbtn" style={{ width: 28, height: 28 }} title="Download" aria-label={`Download ${e.name}`} onClick={() => download([e.path])}><Icon name="download" size={14} /></button>
-                      <button className="iconbtn" style={{ width: 28, height: 28 }} title="Rename" aria-label={`Rename ${e.name}`} onClick={() => rename(e)}><Icon name="edit" size={14} /></button>
-                      <button className="iconbtn" style={{ width: 28, height: 28 }} title="Delete" aria-label={`Delete ${e.name}`} onClick={() => setConfirm(e)}><Icon name="trash" size={14} /></button>
+                      <button className="iconbtn" style={{ width: 28, height: 28 }} title="Download" aria-label={`Download ${e.name}`} onClick={() => download([e.path])}><Icon name="download" size={16} /></button>
+                      <button className="iconbtn" style={{ width: 28, height: 28 }} title="Rename" aria-label={`Rename ${e.name}`} onClick={() => rename(e)}><Icon name="edit" size={16} /></button>
+                      <button className="iconbtn" style={{ width: 28, height: 28 }} title="Delete" aria-label={`Delete ${e.name}`} onClick={() => setConfirm(e)}><Icon name="trash" size={16} /></button>
                     </td>
                   </tr>
                 ))}
@@ -295,7 +295,7 @@ function Browser({ sess, folder, setFolder, onClose }: { sess: Sess; folder: str
               </tbody>
             </table>
           </div></div>
-          <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>Double-click a folder to open it or a file to download it. Drop files from Windows onto the list to upload them here.</div>
+          <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 8 }}>Double-click a folder to open it or a file to download it. Drop files from Windows onto the list to upload them here.</div>
         </section>
       )}
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) upload(e.target.files, sess.mode === "scp" ? scpDest.trim() : list?.path || sess.home); e.target.value = ""; }} />
@@ -329,9 +329,9 @@ function Transfers({ sess, xfers, reload }: { sess: Sess; xfers: Xfer[]; reload:
           <div key={x.id} className="list-row" style={{ alignItems: "flex-start" }}>
             <Icon name={x.direction === "download" ? "download" : "upload"} size={16} />
             <div className="grow" style={{ minWidth: 0 }}>
-              <div className="ellipsis mono" style={{ fontSize: 12 }} title={x.remote}>{x.remote}</div>
-              {running && <div className="bar" style={{ margin: "6px 0" }}><div style={{ width: `${pct ?? 5}%` }} /></div>}
-              <div className="muted" style={{ fontSize: 12 }}>
+              <div className="ellipsis mono" style={{ fontSize: "var(--fs-caption)" }} title={x.remote}>{x.remote}</div>
+              {running && <div className="bar" style={{ margin: "8px 0" }}><div style={{ width: `${pct ?? 5}%` }} /></div>}
+              <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>
                 {x.direction === "download" ? "to " : "from "}<span className="mono">{x.local}</span> · {size(x.done)}{x.size ? ` of ${size(x.size)}` : ""}{x.speed ? ` · ${size(x.speed)}/s` : ""}
                 {x.error && <span style={{ color: "var(--bad-text)" }}> · {x.error}</span>}
               </div>
@@ -362,7 +362,7 @@ function NameDialog({ title, value, ok, run, onClose }: { title: string; value: 
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <form className="modal card" role="dialog" aria-modal="true" aria-labelledby="nd-title" ref={ref as any} tabIndex={-1} style={{ width: "min(420px, 100%)" }} onSubmit={go}>
-        <h2 id="nd-title" style={{ margin: 0, fontSize: 18 }}>{title}</h2>
+        <h2 id="nd-title" style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>{title}</h2>
         <input className="input mono" autoFocus value={v} onChange={(e) => setV(e.target.value)} aria-label="Name" />
         {error && <div className="banner bad">{error}</div>}
         <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>

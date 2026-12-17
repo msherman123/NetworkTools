@@ -259,7 +259,7 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
         </button>
       ))}
       {hidden > 0 && (
-        <button type="button" className="nm-more" onClick={onMore}><Icon name="devices" size={14} />+{hidden} more on the Devices page</button>
+        <button type="button" className="nm-more" onClick={onMore}><Icon name="devices" size={16} />+{hidden} more on the Devices page</button>
       )}
     </div>
   );
@@ -295,7 +295,7 @@ export function LayoutToggle({ value, onChange }: { value: MapLayout; onChange: 
     <div className="seg" role="tablist" aria-label="Map layout">
       {L.map(([l, icon, t]) => (
         <button key={l} role="tab" aria-selected={value === l} className={value === l ? "on" : ""} onClick={() => onChange(l)} title={t} aria-label={t}>
-          <Icon name={icon} size={15} />
+          <Icon name={icon} size={16} />
         </button>
       ))}
     </div>

@@ -115,7 +115,7 @@ export default function Processes({ arg }: { arg?: string }) {
     { key: "name", label: "Name", render: (r) => (
       <span className="proc-name">
         <span className="stack" style={{ minWidth: 0 }}>
-          <b style={{ fontWeight: 600 }}>{r.name}{r.protected && <span title={r.protected} style={{ marginLeft: 6, color: "var(--text3)" }}><Icon name="lock" size={12} /></span>}</b>
+          <b style={{ fontWeight: 600 }}>{r.name}{r.protected && <span title={r.protected} style={{ marginLeft: 8, color: "var(--text3)" }}><Icon name="lock" size={12} /></span>}</b>
           {r.services.length > 0 && <small className="ellipsis" title={r.services.join(", ")} style={{ maxWidth: 260 }}>{r.services.slice(0, 3).join(", ")}{r.services.length > 3 ? ` +${r.services.length - 3}` : ""}</small>}
         </span>
         <RowMenu label={`Actions for ${r.name} (PID ${r.pid})`} head={`${r.name} · PID ${r.pid}`} items={menu(r)} />
@@ -145,7 +145,7 @@ export default function Processes({ arg }: { arg?: string }) {
           { id: "mine", label: "Mine", icon: "devices", count: count("mine") },
           { id: "services", label: "Services", icon: "settings", count: count("services") },
           { id: "network", label: "Using the network", icon: "connections", count: count("network") }]} />}>
-        <span className="muted" style={{ fontSize: 13 }}>{paused ? "Paused" : list ? `Live · updated ${new Date(list.time * 1000).toLocaleTimeString()}` : "Live"}</span>
+        <span className="muted" style={{ fontSize: "var(--fs-body)" }}>{paused ? "Paused" : list ? `Live · updated ${new Date(list.time * 1000).toLocaleTimeString()}` : "Live"}</span>
         <Btn icon={paused ? "play" : "stop"} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</Btn>
       </PageHead>
 
@@ -158,7 +158,7 @@ export default function Processes({ arg }: { arg?: string }) {
       {ended.items.length > 0 && (
         <section className="card">
           <div className="card-head"><h2>Recently ended</h2>
-            <span className="muted" style={{ fontSize: 13 }}>Ended from NetworkTools since it started. Start one again with the same command line.</span></div>
+            <span className="muted" style={{ fontSize: "var(--fs-body)" }}>Ended from NetworkTools since it started. Start one again with the same command line.</span></div>
           <div className="ended-list">
             {ended.items.slice(0, 5).map((e) => (
               <div key={e.id} className="ended-item">
@@ -170,7 +170,7 @@ export default function Processes({ arg }: { arg?: string }) {
                 <Btn sm icon="play" onClick={() => setAgain(e)}>Start again</Btn>
                 <button type="button" className="iconbtn sm" aria-label={`Dismiss ${e.name}`} title="Dismiss"
                   onClick={() => del(`/api/processes/ended/${e.id}`).then(ended.reload).catch((x) => toast(x.message, "bad"))}>
-                  <Icon name="x" size={14} /></button>
+                  <Icon name="x" size={16} /></button>
               </div>
             ))}
           </div>
@@ -187,7 +187,7 @@ export default function Processes({ arg }: { arg?: string }) {
             <BackButton label={backLabel} onClick={closeDetail} />
             {gone ? (
               <section className="card">
-                <div className="card-head"><h2>Process ended</h2><button className="iconbtn sm" aria-label="Close details" onClick={closeDetail}><Icon name="x" size={14} /></button></div>
+                <div className="card-head"><h2>Process ended</h2><button className="iconbtn sm" aria-label="Close details" onClick={closeDetail}><Icon name="x" size={16} /></button></div>
                 <div className="muted">PID {sel.pid} is no longer running.</div>
               </section>
             ) : current ? (
@@ -215,12 +215,12 @@ function ProcPanel({ r, onClose, onPick, onAct }: { r: PRow; onClose: () => void
         <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
           <Tile icon="cpu" size={40} tone={r.protected ? "warn" : "accent"} />
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 18, fontWeight: 600, overflowWrap: "anywhere" }}>{r.name}</div>
-            <div className="muted" style={{ fontSize: 13 }}>PID {r.pid}{r.started ? ` · started ${new Date(r.started * 1000).toLocaleString()}` : ""}</div>
+            <div style={{ fontSize: "var(--fs-subtitle)", fontWeight: 600, overflowWrap: "anywhere" }}>{r.name}</div>
+            <div className="muted" style={{ fontSize: "var(--fs-body)" }}>PID {r.pid}{r.started ? ` · started ${new Date(r.started * 1000).toLocaleString()}` : ""}</div>
           </div>
-          <button className="iconbtn sm" aria-label="Close details" onClick={onClose}><Icon name="x" size={14} /></button>
+          <button className="iconbtn sm" aria-label="Close details" onClick={onClose}><Icon name="x" size={16} /></button>
         </div>
-        <div className="row wrap" style={{ gap: 6, marginTop: 10 }}>
+        <div className="row wrap" style={{ gap: 8, marginTop: 12 }}>
           {r.services.length > 0 && <Chip tone="accent">Windows service</Chip>}
           {info?.critical && <Chip tone="warn">Core Windows process</Chip>}
           {!info?.critical && (info?.core_services.length || 0) > 0 && <Chip tone="warn">Runs a core Windows service</Chip>}
@@ -228,13 +228,13 @@ function ProcPanel({ r, onClose, onPick, onAct }: { r: PRow; onClose: () => void
           {info?.needs_admin && <Chip tone="warn" icon="lock">Needs admin</Chip>}
           {r.internet > 0 && <Chip tone="warn" icon="globe">Talks to the internet</Chip>}
         </div>
-        <div className="row wrap" style={{ gap: 8, marginTop: 14 }}>
+        <div className="row wrap" style={{ gap: 8, marginTop: 16 }}>
           <Btn icon="refresh" disabled={!info?.can_restart} onClick={() => onAct("restart")}
             title={info ? (info.can_restart ? "End it and start it again" : why) : "Reading process…"}>Restart</Btn>
           <Btn kind="danger" icon="stop" disabled={!info || blocked} onClick={() => onAct("terminate")}
             title={info ? (blocked ? why : "End this process") : "Reading process…"}>{ENDS(r)}</Btn>
         </div>
-        {info && blocked && why && <div className="muted" style={{ fontSize: 12, marginTop: 10 }}>{why}</div>}
+        {info && blocked && why && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 12 }}>{why}</div>}
       </section>
 
       <section className="card">
@@ -250,7 +250,7 @@ function ProcPanel({ r, onClose, onPick, onAct }: { r: PRow; onClose: () => void
 
       {r.exe && (
         <section className="card">
-          <div className="card-head"><h2>Program file</h2><span className="muted" style={{ fontSize: 13 }}>Signature, hash and reputation</span></div>
+          <div className="card-head"><h2>Program file</h2><span className="muted" style={{ fontSize: "var(--fs-body)" }}>Signature, hash and reputation</span></div>
           <ProgramFile pid={r.pid} name={r.name} />
         </section>
       )}

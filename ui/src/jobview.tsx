@@ -122,7 +122,7 @@ export function JobView({ jobId }: { jobId: string }) {
   );
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="row wrap">
         {statusChip(job.status)}
         <span className="dim">{job.summary || job.error || (running ? "Working…" : "")}</span>
@@ -133,7 +133,7 @@ export function JobView({ jobId }: { jobId: string }) {
       {running && progress && (
         <div>
           {progress.total > 0 && <div className="bar"><div style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%` }} /></div>}
-          <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>{progress.total ? `${progress.done} of ${progress.total} · ` : ""}{progress.text}</div>
+          <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 8 }}>{progress.total ? `${progress.done} of ${progress.total} · ` : ""}{progress.text}</div>
         </div>
       )}
       {[...views.entries()].map(([key, value]) => { const V = VIEWS[key]; return <ErrorBoundary key={key} label="These results"><V value={value} jobId={jobId} running={running} /></ErrorBoundary>; })}
@@ -230,17 +230,17 @@ export function ResultsToolbar({ jobId, tool, onRunAgain, onClear }: { jobId: st
     toast("Results copied");
   };
   return (
-    <span className="row results-tools" style={{ gap: 6 }}>
+    <span className="row results-tools" style={{ gap: 8 }}>
       {onRunAgain && <Btn sm icon="refresh" onClick={onRunAgain} title="Run again with the same settings">Run again</Btn>}
       <span className="chooser-wrap">
         <Btn sm icon="download" onClick={() => setMenu(!menu)}>Export</Btn>
         {menu && <div className="popover chooser" onMouseLeave={() => setMenu(false)}>
-          <button type="button" className="menuitem" onClick={() => { setMenu(false); asCsv(); }}><Icon name="file" size={15} />CSV (tables)</button>
-          <button type="button" className="menuitem" onClick={() => { setMenu(false); asJson(); }}><Icon name="file" size={15} />JSON (everything)</button>
+          <button type="button" className="menuitem" onClick={() => { setMenu(false); asCsv(); }}><Icon name="file" size={16} />CSV (tables)</button>
+          <button type="button" className="menuitem" onClick={() => { setMenu(false); asJson(); }}><Icon name="file" size={16} />JSON (everything)</button>
         </div>}
       </span>
-      <button type="button" className="iconbtn sm" title="Copy results" aria-label="Copy results" onClick={copy}><Icon name="copy" size={15} /></button>
-      <a className="iconbtn sm" href={`#/jobs/${jobId}`} title="Open in Run history" aria-label="Open in Run history"><Icon name="external" size={15} /></a>
+      <button type="button" className="iconbtn sm" title="Copy results" aria-label="Copy results" onClick={copy}><Icon name="copy" size={16} /></button>
+      <a className="iconbtn sm" href={`#/jobs/${jobId}`} title="Open in Run history" aria-label="Open in Run history"><Icon name="external" size={16} /></a>
       {onClear && <Btn sm icon="x" onClick={onClear} title="Clear these results from the page. Run history keeps the run.">Clear results</Btn>}
     </span>
   );

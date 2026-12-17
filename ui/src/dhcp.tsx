@@ -12,7 +12,7 @@ export function DhcpView({ d }: { d: any }) {
   const servers = new Set(offers.map((o) => o.server));
   const rogue = (o: any) => (d.expected?.length ? !d.expected.includes(o.server) : servers.size > 1);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="statrow" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))" }}>
         <div><b>{servers.size}</b><small>{servers.size === 1 ? "server answered" : "servers answered"}</small></div>
         <div><b className="ellipsis">{d.interface}</b><small>sent from</small></div>
@@ -24,12 +24,12 @@ export function DhcpView({ d }: { d: any }) {
       {offers.length > 0 && (
         <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))" }}>
           {offers.map((o) => (
-            <section key={o.server} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div className="row" style={{ gap: 10 }}>
+            <section key={o.server} className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="row" style={{ gap: 12 }}>
                 <Tile icon="router" size={32} tone={rogue(o) ? "bad" : "ok"} />
                 <div className="grow">
-                  <b className="mono" style={{ fontSize: 15 }}>{o.server}</b>
-                  <div className="muted" style={{ fontSize: 12 }}>{o.relay ? `via relay ${o.relay}` : `answered in ${o.received_ms} ms`}{o.source !== o.server ? ` · from ${o.source}` : ""}</div>
+                  <b className="mono" style={{ fontSize: "var(--fs-title)" }}>{o.server}</b>
+                  <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{o.relay ? `via relay ${o.relay}` : `answered in ${o.received_ms} ms`}{o.source !== o.server ? ` · from ${o.source}` : ""}</div>
                 </div>
                 {rogue(o) ? <Chip tone={TONE.bad}>Possibly rogue</Chip> : <Chip tone="ok">Offer</Chip>}
               </div>

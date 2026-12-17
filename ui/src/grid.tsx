@@ -56,7 +56,7 @@ export function AddrMenu({ value, kind }: { value: string; kind?: "ip" | "mac" |
   return (
     <button type="button" className="iconbtn sm addrbtn" aria-label={`Actions for ${v}`} aria-haspopup="menu" data-addr={v} data-kind={k}
       onClick={(e) => { e.stopPropagation(); const spec = addrMenu(v, k, app); if (spec) openMenu(spec, e.currentTarget, e.currentTarget); }}>
-      <Icon name="more" size={14} />
+      <Icon name="more" size={16} />
     </button>
   );
 }
@@ -154,7 +154,7 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
           {search && <Search value={q} onChange={setQ} placeholder="Filter rows" />}
           {toolbar}
           <span className="chooser-wrap">
-            <button type="button" className="iconbtn sm" title="Choose columns" aria-label="Choose columns" aria-expanded={chooser} onClick={() => setChooser(!chooser)}><Icon name="columns" size={15} /></button>
+            <button type="button" className="iconbtn sm" title="Choose columns" aria-label="Choose columns" aria-expanded={chooser} onClick={() => setChooser(!chooser)}><Icon name="columns" size={16} /></button>
             {chooser && (
               <div className="popover chooser" onMouseLeave={() => setChooser(false)}>
                 <div className="pop-head">Columns</div>
@@ -166,7 +166,7 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
               </div>
             )}
           </span>
-          <button type="button" className="iconbtn sm" title="Export as CSV" aria-label="Export as CSV" onClick={exportCsv} disabled={!view.length}><Icon name="download" size={15} /></button>
+          <button type="button" className="iconbtn sm" title="Export as CSV" aria-label="Export as CSV" onClick={exportCsv} disabled={!view.length}><Icon name="download" size={16} /></button>
         </span>
       </div>}
       <div className="tablebox"><div className="scroll"><table className="t sticky">
@@ -217,7 +217,7 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
           ))}
         </tbody>
       </table>
-      {view.length > limit && <div style={{ padding: 10 }}><button type="button" className="btn sm" onClick={() => setLimit(limit + 1000)}>Show more ({(view.length - limit).toLocaleString()} left)</button></div>}
+      {view.length > limit && <div style={{ padding: 12 }}><button type="button" className="btn sm" onClick={() => setLimit(limit + 1000)}>Show more ({(view.length - limit).toLocaleString()} left)</button></div>}
       </div></div>
     </div>
   );
@@ -242,7 +242,7 @@ export function RowMenu({ label, head, items, text, icon }: { label: string; hea
   return (
     <button ref={btn} type="button" className={text ? "btn sm" : "iconbtn sm addrbtn"} aria-label={label} aria-haspopup="menu" data-rowmenu={text ? undefined : ""}
       onClick={(e) => { e.stopPropagation(); openMenu(spec(), e.currentTarget, e.currentTarget); }}>
-      {text ? <>{icon && <Icon name={icon} size={15} />}{text}<Icon name="down" size={13} /></> : <Icon name="more" size={14} />}
+      {text ? <>{icon && <Icon name={icon} size={16} />}{text}<Icon name="down" size={13} /></> : <Icon name="more" size={16} />}
     </button>
   );
 }

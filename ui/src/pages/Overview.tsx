@@ -222,13 +222,13 @@ export function DevicePanel({ d, onClose, menu, onConnect, onConnectOpt, onDossi
         <Tile icon={nodeIcon(d, c)} tone={d.owned ? "ok" : d.is_new ? "warn" : "accent"} size={40} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className={`ov-panel-name ${named ? "" : "mono"}`}>{named || deviceName(d)}</div>
-          <div className="row" style={{ gap: 6, marginTop: 4 }}>
+          <div className="row" style={{ gap: 8, marginTop: 4 }}>
             <Chip sm>{catOf(c).label}</Chip>
             {d.owned && <Chip sm tone="ok" icon="shield">Known</Chip>}
             {d.is_new && <Chip sm tone="warn">New</Chip>}
           </div>
         </div>
-        <button type="button" className="iconbtn" aria-label="Close details" onClick={onClose}><Icon name="x" size={15} /></button>
+        <button type="button" className="iconbtn" aria-label="Close details" onClick={onClose}><Icon name="x" size={16} /></button>
       </div>
       <dl className="kv ov-kv">
         {rows.filter(([, v]) => v).map(([k, v, mono]) => <Fragment key={k}><dt>{k}</dt><dd className={mono ? "mono" : ""}>{v}</dd></Fragment>)}
@@ -238,7 +238,7 @@ export function DevicePanel({ d, onClose, menu, onConnect, onConnectOpt, onDossi
           <div className="sm-ports">{ports.map((p) => <span key={p.port} className="sm-port" title={p.product || p.service}>{p.port}<i>{p.service}</i></span>)}</div>
         </div>
       )}
-      {d.extra?.guess?.why && <div className="sm-why" style={{ margin: "0 0 10px" }}><Icon name="info" size={12} />{d.extra.guess.why}</div>}
+      {d.extra?.guess?.why && <div className="sm-why" style={{ margin: "0 0 12px" }}><Icon name="info" size={12} />{d.extra.guess.why}</div>}
       {opts.length > 0 && (
         <div className="ov-panel-connect">
           {opts.map((o, i) => <Btn key={o.key} sm kind={i === 0 ? "primary" : undefined} icon={o.icon} title={o.title} onClick={() => onConnectOpt!(o)}>{o.label}</Btn>)}

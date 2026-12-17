@@ -31,7 +31,7 @@ export function SectionMap({ cat, devices, gateway, prefs, selected, onSelect, o
   return (
     <div className="smap" onContextMenu={(e) => { if (!(e.target as HTMLElement).closest(".sm-card")) e.preventDefault(); }}>
       <div className="sm-head">
-        <button type="button" className="btn sm ghost" onClick={onBack} title="Back to the network map (Esc)"><Icon name="back" size={14} />All sections</button>
+        <button type="button" className="btn sm ghost" onClick={onBack} title="Back to the network map (Esc)"><Icon name="back" size={16} />All sections</button>
         <span className="sm-crumb-sep">/</span>
         <span className="sm-title"><span className="nm-swatch" style={{ background: c.color, borderRadius: "50%" }} />{c.label}<b>{items.length}</b></span>
         <span className="grow" />
