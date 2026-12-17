@@ -82,14 +82,14 @@ export function FirewallBlocksCard() {
   };
   return (
     <section className="card">
-      <div className="card-head"><h2>Firewall blocks</h2><span className="muted" style={{ fontSize: 13 }}>Added from Connections and Processes</span></div>
+      <div className="card-head"><h2>Firewall blocks</h2><span className="muted" style={{ fontSize: "var(--fs-body)" }}>Added from Connections and Processes</span></div>
       {blocks.length === 0 ? <div className="muted">NetworkTools has not blocked anything.</div> : (
         <div className="col" style={{ gap: 8 }}>
           {blocks.map((b) => (
-            <div key={b.name} className="row" style={{ gap: 10 }}>
+            <div key={b.name} className="row" style={{ gap: 12 }}>
               <Chip sm>{b.kind === "ip" ? "Address" : "Program"}</Chip>
               <span className="mono ellipsis" style={{ flex: 1, minWidth: 0 }} title={b.target}>{b.kind === "ip" ? b.target : (b.label || b.target)}</span>
-              <span className="muted" style={{ fontSize: 12 }}>{new Date(b.created * 1000).toLocaleDateString()}</span>
+              <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{new Date(b.created * 1000).toLocaleDateString()}</span>
               <Btn sm onClick={() => remove(b.name)} disabled={busy === b.name}>Unblock</Btn>
             </div>
           ))}
@@ -113,18 +113,18 @@ export function ProgramFile({ pid, name }: { pid: number; name: string }) {
   const sigTone = sig.status === "Valid" ? "ok" : sig.status === "NotSigned" ? "warn" : sig.status === "Unknown" ? "neutral" : "bad";
   const vt = f.virustotal;
   return (
-    <div className="col" style={{ gap: 10 }}>
+    <div className="col" style={{ gap: 12 }}>
       <div className="row wrap" style={{ gap: 8 }}>
         <Chip tone={sigTone as any} icon={sig.status === "Valid" ? "check" : "alert"}>{sig.text}{sig.signer ? `: ${sig.signer}` : ""}</Chip>
         {vt ? (vt.known
           ? <Chip tone={vt.malicious ? "bad" : vt.suspicious ? "warn" : "ok"}>VirusTotal: {vt.malicious ? `${vt.malicious} engines flag it` : vt.suspicious ? `${vt.suspicious} suspicious` : "clean"}</Chip>
           : <Chip>VirusTotal has never seen this file</Chip>) : null}
       </div>
-      <div className="row" style={{ gap: 10, alignItems: "baseline" }}><span className="muted">SHA-256</span><span className="mono" style={{ wordBreak: "break-all", fontSize: 12 }}>{f.sha256}</span></div>
+      <div className="row" style={{ gap: 12, alignItems: "baseline" }}><span className="muted">SHA-256</span><span className="mono" style={{ wordBreak: "break-all", fontSize: "var(--fs-caption)" }}>{f.sha256}</span></div>
       <div className="row wrap" style={{ gap: 8 }}>
         <Btn sm icon="copy" onClick={() => { navigator.clipboard.writeText(f.sha256); toast("Hash copied"); }}>Copy hash</Btn>
         <a className="btn sm" href={f.vt_url} target="_blank" rel="noreferrer">Open on VirusTotal</a>
-        {!f.vt_key && <button className="linkbtn" style={{ fontSize: 12.5 }} onClick={() => go("settings/integrations")}>Add a VirusTotal key to check here</button>}
+        {!f.vt_key && <button className="linkbtn" style={{ fontSize: "var(--fs-caption)" }} onClick={() => go("settings/integrations")}>Add a VirusTotal key to check here</button>}
         <BlockButton sm kind="program" target={f.path} label={name} />
       </div>
     </div>

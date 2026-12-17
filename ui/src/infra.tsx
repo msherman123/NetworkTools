@@ -13,7 +13,7 @@ export function SnmpView({ d }: { d: any }) {
   const ifs = d.interfaces || [];
   const up = ifs.filter((i: any) => i.oper === "up").length;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="statrow">
         <div><b>{s.name || d.host}</b><small>{s.location || "no location set"}</small></div>
         <div><b>{s.uptime || "—"}</b><small>uptime</small></div>
@@ -22,7 +22,7 @@ export function SnmpView({ d }: { d: any }) {
         {d.vlans && <div><b>{d.vlans.length}</b><small>VLANs</small></div>}
         {d.macs && <div><b>{d.macs.length}</b><small>MAC addresses learned</small></div>}
       </div>
-      {s.description && <div className="muted mono" style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>{s.description}</div>}
+      {s.description && <div className="muted mono" style={{ fontSize: "var(--fs-caption)", whiteSpace: "pre-wrap" }}>{s.description}</div>}
       <Tabs label="SNMP results" reorderKey="snmp-walk" className="" value={tab} onChange={setTab}
         items={tabs.map(([k, label]) => ({ id: k, label, count: d[k].length }))} />
       {tab === "interfaces" && <DataGrid id="snmp-interfaces" rows={ifs} search rowKey={(i: any) => i.index} cols={[

@@ -151,7 +151,7 @@ export function MenuHost() {
           <button key={i} type="button" role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={it.checked}
             className={`menuitem ${it.danger ? "danger" : ""}`} disabled={it.disabled} title={it.title} tabIndex={-1}
             onClick={() => run(it)}>
-            <span className="mi-icon">{it.checked !== undefined ? (it.checked ? <Icon name="check" size={15} /> : null) : it.icon ? <Icon name={it.icon} size={15} /> : null}</span>
+            <span className="mi-icon">{it.checked !== undefined ? (it.checked ? <Icon name="check" size={16} /> : null) : it.icon ? <Icon name={it.icon} size={16} /> : null}</span>
             <span className="grow ellipsis">{it.label}</span>
             {it.hint && <span className="mi-hint">{it.hint}</span>}
           </button>

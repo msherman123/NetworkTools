@@ -12,7 +12,7 @@ export function DnsView({ d }: { d: any }) {
         <div className="statrow">
           <div><b>{d.mode === "propagation" ? `${d.agree} of ${d.total}` : `${d.agree} of ${d.rows.length}`}</b>
             <small>{d.mode === "propagation" ? "public resolvers match the authoritative answer" : "resolvers agree"}</small></div>
-          <div><b className="mono" style={{ fontSize: 14 }}>{d.common ? d.common.slice(0, 3).join(", ") + (d.common.length > 3 ? " …" : "") : "—"}</b>
+          <div><b className="mono" style={{ fontSize: "var(--fs-body)" }}>{d.common ? d.common.slice(0, 3).join(", ") + (d.common.length > 3 ? " …" : "") : "—"}</b>
             <small>{d.mode === "propagation" ? "authoritative answer" : "most common answer"}</small></div>
         </div>
       )}
@@ -22,7 +22,7 @@ export function DnsView({ d }: { d: any }) {
             <span className="addrcell"><span className="stack"><b style={{ fontWeight: 600 }}>{r.resolver}</b><small className="mono">{r.ip}</small></span><AddrMenu value={r.ip} kind="ip" /></span>) },
           ...(d.mode === "propagation" ? [{ key: "where", label: "Where", render: (r: any) => r.where === "Authoritative" ? <Chip sm tone="accent">Authoritative</Chip> : <>{flag(r.where)} {r.where}</> }] : []),
           { key: "values", label: `Answer (${d.rtype})`, value: (r: any) => r.values.join(" "), addr: false, render: (r: any) => (
-            <span className="mono" style={{ fontSize: 12 }}>{r.values.length ? r.values.map((v: string, j: number) => <div key={j} className="addrcell">{v}{addrKind(v) === "ip" && <AddrMenu value={v} kind="ip" />}</div>) : <span className="muted">{r.status}{r.error ? `: ${r.error}` : ""}</span>}</span>) },
+            <span className="mono" style={{ fontSize: "var(--fs-caption)" }}>{r.values.length ? r.values.map((v: string, j: number) => <div key={j} className="addrcell">{v}{addrKind(v) === "ip" && <AddrMenu value={v} kind="ip" />}</div>) : <span className="muted">{r.status}{r.error ? `: ${r.error}` : ""}</span>}</span>) },
           { key: "ttl", label: "TTL", num: true },
           { key: "ms", label: "Time", num: true, render: (r: any) => (r.ms !== null && r.ms !== undefined ? `${r.ms} ms` : "—") },
           ...(many ? [{ key: "status", label: "Status", value: (r: any) => (r.differs ? "Different" : r.status), render: (r: any) => r.status === "ok" || !["timed out", "error", "refused or failed"].includes(r.status) ? (r.differs ? <Chip sm tone="warn">Different</Chip> : <Chip sm tone="ok">Match</Chip>) : <Chip sm tone="bad">{r.status}</Chip> }] : []),
@@ -33,7 +33,7 @@ export function DnsView({ d }: { d: any }) {
 
 export function DnsLeakView({ d }: { d: any }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {d.verdict && <div className="banner warn"><span className="grow">{d.verdict}</span></div>}
       <div>
         <DataGrid id="dnsleak-resolvers" rows={d.resolvers} title={`Resolvers that carried your lookups out (${d.rounds} rounds)`}
@@ -57,7 +57,7 @@ export function DnsLeakView({ d }: { d: any }) {
             ]} />
         </div>
       )}
-      <div className="muted" style={{ fontSize: 12 }}>On a VPN, every resolver above should belong to your VPN provider. If you see your ISP, DNS is leaking outside the tunnel.</div>
+      <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>On a VPN, every resolver above should belong to your VPN provider. If you see your ISP, DNS is leaking outside the tunnel.</div>
     </div>
   );
 }

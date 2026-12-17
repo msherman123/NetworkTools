@@ -46,7 +46,7 @@ const matches = (q: string) => {
 };
 
 // ---- Windows artifacts -------------------------------------------------------------------------------------------
-const small = (s: string) => <span className="mono" style={{ fontSize: 12, wordBreak: "break-all" }}>{s}</span>;
+const small = (s: string) => <span className="mono" style={{ fontSize: "var(--fs-caption)", wordBreak: "break-all" }}>{s}</span>;
 const levelTone = (l: string) => (/crit|error/i.test(l) ? "bad" : /warn/i.test(l) ? "warn" : "neutral");
 
 const SECTIONS: { key: string; label: string; cols: Col[]; empty: string; warn?: (r: any) => boolean }[] = [
@@ -54,13 +54,13 @@ const SECTIONS: { key: string; label: string; cols: Col[]; empty: string; warn?:
     { key: "time", label: "Time", cls: "nowrap", render: (r) => when(r.time), text: (r) => r.time },
     { key: "level", label: "Level", render: (r) => <Chip sm tone={levelTone(r.level) as any}>{r.level || "—"}</Chip> },
     { key: "log", label: "Log" }, { key: "source", label: "Source" }, { key: "id", label: "ID", cls: "num" },
-    { key: "message", label: "Message", render: (r) => <span title={r.message} style={{ fontSize: 12.5 }}>{r.message}</span> }] },
+    { key: "message", label: "Message", render: (r) => <span title={r.message} style={{ fontSize: "var(--fs-caption)" }}>{r.message}</span> }] },
   { key: "logons", label: "Sign-ins", empty: "No sign-in events in this time range.", warn: (r) => !r.ok, cols: [
     { key: "time", label: "Time", cls: "nowrap", render: (r) => when(r.time), text: (r) => r.time },
     { key: "event", label: "What", render: (r) => <Chip sm tone={r.ok ? "ok" : "bad"}>{r.event}</Chip> },
     { key: "user", label: "Account" }, { key: "logon_type", label: "How" },
     { key: "source_ip", label: "From", render: (r) => r.source_ip || r.workstation || <span className="muted">—</span> },
-    { key: "reason", label: "Why refused" }, { key: "process", label: "Program", render: (r) => r.process ? <span className="mono" style={{ fontSize: 12 }} title={r.process}>{r.process.split("\\").pop()}</span> : <span className="muted">—</span> }] },
+    { key: "reason", label: "Why refused" }, { key: "process", label: "Program", render: (r) => r.process ? <span className="mono" style={{ fontSize: "var(--fs-caption)" }} title={r.process}>{r.process.split("\\").pop()}</span> : <span className="muted">—</span> }] },
   { key: "users", label: "Local accounts", empty: "No local accounts found.", cols: [
     { key: "name", label: "Account" }, { key: "enabled", label: "Enabled", render: (r) => <Chip sm tone={r.enabled ? "ok" : "neutral"}>{r.enabled ? "Yes" : "No"}</Chip>, text: (r) => (r.enabled ? "Yes" : "No") },
     { key: "last_logon", label: "Last sign-in", render: (r) => when(r.last_logon), text: (r) => r.last_logon || "" },
@@ -95,9 +95,9 @@ const MANAGED = new Set(["services", "tasks", "startup", "software"]);
 /** Clean-up buttons shown in a row's details, plus anything worth reading there. */
 function RowManage({ r, done, mark }: { r: any; done: Record<string, string>; mark: (it: any, msg: string) => void }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 2px", fontSize: 13 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "8px 2px", fontSize: "var(--fs-body)" }}>
       {r.description && <div className="muted">{r.description}</div>}
-      {r.flags?.length > 0 && <ul style={{ margin: 0, paddingLeft: 18 }}>{r.flags.map((f: any) => <li key={f.short}><b>{f.short}:</b> {f.text}</li>)}</ul>}
+      {r.flags?.length > 0 && <ul style={{ margin: 0, paddingLeft: 20 }}>{r.flags.map((f: any) => <li key={f.short}><b>{f.short}:</b> {f.text}</li>)}</ul>}
       {r.manage?.item ? <ManageButtons m={r.manage} done={done[itemKey(r.manage.item)]} onDone={mark} />
         : <span className="muted">This one can't be changed from NetworkTools.</span>}
     </div>);
@@ -142,7 +142,7 @@ export function ArtifactsView({ d }: { d: any }) {
                 rows={s.failed_groups} rowClass={(r) => (r.suspicious ? "warnrow" : "")} />
             </div>)}
         </>)}
-      <div className="row wrap" style={{ gap: 10 }}>
+      <div className="row wrap" style={{ gap: 12 }}>
         <Search value={q} onChange={setQ} placeholder={`Filter ${sec.label.toLowerCase()}`} />
         {sec.warn && <FilterChip label="All" on={!onlyFlagged && !q} count={all.length} onClick={() => { setOnlyFlagged(false); setQ(""); }} />}
         {(onlyFlagged || q) && <Btn sm kind="ghost" icon="x" onClick={() => { setOnlyFlagged(false); setQ(""); }}>Clear filters</Btn>}
@@ -151,12 +151,12 @@ export function ArtifactsView({ d }: { d: any }) {
           title="Broken or failed items: missing files, failed services and tasks, leftover program entries">Clean up broken ({broken.length})</Btn>}
         {managed && <Btn sm kind="ghost" icon="history" onClick={() => setBackups(true)}>Backups and undo</Btn>}
         <span style={{ marginLeft: "auto" }} className="row">
-          <span className="muted" style={{ fontSize: 12.5 }}>{rows.length.toLocaleString()} of {all.length.toLocaleString()}</span>
+          <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{rows.length.toLocaleString()} of {all.length.toLocaleString()}</span>
           <Btn sm icon="download" onClick={() => exportCsv(`${sec.key}-${stamp()}.csv`, sec.cols, rows)} title="The rows shown, as a spreadsheet">Export CSV</Btn>
           <Btn sm icon="download" onClick={() => save(`windows-artifacts-${stamp()}.json`, JSON.stringify(d, null, 2), "application/json")} title="Every section, as JSON">Export all (JSON)</Btn>
         </span>
       </div>
-      {managed && <div className="muted" style={{ fontSize: 12.5, marginTop: -4 }}>Click a row for actions (start, stop, disable, delete, uninstall). Every change is confirmed first, and removals are backed up.</div>}
+      {managed && <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: -4 }}>Click a row for actions (start, stop, disable, delete, uninstall). Every change is confirmed first, and removals are backed up.</div>}
       <Table key={sec.key} id={sec.key} cols={managed ? [...sec.cols, doneCol(done)] : sec.cols} rows={rows} empty={q || onlyFlagged ? "Nothing matches the filter." : sec.empty}
         rowClass={(r) => (sec.warn?.(r) && sec.key !== "logons" ? "warnrow" : "")}
         detail={managed ? (r) => <RowManage r={r} done={done} mark={mark} /> : undefined} />
@@ -229,11 +229,11 @@ export function AutorunsView({ r }: { r: any }) {
         {s.new !== undefined && <div><b style={{ color: s.new ? "var(--accent)" : undefined }}>{s.first_scan ? "—" : s.new}</b><small>{s.first_scan ? "first scan: remembered for next time" : "new since the last scan"}</small></div>}
         <div><b>{s.hidden_microsoft}</b><small>Microsoft entries hidden</small></div>
       </div>
-      <div className="row wrap" style={{ gap: 6 }}>
+      <div className="row wrap" style={{ gap: 8 }}>
         <FilterChip label="All" on={!cat && !only && !onlyBroken && !onlyNew && !unsigned && !q} count={r.entries.length} onClick={clearAll} />
         {cats.map(([c, n]) => <FilterChip key={c} label={c} on={cat === c} count={n} onClick={() => setCat(cat === c ? "" : c)} />)}
       </div>
-      <div className="row wrap" style={{ gap: 10 }}>
+      <div className="row wrap" style={{ gap: 12 }}>
         <Search value={q} onChange={setQ} placeholder="Filter by name, path, signer, hash" />
         <FilterChip label="Only flagged" icon="alert" on={only} count={s.bad + s.warn} onClick={() => setOnly(!only)} />
         <FilterChip label="Only broken" icon="alert" on={onlyBroken} count={broken.length} onClick={() => setOnlyBroken(!onlyBroken)} />
@@ -244,7 +244,7 @@ export function AutorunsView({ r }: { r: any }) {
           title="Entries whose file is missing, services that failed to start, tasks whose last run failed">Clean up broken ({cleanable.length})</Btn>}
         <Btn sm kind="ghost" icon="history" onClick={() => setBackups(true)}>Backups and undo</Btn>
         <span style={{ marginLeft: "auto" }} className="row">
-          <span className="muted" style={{ fontSize: 12.5 }}>{rows.length} shown · click a row for details</span>
+          <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{rows.length} shown · click a row for details</span>
           <Btn sm icon="download" onClick={() => exportCsv(`autoruns-${stamp()}.csv`, [...AUTO_COLS, ...CSV_EXTRA], rows)}>Export CSV</Btn>
           <Btn sm icon="download" onClick={() => save(`autoruns-${stamp()}.json`, JSON.stringify(r, null, 2), "application/json")}>Export JSON</Btn>
         </span>
@@ -252,7 +252,7 @@ export function AutorunsView({ r }: { r: any }) {
       <Table id="autoruns" cols={AUTO_COLS} rows={rows} empty={q || cat || only ? "Nothing matches the filter." : "Nothing to show."}
         rowClass={(e) => (e.verdict === "bad" ? "warnrow" : "")}
         detail={(e) => (
-          <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: "6px 14px", fontSize: 13, padding: "6px 2px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: "8px 16px", fontSize: "var(--fs-body)", padding: "8px 2px" }}>
             <span className="muted">Command</span>{small(e.command)}
             <span className="muted">Where it's set</span>{small(e.location)}
             {e.target && <><span className="muted">Host program</span>{small(e.image)}</>}
@@ -261,13 +261,13 @@ export function AutorunsView({ r }: { r: any }) {
             {e.version && <><span className="muted">Version</span><span>{e.version}</span></>}
             <span className="muted">SHA-256</span><span>{e.sha256 ? small(e.sha256) : r.hashes ? "—" : "Not worked out (turned off)"}</span>
             {e.flags.length > 0 && <><span className="muted">Why flagged</span>
-              <ul style={{ margin: 0, paddingLeft: 18 }}>{e.flags.map((f: any) => <li key={f.short}><b>{f.short}:</b> {f.text}</li>)}</ul></>}
+              <ul style={{ margin: 0, paddingLeft: 20 }}>{e.flags.map((f: any) => <li key={f.short}><b>{f.short}:</b> {f.text}</li>)}</ul></>}
             <span className="muted">Clean up</span>
             <span>{e.manage?.note ? <ManageButtons m={e.manage} onDone={mark} />
               : e.manage?.item ? <ManageButtons m={e.manage} done={done[itemKey(e.manage.item)]} onDone={mark} />
               : <span className="muted">This entry can't be changed from NetworkTools.</span>}</span>
             <span />
-            <span className="row wrap" style={{ gap: 6, marginTop: 4 }}>
+            <span className="row wrap" style={{ gap: 8, marginTop: 4 }}>
               {e.file && !e.missing && <Btn sm icon="folder" onClick={() => reveal(e.file)}>Show file</Btn>}
               {e.sha256 && <Btn sm icon="copy" onClick={() => copy(e.sha256)}>Copy hash</Btn>}
               {e.sha256 && <a className="btn sm" href={`https://www.virustotal.com/gui/file/${e.sha256}`} target="_blank" rel="noreferrer"

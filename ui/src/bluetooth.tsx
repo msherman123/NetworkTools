@@ -47,9 +47,9 @@ export function BluetoothPanel() {
     <section className="card" aria-label="Paired Bluetooth devices">
       <div className="card-head wrap">
         <h2 className="row" style={{ gap: 8 }}>Paired with this PC
-          {data && <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>{devices.length} devices · {connected} connected{data.radio ? ` · ${data.radio}` : ""}</span>}</h2>
+          {data && <span className="muted" style={{ fontWeight: 400, fontSize: "var(--fs-body)" }}>{devices.length} devices · {connected} connected{data.radio ? ` · ${data.radio}` : ""}</span>}</h2>
         <span className="row" style={{ gap: 8, marginLeft: "auto" }}>
-          {data && <span className="muted" style={{ fontSize: 12 }}>Read {ago(data.time)}</span>}
+          {data && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>Read {ago(data.time)}</span>}
           <Btn sm icon="refresh" onClick={load} disabled={loading}>{loading ? "Reading…" : "Rescan"}</Btn>
           <Btn sm kind="primary" icon="plus" onClick={() => setPairing(true)}>Pair new device</Btn>
         </span>
@@ -58,7 +58,7 @@ export function BluetoothPanel() {
         : !data ? <div className="skeleton-list" aria-busy="true"><span className="skel" /><span className="skel" /></div>
         : !devices.length ? <div className="muted">No devices are paired with this PC{data.radio ? "" : ", and no Bluetooth radio was found. Turn Bluetooth on in Windows settings"}.</div>
         : <DataGrid id="bt-paired" rows={devices} rowKey={(d: Paired) => d.address} search={devices.length > 12} cols={[
-          { key: "name", label: "Name", render: (d: Paired) => <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}><Icon name={/audio|head|speaker/i.test(`${d.kind} ${d.services}`) ? "headphones" : "bluetooth"} size={15} />
+          { key: "name", label: "Name", render: (d: Paired) => <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}><Icon name={/audio|head|speaker/i.test(`${d.kind} ${d.services}`) ? "headphones" : "bluetooth"} size={16} />
             <span className="stack"><b className="nowrap" style={{ fontWeight: 600 }}>{d.name || "(no name)"}</b><small className="muted">{d.kind || "Bluetooth device"}</small></span></span> },
           { key: "state", label: "State", render: (d: Paired) => <Chip sm tone={STATE_TONE[d.state]}>{d.state}</Chip> },
           { key: "type", label: "Type" },
@@ -67,7 +67,7 @@ export function BluetoothPanel() {
           { key: "last_connected", label: "Last connected", render: (d: Paired) => <small className="nowrap">{d.last_connected ? d.last_connected.replace(/\.\d+.*$/, "").replace("T", " ") : "—"}</small> },
           { key: "act", label: "", value: () => "", render: (d: Paired) => d.type === "LE" && d.present === "OK"
             // Windows does not say whether a paired LE device is connected right now, so both are offered
-            ? <span className="row nowrap" style={{ gap: 6 }}>
+            ? <span className="row nowrap" style={{ gap: 8 }}>
                 <Btn sm icon="connect" disabled={busy === d.address} onClick={() => act(d, "connect")}>Connect</Btn>
                 <Btn sm icon="x" disabled={busy === d.address} onClick={() => act(d, "disconnect")}>Disconnect</Btn></span>
             : d.state === "Connected"
@@ -116,7 +116,7 @@ function PairDialog({ onClose }: { onClose: () => void }) {
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="modal card" role="dialog" aria-modal="true" aria-labelledby="bt-pair-title" ref={ref} tabIndex={-1} style={{ width: "min(680px, 100%)" }}>
         <div className="row" style={{ justifyContent: "space-between" }}>
-          <h2 id="bt-pair-title" style={{ margin: 0, fontSize: 18 }}>Pair a new device</h2>
+          <h2 id="bt-pair-title" style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>Pair a new device</h2>
           <Btn sm icon="refresh" onClick={search} disabled={searching || !!busy}>{searching ? "Searching…" : "Search again"}</Btn>
         </div>
         <div className="muted">Put the device in pairing mode (usually hold its Bluetooth or power button until a light flashes), then press Pair.
@@ -125,13 +125,13 @@ function PairDialog({ onClose }: { onClose: () => void }) {
         {searching && !found ? <div className="muted" role="status">Searching for about 12 seconds…</div>
           : found && !found.length ? <div className="muted">Nothing new found. Check the device is in pairing mode and close by, then Search again.</div>
           : found && <DataGrid id="bt-discover" rows={found} rowKey={(d: Found) => d.id} cols={[
-            { key: "name", label: "Name", render: (d: Found) => <span className="row nowrap" style={{ gap: 8 }}><Icon name="bluetooth" size={15} /><b style={{ fontWeight: 600 }}>{d.name}</b></span> },
+            { key: "name", label: "Name", render: (d: Found) => <span className="row nowrap" style={{ gap: 8 }}><Icon name="bluetooth" size={16} /><b style={{ fontWeight: 600 }}>{d.name}</b></span> },
             { key: "type", label: "Type" },
             { key: "address", label: "Address", addr: false, mono: true },
             { key: "act", label: "", value: () => "", render: (d: Found) => done.includes(d.id) ? <Chip sm tone="ok" icon="check">Paired</Chip>
               : <Btn sm kind="primary" disabled={!!busy || !d.can_pair} title={d.can_pair ? "Pair with this PC" : "Windows says this device cannot be paired"} onClick={() => pair(d)}>{busy === d.id ? "Pairing…" : "Pair"}</Btn> },
           ]} />}
-        {found && unnamed > 0 && <div className="muted" style={{ fontSize: 12 }}>{unnamed} more devices nearby have no name and are not shown. Devices in pairing mode almost always send a name.</div>}
+        {found && unnamed > 0 && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{unnamed} more devices nearby have no name and are not shown. Devices in pairing mode almost always send a name.</div>}
         <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
           <Btn kind="ghost" icon="external" onClick={() => post("/api/bluetooth/settings", {}).catch((e) => toast(e.message, "bad"))} title="For keyboards and devices that ask you to type a PIN">Windows Bluetooth settings</Btn>
           <Btn onClick={onClose} disabled={!!busy}>Close</Btn>
@@ -156,7 +156,7 @@ export function BleView({ d, running }: { d: any; running: boolean }) {
       { key: "address", label: "Address", addr: false, mono: true },
       { key: "lan", label: "Also on LAN at" },
       { key: "act", label: "", value: () => "", render: (r: Ble) => (
-        <span className="row nowrap" style={{ gap: 6 }}>
+        <span className="row nowrap" style={{ gap: 8 }}>
           <Btn sm icon="bluetooth" onClick={() => runTool("gatt_explorer", { address: r.address }, false)} title="Open the GATT explorer with this device filled in">GATT</Btn>
           <RowMenu label={`Actions for ${r.name}`} head={r.name} items={[
             { icon: "bluetooth", label: "Open in GATT explorer", onClick: () => runTool("gatt_explorer", { address: r.address }, false) },

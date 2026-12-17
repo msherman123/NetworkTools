@@ -73,7 +73,7 @@ function Actions({ p, st, sm = true }: { p: Program; st: ProgramsState; sm?: boo
           title={install.needs_winget ? "Installs with Windows Package Manager (winget)" : undefined}>
           {installLabel(p, install)}</Btn>}
       {link && <a className={`btn ${sm ? "sm" : ""} ${link.recommended && !install?.recommended ? "primary" : ""}`} href={link.link} target="_blank" rel="noreferrer"
-        title={`Opens ${link.link} in your browser`}><Icon name="external" size={15} />Download</a>}
+        title={`Opens ${link.link} in your browser`}><Icon name="external" size={16} />Download</a>}
       {p.browse.length > 0 && st.windows && <Btn sm={sm} icon="folder" onClick={browse} disabled={busy}
         title={`Point NetworkTools at ${p.browse.join(" or ")} (the file picker may open behind this window)`}>{busy ? "Choosing…" : "Browse…"}</Btn>}
     </span>
@@ -94,7 +94,7 @@ export function HowToGet({ p, st }: { p: Program; st: ProgramsState }) {
   const wingetMissing = st.windows && !st.winget && p.ways.some((w) => w.needs_winget);
   return (
     <div className="prog-ways">
-      {wingetMissing && <div className="banner warn" style={{ marginBottom: 10 }}><span className="grow">
+      {wingetMissing && <div className="banner warn" style={{ marginBottom: 12 }}><span className="grow">
         Windows Package Manager (winget) isn't installed, so the Install buttons are hidden. Use the download below, or get
         App Installer (which includes winget) from <a href={st.winget_help} target="_blank" rel="noreferrer">Microsoft Store</a>.</span></div>}
       {p.ways.map((w) => (
@@ -104,15 +104,15 @@ export function HowToGet({ p, st }: { p: Program; st: ProgramsState }) {
             <span className="row wrap" style={{ gap: 8, marginLeft: "auto" }}>
               {w.install && st.windows && (isWslItem(w.install) || st.winget) &&
                 <Btn sm icon="download" onClick={() => runTool("install_component", { item: w.install }, true)}>{installLabel(p, w)}</Btn>}
-              {w.link && <a className="btn sm" href={w.link} target="_blank" rel="noreferrer"><Icon name="external" size={15} />{w.link_label || "Open"}</a>}
+              {w.link && <a className="btn sm" href={w.link} target="_blank" rel="noreferrer"><Icon name="external" size={16} />{w.link_label || "Open"}</a>}
             </span>
           </div>
           {w.steps.length > 0 && <ol className="prog-steps">{w.steps.map((s, i) => <li key={i}>{s.replace(/^\d+\.\s*/, "")}</li>)}</ol>}
         </div>
       ))}
-      {p.browse.length > 0 && <p className="muted" style={{ fontSize: 12.5, margin: "8px 0 0" }}>
+      {p.browse.length > 0 && <p className="muted" style={{ fontSize: "var(--fs-caption)", margin: "8px 0 0" }}>
         Already have it somewhere else? Press Browse… and pick {p.browse.join(" or ")}.</p>}
-      {p.detail && <p className="muted" style={{ fontSize: 12.5, margin: "6px 0 0" }}>{p.detail}</p>}
+      {p.detail && <p className="muted" style={{ fontSize: "var(--fs-caption)", margin: "8px 0 0" }}>{p.detail}</p>}
     </div>
   );
 }
@@ -132,12 +132,12 @@ export function ProgramPanel({ ids, required = false, anyOf = false, title, comp
     : `Works better with ${missing.map((p) => p.name).join(" and ")}`);
   return (
     <section className={`setup prog-panel ${compact || !required ? "compact" : "card"} ${required ? "" : "optional"}`} role="status">
-      <div className="row" style={{ gap: 14, alignItems: "flex-start", width: "100%" }}>
+      <div className="row" style={{ gap: 16, alignItems: "flex-start", width: "100%" }}>
         <Tile icon="install" size={compact || !required ? 32 : 40} tone={required ? "warn" : "accent"} />
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="row" style={{ gap: 8 }}><b className="grow">{head}</b>
             {hideKey && <button type="button" className="iconbtn" title="Hide this suggestion (Settings > Add-ons still lists it)" aria-label="Hide this suggestion"
-              onClick={() => { localStorage.setItem(hideKey, "1"); setHidden(true); }}><Icon name="x" size={14} /></button>}</div>
+              onClick={() => { localStorage.setItem(hideKey, "1"); setHidden(true); }}><Icon name="x" size={16} /></button>}</div>
           {status && required && <p>{status}</p>}
           {missing.map((p) => (
             <Fragment key={p.id}>
@@ -187,9 +187,9 @@ export function ProgramsCard() {
                     {p.found ? <Chip sm tone="ok" icon="check">Found</Chip> : <Chip sm tone="warn">Not found</Chip>}
                     {p.custom && <Chip sm title="Chosen with Browse">Chosen location</Chip>}
                   </div>
-                  <div className="dim" style={{ fontSize: 13 }}>{p.enables}</div>
-                  {p.found && <div className="mono muted ellipsis" style={{ fontSize: 12 }} title={p.found}>{p.found}</div>}
-                  <div className="muted" style={{ fontSize: 12 }}>Used by {p.used_by.map((u, i) => (
+                  <div className="dim" style={{ fontSize: "var(--fs-body)" }}>{p.enables}</div>
+                  {p.found && <div className="mono muted ellipsis" style={{ fontSize: "var(--fs-caption)" }} title={p.found}>{p.found}</div>}
+                  <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Used by {p.used_by.map((u, i) => (
                     <Fragment key={u.id}>{i > 0 && ", "}<a href={u.id === "watch" ? "#/monitor/watch" : u.id === "investigate" ? "#/investigate" : `#/tools/${u.id}`}
                       onClick={(e) => { e.preventDefault(); go(u.id === "watch" ? "monitor/watch" : u.id === "investigate" ? "investigate" : `tools/${u.id}`); }}>{u.name}</a></Fragment>))}</div>
                 </div>

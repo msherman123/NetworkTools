@@ -58,12 +58,12 @@ export function TerminalHost({ visible }: { visible: boolean }) {
           <div className="tabs" role="tablist" style={{ flex: 1, borderBottom: 0 }}>
             {list.map((s) => (
               <button key={s.id} role="tab" aria-selected={s.id === on} className={s.id === on ? "on" : ""} onClick={() => { active = s.id; notify(); }}>
-                <Icon name="terminal" size={14} />{s.title}{s.closed && <Chip tone="bad">closed</Chip>}
+                <Icon name="terminal" size={16} />{s.title}{s.closed && <Chip tone="bad">closed</Chip>}
                 <span className="x" role="button" aria-label={`Close ${s.title}`} onClick={(e) => { e.stopPropagation(); close(s.id); }}>✕</span>
               </button>
             ))}
           </div>
-          {cur && <span className="muted mono ellipsis" style={{ fontSize: 11, maxWidth: 360 }} title={cur.kind === "serial" ? "Line settings" : cur.kind === "telnet" ? "Telnet sends everything, passwords included, as plain text" : "Encryption in use"}>{cur.detail}</span>}
+          {cur && <span className="muted mono ellipsis" style={{ fontSize: "var(--fs-caption)", maxWidth: 360 }} title={cur.kind === "serial" ? "Line settings" : cur.kind === "telnet" ? "Telnet sends everything, passwords included, as plain text" : "Encryption in use"}>{cur.detail}</span>}
           {cur && <Btn sm kind="ghost" icon="x" title="Clear this terminal's screen and scrollback. The connection stays open."
             onClick={() => { const t = terms.get(cur.id); t?.clear(); t?.focus(); }}>Clear screen</Btn>}
           {(cur?.kind === "serial" || cur?.kind === "telnet") && !cur.closed && <Btn sm title={cur.kind === "telnet" ? "Send a Telnet break (IAC BRK): console servers pass it to the device as a serial break" : "Send a serial break (ROMMON, password recovery, SysRq)"}
@@ -305,7 +305,7 @@ export default function Connect({ arg }: { arg?: string }) {
                   <label className="field"><span>Password</span>
                     <span className="pw"><input className="input" type={showPw ? "text" : "password"} autoComplete="off" value={password}
                       placeholder={saved ? "Saved password will be used" : ""} onChange={(e) => setPassword(e.target.value)} />
-                      <button type="button" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => setShowPw(!showPw)}><Icon name={showPw ? "eyeoff" : "eye"} size={15} /></button></span>
+                      <button type="button" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => setShowPw(!showPw)}><Icon name={showPw ? "eyeoff" : "eye"} size={16} /></button></span>
                   </label>
                 )}
               </div>
@@ -316,8 +316,8 @@ export default function Connect({ arg }: { arg?: string }) {
                 <label className="check" title={creds?.secure === false ? `Not on Windows: kept in ${creds.store}` : "Stored for your Windows account on this PC only. The app never shows it again."}>
                   <input type="checkbox" checked={savePw} disabled={!credKey} onChange={(e) => setSavePw(e.target.checked)} />
                   Save password{creds ? ` (${creds.secure ? "Windows Credential Manager" : "this session only"})` : ""}</label>
-                {!credKey && <span className="muted" style={{ fontSize: 12 }}>Enter a user name to save a password for file shares.</span>}
-                {saved && <span className="muted" style={{ fontSize: 12 }}>A password is saved for {saved.user ? saved.user + "@" : ""}{saved.host}.
+                {!credKey && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>Enter a user name to save a password for file shares.</span>}
+                {saved && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>A password is saved for {saved.user ? saved.user + "@" : ""}{saved.host}.
                   {" "}<button type="button" className="linkbtn" onClick={() => forget(saved)}>Forget it</button></span>}
               </div>
             )}
@@ -385,7 +385,7 @@ export default function Connect({ arg }: { arg?: string }) {
             )}
 
             {proto === "rdp" && (
-              <div className="row wrap" style={{ gap: 18 }}>
+              <div className="row wrap" style={{ gap: 20 }}>
                 <label className="check"><input type="checkbox" checked={rdp.fullscreen} onChange={(e) => setRdp({ ...rdp, fullscreen: e.target.checked })} />Full screen</label>
                 <label className="check"><input type="checkbox" checked={rdp.admin} onChange={(e) => setRdp({ ...rdp, admin: e.target.checked })} />Admin session</label>
                 <label className="check" title="Remote Desktop keeps it under TERMSRV/<host>. Remove it in Control Panel > Credential Manager."><input type="checkbox" checked={rdp.remember} onChange={(e) => setRdp({ ...rdp, remember: e.target.checked })} />Save password (Windows Credential Manager)</label>
@@ -415,13 +415,13 @@ export default function Connect({ arg }: { arg?: string }) {
           </form>
 
           {proto === "smb" && shares && (
-            <div style={{ marginTop: 18 }}>
+            <div style={{ marginTop: 20 }}>
               <div className="label">Shares on {host.toUpperCase()}</div>
               {shares.length === 0 && <div className="muted">No shares are visible with these credentials.</div>}
               {shares.filter((s) => s.type === "Disk").map((s) => (
                 <div key={s.name} className="list-row">
                   <Tile icon="folder" size={30} />
-                  <div className="grow"><b>{s.name}</b><div className="muted" style={{ fontSize: 12 }}>{s.comment || "Disk share"}{s.mounted_as ? ` · mounted as ${s.mounted_as}` : ""}</div></div>
+                  <div className="grow"><b>{s.name}</b><div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{s.comment || "Disk share"}{s.mounted_as ? ` · mounted as ${s.mounted_as}` : ""}</div></div>
                   <Btn sm icon="external" onClick={() => post("/api/open", { path: `\\\\${host.trim()}\\${s.name}` }).catch(err)}>Open</Btn>
                   <Btn sm icon="mount" onClick={() => mount(s.name)}>Mount</Btn>
                 </div>
@@ -439,7 +439,7 @@ export default function Connect({ arg }: { arg?: string }) {
                 <div key={f.id} className="list-row">
                   <Tile icon={f.proto === "ssh" || f.proto === "telnet" ? "terminal" : f.proto === "rdp" ? "monitor" : f.proto === "web" ? "globe" : "folder"} size={28} />
                   <button type="button" className="grow ellipsis" onClick={() => applyFav(f)} style={{ background: "none", border: 0, color: "var(--text)", textAlign: "left", cursor: "pointer", padding: 0 }}>{f.label}</button>
-                  <button className="iconbtn" style={{ width: 28, height: 28 }} aria-label={`Remove ${f.label}`} onClick={() => setFavs(favs.filter((x) => x.id !== f.id))}><Icon name="trash" size={14} /></button>
+                  <button className="iconbtn" style={{ width: 28, height: 28 }} aria-label={`Remove ${f.label}`} onClick={() => setFavs(favs.filter((x) => x.id !== f.id))}><Icon name="trash" size={16} /></button>
                 </div>
               ))}
             </section>
@@ -450,7 +450,7 @@ export default function Connect({ arg }: { arg?: string }) {
               {mounts.map((m) => (
                 <div key={m.letter} className="list-row">
                   <Tile icon="mount" size={28} />
-                  <div className="grow"><b>{m.letter}</b> <span className="muted mono" style={{ fontSize: 12 }}>{m.remote}</span></div>
+                  <div className="grow"><b>{m.letter}</b> <span className="muted mono" style={{ fontSize: "var(--fs-caption)" }}>{m.remote}</span></div>
                   <Btn sm onClick={() => post("/api/open", { path: m.letter + "\\" }).catch(err)}>Open</Btn>
                   <Btn sm kind="ghost" onClick={async () => { try { await del(`/api/smb/mounts/${m.letter.replace(":", "")}`); loadMounts(); } catch (x: any) { err(x); } }}>Disconnect</Btn>
                 </div>
@@ -465,7 +465,7 @@ export default function Connect({ arg }: { arg?: string }) {
                 <button key={d.id} type="button" className="list-row" onClick={() => { setHost(d.ip!); setShares(null); }}
                   style={{ width: "100%", background: host === d.ip ? "var(--sel)" : "none", border: 0, borderRadius: 8, padding: "8px", color: "var(--text)", cursor: "pointer", textAlign: "left" }}>
                   <Tile icon={deviceIcon(d)} size={28} tone={d.owned ? "accent" : "neutral"} />
-                  <span className="grow"><span className="ellipsis" style={{ display: "block", fontWeight: 600 }}>{deviceName(d)}</span><span className="muted mono" style={{ fontSize: 12 }}>{d.ip}</span></span>
+                  <span className="grow"><span className="ellipsis" style={{ display: "block", fontWeight: 600 }}>{deviceName(d)}</span><span className="muted mono" style={{ fontSize: "var(--fs-caption)" }}>{d.ip}</span></span>
                 </button>
               ))}
               {devices.length === 0 && <div className="muted">Run a discovery to fill this list, or type any address on the left.</div>}
