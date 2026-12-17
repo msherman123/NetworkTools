@@ -21,6 +21,7 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
 
 export const post = <T = any>(path: string, body: unknown) => api<T>(path, { method: "POST", body: JSON.stringify(body) });
 export const patch = <T = any>(path: string, body: unknown) => api<T>(path, { method: "PATCH", body: JSON.stringify(body) });
+export const put = <T = any>(path: string, body: unknown) => api<T>(path, { method: "PUT", body: JSON.stringify(body) });
 export const del = <T = any>(path: string) => api<T>(path, { method: "DELETE" });
 
 export function wsUrl(path: string): string {
@@ -57,10 +58,11 @@ export interface Device {
 }
 
 export interface ToolField { name: string; label: string; type: string; default: any; options: { value: string; label: string }[];
-  help: string; required: boolean; placeholder: string; show_if?: Record<string, any[]> | null }
-export interface Tool { id: string; name: string; category: string; description: string; icon: string; fields: ToolField[];
-  admin_note: string; ready: boolean; status: string; stoppable?: boolean; view?: string; raw_open?: boolean;
-  section: string; tab: string; order: number; subgroup: string; basic: string[] | null; nav: boolean; addon?: string | null }
+  help: string; required: boolean; placeholder: string; show_if?: Record<string, any[]> | null; options_from?: string }
+export interface Tool { id: string; name: string; category: string; description: string; tagline?: string; icon: string; fields: ToolField[];
+  admin_note: string; ready: boolean; status: string; stoppable?: boolean; view?: string; raw_open?: boolean; panel?: string; panel_only?: boolean; note?: string; run_label?: string;
+  section: string; tab: string; order: number; subgroup: string; basic: string[] | null; nav: boolean; addon?: string | null;
+  needs?: { id: string; required: boolean }[]; needs_any_one?: boolean }
 export interface JobEvent { id: number; job_id: string; ts: number; kind: string; data: any }
 export interface Job { id: string; tool: string; params: any; status: string; started: number; finished: number | null;
   command: string; summary: string; error: string; events?: JobEvent[]; running?: boolean }

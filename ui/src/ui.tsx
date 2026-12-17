@@ -1,5 +1,6 @@
-import { ReactNode, RefObject, useEffect, useRef, useState } from "react";
+import { Component, ErrorInfo, ReactNode, RefObject, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
+import { ctxMenu, MenuSpec } from "./menu";
 
 export type Tone = "neutral" | "accent" | "ok" | "warn" | "bad";
 
@@ -39,31 +40,187 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
   );
 }
 
+/** One collapsible section, the same everywhere: a header row you click (title, a short hint of what is inside,
+ *  an optional badge and actions) and a body that shows only when open. variant "panel" is a bordered block for
+ *  detail under a summary; "inline" is a light divider row for folds inside a card (Advanced options, Raw output);
+ *  "section" is a page-level heading over a group of cards. keepMounted keeps a closed body in the page (hidden),
+ *  for bodies that load data the rest of the page uses.
+ *  With storeKey the open/closed choice is remembered between visits. */
+export function Collapsible({ title, hint, badge, icon, actions, children, defaultOpen = false, open: openProp, onToggle, storeKey, variant = "panel", id, keepMounted }: {
+  title: ReactNode; hint?: ReactNode; badge?: ReactNode; icon?: string; actions?: ReactNode; children: ReactNode; defaultOpen?: boolean;
+  open?: boolean; onToggle?: (open: boolean) => void; storeKey?: string; variant?: "panel" | "inline" | "section"; id?: string;
+  keepMounted?: boolean }) {
+  const [own, setOwn] = useState<boolean>(() => {
+    const saved = storeKey ? localStorage.getItem(`nt-fold-${storeKey}`) : null;
+    return saved === null ? defaultOpen : saved === "1";
+  });
+  const open = openProp ?? own;
+  const toggle = () => {
+    const next = !open;
+    if (openProp === undefined) setOwn(next);
+    if (storeKey) localStorage.setItem(`nt-fold-${storeKey}`, next ? "1" : "0");
+    onToggle?.(next);
+  };
+  const bodyId = useRef(`fold-${Math.random().toString(36).slice(2, 9)}`).current;
+  return (
+    <section className={`collapse ${variant} ${open ? "is-open" : ""}`} id={id}>
+      <div className="collapse-head">
+        <button type="button" className="collapse-btn" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
+          <span className={`chev ${open ? "open" : ""}`} aria-hidden="true"><Icon name="chev" size={14} /></span>
+          {icon && <Icon name={icon} size={15} />}
+          <span className="collapse-title">{title}</span>
+          {badge}
+          {hint && <span className="collapse-hint">{hint}</span>}
+        </button>
+        {actions && <span className="collapse-actions">{actions}</span>}
+      </div>
+      {(open || keepMounted) && <div className="collapse-body" id={bodyId} hidden={!open}>{children}</div>}
+    </section>
+  );
+}
+
 export interface TabItem { id: string; label: ReactNode; icon?: string; count?: number | string; dot?: string; href?: string }
 
-/** Standard page tabs, under the title. Tabs with href are links; otherwise onChange is called. */
-export function Tabs({ items, value, onChange, label, dragProps }: { items: TabItem[]; value: string; onChange?: (id: string) => void;
-  label?: string; dragProps?: (id: string, index: number) => Record<string, any> }) {
-  return (
-    <div className="tabs page-tabs" role="tablist" aria-label={label}>
-      {items.map((t, i) => {
+const tabOrderKey = (key: string) => `nt-tab-order-${key}`;
+/** Items in a saved order: saved ids first, in saved order; anything new keeps its default place after them. */
+export function sortByOrder<T>(items: T[], saved: string[], idOf: (t: T) => string = (t: any) => t.id): T[] {
+  if (!saved.length) return items;
+  const rank = (t: T, i: number) => (saved.indexOf(idOf(t)) + 1) || 900 + i;
+  return items.map((t, i) => [t, rank(t, i)] as const).sort((a, b) => a[1] - b[1]).map(([t]) => t);
+}
+/** The saved order for one tab strip, read once (for picking a first tab before the strip renders). */
+export function savedTabOrder(key: string): string[] {
+  try { const v = JSON.parse(localStorage.getItem(tabOrderKey(key)) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+/** The first id of a tab strip in the user's order, for views that open on their first tab. */
+export function firstTab(key: string, ids: string[]): string | undefined {
+  return sortByOrder(ids, savedTabOrder(key), (x) => x)[0];
+}
+/** Saved tab order for one strip, remembered per page in localStorage (nt-tab-order-<key>). */
+function useTabOrder(key?: string): [string[], (ids: string[]) => void] {
+  const [saved, setSaved] = useState<string[]>(() => (key ? savedTabOrder(key) : []));
+  useEffect(() => { if (key) setSaved(savedTabOrder(key)); }, [key]);
+  const save = (ids: string[]) => {
+    if (!key) return;
+    if (ids.length) localStorage.setItem(tabOrderKey(key), JSON.stringify(ids)); else localStorage.removeItem(tabOrderKey(key));
+    setSaved(ids);
+  };
+  return [saved, save];
+}
+
+/**
+ * Standard tabs. Tabs with href are links; otherwise onChange is called.
+ * Reorderable when given reorderKey (the order is saved per page) or onMove (the caller keeps the order):
+ * drag a tab, press Alt+Left/Right/Home/End on it, or right-click it (or Shift+F10) for Move and Reset tab order.
+ */
+export function Tabs({ items, value, onChange, label, reorderKey, onMove, onReset, customized, className = "page-tabs" }: {
+  items: TabItem[]; value: string; onChange?: (id: string) => void; label?: string;
+  reorderKey?: string; onMove?: (id: string, toIndex: number) => void; onReset?: () => void; customized?: boolean; className?: string }) {
+  const [saved, save] = useTabOrder(reorderKey);
+  const shown = reorderKey ? sortByOrder(items, saved) : items;
+  const move = reorderKey
+    ? (id: string, to: number) => {
+        const ids = shown.map((t) => t.id).filter((x) => x !== id);
+        ids.splice(to, 0, id);
+        // keep the place of saved tabs that are not showing right now (some views only show tabs that have data)
+        save([...ids, ...saved.filter((x) => !ids.includes(x))]);
+      }
+    : onMove;
+  const reset = reorderKey ? () => save([]) : onReset;
+  const isCustom = reorderKey ? shown.some((t, i) => t.id !== items[i].id) : !!customized;
+  const canMove = !!move && shown.length > 1;
+
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
+  const els = useRef(new Map<string, HTMLElement>());
+  const focusAfter = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusAfter.current) { els.current.get(focusAfter.current)?.focus(); focusAfter.current = null; }
+  });
+  const moveTo = (id: string, to: number) => {
+    const from = shown.findIndex((t) => t.id === id);
+    const target = Math.max(0, Math.min(to, shown.length - 1));
+    focusAfter.current = id;
+    if (from !== target) move!(id, target);
+  };
+  // right-click, Shift+F10 or the Menu key on a tab: move it, or reset the order (the shared menu in menu.tsx)
+  const tabMenu = (id: string): MenuSpec => {
+    const mi = shown.findIndex((t) => t.id === id);
+    return { label: "Tab order", head: String(shown[mi]?.label ?? ""), width: 230, items: [
+      { icon: "back", label: "Move left", disabled: mi === 0, onClick: () => moveTo(id, mi - 1) },
+      { icon: "arrow", label: "Move right", disabled: mi === shown.length - 1, onClick: () => moveTo(id, mi + 1) },
+      { icon: "back", label: "Move to start", disabled: mi === 0, onClick: () => moveTo(id, 0) },
+      { icon: "arrow", label: "Move to end", disabled: mi === shown.length - 1, onClick: () => moveTo(id, shown.length - 1) },
+      "-",
+      { icon: "refresh", label: "Reset tab order", disabled: !isCustom || !reset, onClick: () => { focusAfter.current = id; reset?.(); } },
+    ] };
+  };
+
+  const reorderProps = (id: string, i: number) => !canMove ? {} : {
+    draggable: true,
+    title: "Drag to reorder. Right-click for more.",
+    onDragStart: (e: any) => { setDrag(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); },
+    onDragEnd: () => { setDrag(null); setOver(null); },
+    onDragOver: (e: any) => {
+      if (!drag) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = "move";
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      const after = e.clientX > r.left + r.width / 2;
+      if (over?.id !== id || over.after !== after) setOver({ id, after });
+    },
+    onDrop: (e: any) => {
+      e.preventDefault();
+      if (drag && drag !== id) {
+        const from = shown.findIndex((t) => t.id === drag);
+        moveTo(drag, i + (over?.id === id && over.after ? 1 : 0) - (from < i ? 1 : 0));
+      }
+      setDrag(null); setOver(null);
+    },
+    onKeyDown: (e: any) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: shown.length - 1 }[e.key as string];
+        if (to !== undefined) { e.preventDefault(); moveTo(id, to); }
+      }
+    },
+    ...ctxMenu(() => tabMenu(id)),
+  };
+
+  const strip = (
+    <div className={`tabs ${reorderKey || onMove ? "" : className}`} role="tablist" aria-label={label}>
+      {shown.map((t, i) => {
         const inner = <>{t.icon && <Icon name={t.icon} size={15} />}{t.label}{t.count !== undefined && <span className="muted">{t.count}</span>}
           {t.dot && <span className="tooldot" title={t.dot} />}</>;
-        const common = { key: t.id, role: "tab", "aria-selected": t.id === value, className: t.id === value ? "on" : "", ...(dragProps ? dragProps(t.id, i) : {}) };
+        const cls = [t.id === value ? "on" : "", drag === t.id ? "dragging" : "", over?.id === t.id && drag !== t.id ? (over.after ? "drop-after" : "drop-before") : ""].filter(Boolean).join(" ");
+        const common = { key: t.id, role: "tab", "aria-selected": t.id === value, className: cls || undefined,
+          ref: (el: HTMLElement | null) => { if (el) els.current.set(t.id, el); else els.current.delete(t.id); }, ...reorderProps(t.id, i) };
         return t.href ? <a {...common} href={t.href}>{inner}</a> : <button type="button" {...common} onClick={() => onChange?.(t.id)}>{inner}</button>;
       })}
     </div>
   );
+  if (!move) return strip;
+
+  return (
+    <div className={`tabbar ${className}`}>
+      {strip}
+      {isCustom && reset && (
+        <button type="button" className="iconbtn sm tabreset" onClick={reset} title="Reset tab order" aria-label={label ? `Reset ${label} tab order` : "Reset tab order"}>
+          <Icon name="refresh" size={14} />
+        </button>
+      )}
+    </div>
+  );
 }
 
-/** The page template: title and one-line subtitle on the left, a command bar on the right, tabs underneath. */
-export function PageHead({ title, sub, children, icon, tabs, badges }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; icon?: string;
-  tabs?: ReactNode; badges?: ReactNode }) {
+/** The page template: title and one-line subtitle on the left, a command bar on the right, tabs underneath.
+ *  `eyebrow` is a small line above the title (a tool page's "back to its section" link), and `compact`
+ *  tightens the spacing so a tool page spends its height on settings and results rather than on headings. */
+export function PageHead({ title, sub, children, icon, tabs, badges, eyebrow, compact }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; icon?: string;
+  tabs?: ReactNode; badges?: ReactNode; eyebrow?: ReactNode; compact?: boolean }) {
   return (
-    <div className="pagehead-wrap">
+    <div className={`pagehead-wrap${compact ? " compact" : ""}`}>
       <div className="pagehead">
-        {icon && <Tile icon={icon} size={40} tone="accent" />}
-        <div className="ph-text"><div className="row wrap" style={{ gap: 10 }}><h1>{title}</h1>{badges}</div>{sub && <p>{sub}</p>}</div>
+        {icon && <Tile icon={icon} size={compact ? 36 : 40} tone="accent" />}
+        <div className="ph-text">{eyebrow && <div className="ph-eyebrow">{eyebrow}</div>}<div className="row wrap" style={{ gap: 10 }}><h1>{title}</h1>{badges}</div>{sub && <p>{sub}</p>}</div>
         <div className="actions">{children}</div>
       </div>
       {tabs}
@@ -114,17 +271,47 @@ export function FilterChip({ label, on, icon, count, onClick }: { label: string;
   );
 }
 
+/** How strong a signal is: Wi-Fi as Windows' percent, Bluetooth and estimates as dBm.
+ *  Wi-Fi: 66% and up is strong (about -67 dBm, enough for calls and video), 40 to 65% fair, under 40% weak.
+ *  dBm: -67 and up strong, -68 to -80 fair, under -80 weak (Bluetooth LE: -70 and -85). */
+export type SignalLevel = "ok" | "warn" | "bad";
+export function signalLevel(v: number | string | null | undefined, unit?: "pct" | "dbm", ble = false): SignalLevel | null {
+  if (v === null || v === undefined || v === "") return null;
+  const text = String(v).replace("\u2212", "-");
+  const n = parseFloat(text.replace(/[^\d.-]/g, ""));
+  if (!isFinite(n)) return null;
+  const u = unit || (/%/.test(text) ? "pct" : /dbm/i.test(text) || n < 0 ? "dbm" : "pct");
+  if (u === "pct") return n >= 66 ? "ok" : n >= 40 ? "warn" : "bad";
+  const [strong, fair] = ble ? [-70, -85] : [-67, -80];
+  return n >= strong ? "ok" : n >= fair ? "warn" : "bad";
+}
+const SIGNAL_WORD: Record<SignalLevel, string> = { ok: "Strong", warn: "Fair", bad: "Weak" };
+
+/** A signal value with a green, yellow or red dot in front; the dot's meaning is also in the tooltip and for screen readers. */
+export function Signal({ value, unit, ble, children }: { value: number | string | null | undefined; unit?: "pct" | "dbm"; ble?: boolean; children?: ReactNode }) {
+  const level = signalLevel(value, unit, ble);
+  if (!level) return <span className="muted">{children ?? "—"}</span>;
+  const text = children ?? (typeof value === "number" ? (unit === "dbm" ? `${value} dBm` : `${value}%`) : String(value));
+  return (
+    <span className="signal nowrap" title={`${SIGNAL_WORD[level]} signal`}>
+      <span className={`sigdot ${level}`} aria-hidden="true" />
+      <span className="mono">{text}</span><span className="sr-only"> ({SIGNAL_WORD[level].toLowerCase()})</span>
+    </span>
+  );
+}
+
 export function Bars({ rssi }: { rssi: number | null }) {
   if (rssi === null || rssi === undefined) return <span className="muted">—</span>;
   const n = rssi >= -50 ? 4 : rssi >= -60 ? 3 : rssi >= -70 ? 2 : 1;
+  const level = signalLevel(rssi, "dbm") as SignalLevel;
   return (
-    <span className="row nowrap" style={{ gap: 8, flexWrap: "nowrap" }}>
+    <span className="row nowrap" style={{ gap: 8, flexWrap: "nowrap" }} title={`${SIGNAL_WORD[level]} signal`}>
       <span style={{ display: "inline-flex", alignItems: "flex-end", gap: 2, height: 14 }} aria-hidden="true">
         {[0, 1, 2, 3].map((i) => (
-          <span key={i} style={{ width: 3, height: 5 + i * 3, borderRadius: 1, background: i < n ? "var(--accent)" : "var(--border2)" }} />
+          <span key={i} style={{ width: 3, height: 5 + i * 3, borderRadius: 1, background: i < n ? `var(--${level})` : "var(--border2)" }} />
         ))}
       </span>
-      <span className="mono nowrap">{`−${Math.abs(rssi)}\u00a0dBm`}</span>
+      <span className="mono nowrap">{`\u2212${Math.abs(rssi)}\u00a0dBm`}</span>
     </span>
   );
 }
@@ -213,4 +400,32 @@ export function useDialog(onClose: () => void, canClose = true): RefObject<HTMLD
     return () => { removeEventListener("keydown", key, true); before?.focus?.(); };
   }, []);
   return ref;
+}
+
+/** Stops one broken view from blanking the whole app: shows what failed and a button to try again. */
+export class ErrorBoundary extends Component<{ children: ReactNode; label?: string; page?: boolean }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error("NetworkTools view failed", error, info.componentStack); }
+  render() {
+    const { error } = this.state;
+    if (!error) return this.props.children;
+    const details = `${error.name}: ${error.message}\n${(error.stack || "").split("\n").slice(1, 6).join("\n")}`;
+    return (
+      <div className={this.props.page ? "page" : ""}>
+        <div className="card viewfail" role="alert">
+          <Tile icon="alert" tone="warn" size={36} />
+          <div className="stack grow">
+            <b>{this.props.label || "This page"} could not be shown</b>
+            <span className="muted" style={{ fontSize: 13 }}>Something in the data did not match what the view expected. The rest of NetworkTools still works.</span>
+            <span className="mono muted ellipsis" style={{ fontSize: 12 }} title={details}>{error.message}</span>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <Btn sm icon="copy" onClick={() => navigator.clipboard?.writeText(details)}>Copy details</Btn>
+            <Btn sm kind="primary" icon="refresh" onClick={() => this.setState({ error: null })}>Try again</Btn>
+          </div>
+        </div>
+      </div>
+    );
+  }
 }

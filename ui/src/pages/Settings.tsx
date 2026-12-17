@@ -1,32 +1,33 @@
-import { useState } from "react";
-import { del, post } from "../api";
+import { useEffect, useState } from "react";
+import { RestartAdmin } from "../shell";
+import { BackupsDialog } from "../manage";
+import { api, del, post, put } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { THEMES } from "../theme";
 import { Btn, Chip, PageHead, Segmented, Tabs } from "../ui";
 import { ADDON_LABEL } from "./Tools";
+import { FirewallBlocksCard } from "../security";
+import { ProgramsCard } from "../programs";
+import { InstalledCard } from "../installed";
 
 const TABS = [{ id: "general", label: "General", icon: "settings" }, { id: "appearance", label: "Appearance", icon: "palette" },
-  { id: "addons", label: "Add-ons", icon: "install" }, { id: "data", label: "Data and privacy", icon: "lock" }];
+  { id: "addons", label: "Add-ons", icon: "install" }, { id: "integrations", label: "Integrations", icon: "external" },
+  { id: "data", label: "Data and privacy", icon: "lock" }];
 
 export default function Settings({ arg }: { arg?: string }) {
   const { status, go, refreshStatus, toast, appearance, network, layout, favorites, tools, openShortcuts, runTool } = useApp();
   // the installer itself is not a tool that "needs setup"
   const needSetup = tools.filter((t) => !t.ready && t.id !== "install_component");
+  const [backups, setBackups] = useState(false);
   const tab = arg === "tools" ? "addons" : TABS.some((t) => t.id === arg) ? arg! : "general"; // "tools" was the old name
   const { prefs, update, active, systemDark } = appearance;
-  const [busy, setBusy] = useState("");
-  const install = async (item: string) => {
-    setBusy(item);
-    try { const r = await post("/api/jobs", { tool: "install_component", params: { item } }); go(`jobs/${r.id}`); }
-    catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
-  };
   const yes = (ok: any, good: string, bad: string) => ok ? <Chip tone="ok" icon="check">{good}</Chip> : <Chip tone="warn">{bad}</Chip>;
 
   return (
     <div className="page">
       <PageHead title="Settings" sub="How NetworkTools looks and behaves, its add-ons, and the data it keeps."
-        tabs={<Tabs label="Settings" value={tab} items={TABS.map((t) => ({ ...t, href: `#/settings/${t.id}` }))} />} />
+        tabs={<Tabs label="Settings" reorderKey="settings" value={tab} items={TABS.map((t) => ({ ...t, href: `#/settings/${t.id}` }))} />} />
       {tab === "general" && <div className="grid g2">
         <section className="card">
           <div className="card-head"><h2>Active network</h2></div>
@@ -40,7 +41,7 @@ export default function Settings({ arg }: { arg?: string }) {
         </section>
         <section className="card">
           <div className="card-head"><h2>Sidebar</h2></div>
-          <p className="dim" style={{ marginTop: 0 }}>Drag sections in the sidebar, or tabs inside a section, to reorder them. Star a tool to pin it under Favorites.</p>
+          <p className="dim" style={{ marginTop: 0 }}>Drag sections in the sidebar, or the tabs on any page, to reorder them. Right-click a tab to reset that page&rsquo;s tab order. Star a tool to pin it under Favorites.</p>
           <div className="row wrap" style={{ gap: 8 }}>
             {favorites.ids.length > 0 ? favorites.ids.map((id) => <Chip key={id} icon="star">{tools.find((t) => t.id === id)?.name || id}</Chip>) : <span className="muted">No favorites yet.</span>}
           </div>
@@ -58,8 +59,10 @@ export default function Settings({ arg }: { arg?: string }) {
       {tab === "appearance" && <div className="grid g2">
         <section className="card" style={{ gridColumn: "1 / -1" }}>
           <div className="card-head"><h2>Theme</h2>{prefs.followSystem && <span className="muted" style={{ fontSize: 13 }}>Windows is in {systemDark ? "dark" : "light"} mode</span>}</div>
-          <div className="themes" role="radiogroup" aria-label="Theme">
-            {THEMES.map((t) => {
+          {([["Dark", true], ["Light", false]] as const).map(([label, isDark]) => <div key={label}>
+          <div className="theme-group" id={`theme-group-${label}`}>{label}</div>
+          <div className="themes" role="radiogroup" aria-labelledby={`theme-group-${label}`}>
+            {THEMES.filter((t) => t.dark === isDark).map((t) => {
               const on = active === t.id;
               const w = t.sw;
               return (
@@ -83,6 +86,7 @@ export default function Settings({ arg }: { arg?: string }) {
               );
             })}
           </div>
+          </div>)}
           <div className="setting-row">
             <label className="check" style={{ alignItems: "flex-start" }}>
               <input type="checkbox" checked={prefs.followSystem} onChange={(e) => update({ followSystem: e.target.checked })} style={{ marginTop: 3 }} />
@@ -108,30 +112,34 @@ export default function Settings({ arg }: { arg?: string }) {
       </div>}
       {tab === "addons" && <div className="grid g2">
         <section className="card" style={{ gridColumn: "1 / -1" }}>
-          <div className="card-head"><h2>This PC and add-ons</h2><span className="row" style={{ gap: 8 }}>
+          <div className="card-head"><h2>This PC</h2><span className="row" style={{ gap: 8 }}>
             <Btn sm icon="refresh" onClick={() => { refreshStatus(); toast("Checked again"); }} title="Check again for installed add-ons">Check again</Btn>
             <Btn sm icon="install" onClick={() => go("tools/install_component")}>Install add-ons</Btn></span></div>
           {!status ? <div className="muted">Connecting…</div> : (
             <dl className="kv" style={{ gridTemplateColumns: "140px minmax(0,1fr)" }}>
               <dt>Version</dt><dd>{status.version}</dd>
               <dt>System</dt><dd>{status.platform}</dd>
-              <dt>Privileges</dt><dd>{yes(status.admin, "Administrator", "Standard user")}</dd>
-              <dt>Nmap</dt><dd>{status.nmap ? <span className="mono" style={{ fontSize: 12 }}>{status.nmap}</span> : <span className="row"><Chip tone="warn">Not installed</Chip>{status.winget && <Btn sm icon="install" disabled={busy === "nmap"} onClick={() => install("nmap")}>Install Nmap</Btn>}</span>}</dd>
-              <dt>Npcap</dt><dd>{status.npcap === null ? "—" : status.npcap ? <Chip tone="ok" icon="check">Installed</Chip> : <span className="row"><Chip tone="warn">Not installed</Chip>{status.winget && <Btn sm icon="install" disabled={busy === "npcap"} onClick={() => install("npcap")}>Install Npcap</Btn>}</span>}</dd>
+              <dt>Privileges</dt><dd><span className="row">{yes(status.admin, "Administrator", "Standard user")}{!status.admin && /windows/i.test(status.platform || "") && <RestartAdmin />}</span></dd>
+              <dt>Package manager</dt><dd>{status.winget ? <Chip tone="ok" icon="check">winget available</Chip>
+                : status.winget === false ? <span className="row wrap"><Chip tone="warn">winget missing</Chip><a className="btn sm" href="https://apps.microsoft.com/detail/9nblggh4nns1" target="_blank" rel="noreferrer"
+                  title="App Installer from Microsoft Store includes winget"><Icon name="external" size={15} />Get App Installer</a></span> : "—"}</dd>
               <dt>Vendor lists</dt><dd>{status.oui && status.bt_names ? <Chip tone="ok" icon="check">Downloaded</Chip> : <Btn sm icon="install" onClick={async () => { const r = await post("/api/jobs", { tool: "mac_vendor", params: { update: true } }); go(`jobs/${r.id}`); }}>Download now</Btn>}</dd>
               <dt>Interfaces</dt><dd>{(status.interfaces || []).map((i: any) => <div key={i.name + i.ip}>{i.name} <span className="mono muted">{i.ip}{i.subnet ? ` (${i.subnet})` : ""}</span></div>)}</dd>
             </dl>
           )}
         </section>
+        <InstalledCard />
+        <ProgramsCard />
         <section className="card" style={{ gridColumn: "1 / -1" }}>
           <div className="card-head"><h2>Tools needing setup</h2></div>
           {needSetup.length === 0 ? <div className="muted">Every tool is ready.</div> :
             needSetup.map((t) => (
               <div key={t.id} className="list-row"><Icon name={t.icon} size={16} /><span className="grow"><b>{t.name}</b><br /><small className="muted">{t.status}</small></span>
-                {t.addon && <Btn sm kind="primary" icon="download" onClick={() => runTool("install_component", { item: t.addon }, true)}>Install {ADDON_LABEL[t.addon] || t.addon}</Btn>}
+                {!t.needs?.some((n) => n.required) && t.addon && <Btn sm kind="primary" icon="download" onClick={() => runTool("install_component", { item: t.addon }, true)}>Install {ADDON_LABEL[t.addon] || t.addon}</Btn>}
                 <Btn sm onClick={() => go(`tools/${t.id}`)}>Open</Btn></div>))}
         </section>
       </div>}
+      {tab === "integrations" && <Integrations toast={toast} />}
       {tab === "data" && <div className="grid g2">
         <section className="card">
           <div className="card-head"><h2>Where data is kept</h2></div>
@@ -139,10 +147,16 @@ export default function Settings({ arg }: { arg?: string }) {
           <div className="mono" style={{ fontSize: 12, wordBreak: "break-all" }}>{status?.data_dir || "—"}</div>
         </section>
         <section className="card">
+          <div className="card-head"><h2>Backups and undo</h2></div>
+          <p className="dim" style={{ marginTop: 0 }}>Every startup entry, service, task or program entry removed from NetworkTools is backed up first. Restore puts it back.</p>
+          <div><Btn icon="history" onClick={() => setBackups(true)}>Open backups</Btn></div>
+        </section>
+        <FirewallBlocksCard />
+        <section className="card">
           <div className="card-head"><h2>Online lookups</h2></div>
           <ul className="dim" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
-            <li>Owner lookups (Traceroute, Investigate, DNS leak test) ask Team Cymru's public DNS service, for public addresses only.</li>
-            <li>CVE checks in Investigate ask the NIST NVD service, only when you tick that option.</li>
+            <li>Owner lookups (Traceroute, Host dossier, DNS leak test, Connections) ask Team Cymru's public DNS service, for public addresses only.</li>
+            <li>CVE checks in the Host dossier ask the NIST NVD service, only when you tick that option.</li>
             <li>The DNS tools query the public resolvers they list.</li>
           </ul>
         </section>
@@ -162,6 +176,108 @@ export default function Settings({ arg }: { arg?: string }) {
           </div>
         </section>
       </div>}
+      {backups && <BackupsDialog onClose={() => setBackups(false)} />}
     </div>
+  );
+}
+
+type KeyInfo = { name: string; label: string; help: string; set: boolean };
+
+function Integrations({ toast }: { toast: (m: string, t?: "ok" | "bad") => void }) {
+  const [keys, setKeys] = useState<KeyInfo[]>([]);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  const [tested, setTested] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const load = () => api<{ keys: KeyInfo[] }>("/api/settings/keys").then((r) => setKeys(r.keys)).catch(() => {});
+  useEffect(() => { load(); }, []);
+  const dirty = keys.filter((k) => (values[k.name] ?? "") !== "");
+  const saveAll = async () => {
+    setBusy("save");
+    try {
+      for (const k of dirty) await put("/api/settings/keys", { name: k.name, value: values[k.name] });
+      setValues({}); setTested({}); await load();
+      toast(dirty.length === 1 ? "Key saved" : `${dirty.length} keys saved`);
+    } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
+  };
+  const remove = async (k: KeyInfo) => {
+    setBusy(k.name);
+    try { await put("/api/settings/keys", { name: k.name, value: "" }); setTested((t) => ({ ...t, [k.name]: undefined as any })); await load(); toast(`${k.label} key removed`); }
+    catch (e: any) { toast(e.message, "bad"); } finally { setBusy(""); }
+  };
+  const test = async (k: KeyInfo) => {
+    setBusy(`t-${k.name}`);
+    try { const r = await post<{ ok: boolean; message: string }>(`/api/settings/keys/${k.name}/test`, {}); setTested((t) => ({ ...t, [k.name]: r })); }
+    catch (e: any) { setTested((t) => ({ ...t, [k.name]: { ok: false, message: e.message } })); } finally { setBusy(""); }
+  };
+  const statusOf = (k: KeyInfo) => {
+    const t = tested[k.name];
+    if (t) return <Chip sm tone={t.ok ? "ok" : "bad"} icon={t.ok ? "check" : "x"} title={t.message}>{t.ok ? "Works" : "Refused"}</Chip>;
+    return k.set ? <Chip sm tone="accent">Saved</Chip> : <Chip sm>Not set</Chip>;
+  };
+  return (
+    <div className="grid g2">
+      <section className="card" style={{ gridColumn: "1 / -1" }}>
+        <div className="card-head"><h2>Reputation and exposure keys</h2>
+          <Btn sm kind={dirty.length ? "primary" : "secondary"} disabled={!dirty.length || busy === "save"} onClick={saveAll}>
+            {busy === "save" ? "Saving…" : dirty.length > 1 ? `Save ${dirty.length} keys` : "Save"}</Btn></div>
+        <p className="dim" style={{ marginTop: 0 }}>Keys stay on this PC and are only sent to the service they belong to. Paste a key, press Save, then Test it.</p>
+        <div className="keytable" role="table" aria-label="API keys">
+          <div className="keyrow head" role="row"><span role="columnheader">Service</span><span role="columnheader">Status</span><span role="columnheader">Key</span><span role="columnheader" /></div>
+          {keys.map((k) => (
+            <div key={k.name} className="keyrow" role="row">
+              <span role="cell" className="stack"><b>{k.label}</b><small className="muted">{k.help}</small></span>
+              <span role="cell">{statusOf(k)}</span>
+              <span role="cell"><input className="input mono" type="password" autoComplete="off" aria-label={`${k.label} key`}
+                placeholder={k.set ? "•••••••• saved; type to replace" : "Paste key"}
+                value={values[k.name] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [k.name]: e.target.value }))} /></span>
+              <span role="cell" className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                {k.set && <Btn sm disabled={busy === `t-${k.name}`} onClick={() => test(k)}>{busy === `t-${k.name}` ? "Testing…" : "Test"}</Btn>}
+                {k.set && <Btn sm icon="trash" disabled={busy === k.name} onClick={() => remove(k)} title={`Remove the ${k.label} key`}>Remove</Btn>}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+      <section className="card" style={{ gridColumn: "1 / -1" }}>
+        <div className="card-head"><h2>Always on, no key needed</h2></div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          {["DNS blocklists", "Shodan InternetDB", "GreyNoise Community", "Certificate transparency (crt.sh)", "Passive DNS", "Team Cymru owner lookups"].map((n) =>
+            <Chip key={n} tone="ok" icon="check">{n}</Chip>)}
+        </div>
+        <p className="dim" style={{ marginBottom: 0 }}>The Host dossier uses these for public addresses only. Private addresses never leave this PC.</p>
+      </section>
+      <SnmpProfiles />
+    </div>
+  );
+}
+
+/** Saved SNMP credentials (made with "Save these credentials as" in SNMP walk). Secrets are never sent to the UI. */
+function SnmpProfiles() {
+  const { toast, go } = useApp();
+  const [d, setD] = useState<{ profiles: any[]; encrypted: boolean } | null>(null);
+  const load = () => api("/api/snmp/profiles").then(setD).catch(() => {});
+  useEffect(() => { load(); }, []);
+  const remove = async (name: string) => {
+    try { await del(`/api/snmp/profiles/${encodeURIComponent(name)}`); toast(`Removed ${name}`); load(); } catch (e: any) { toast(e.message, "bad"); }
+  };
+  return (
+    <section className="card" style={{ gridColumn: "1 / -1" }}>
+      <div className="card-head"><h2>Saved SNMP credentials</h2>
+        <span className="muted" style={{ fontSize: 13 }}>{d?.encrypted ? "Encrypted for your Windows account" : "Stored on this PC"}</span></div>
+      {!d || d.profiles.length === 0 ? (
+        <div className="dim">None yet. In <button className="linkbtn" onClick={() => go("tools/snmp_walk")}>SNMP walk</button>, fill in a community or v3 user and use "Save these credentials as".</div>
+      ) : (
+        <div className="col" style={{ gap: 8 }}>
+          {d.profiles.map((p) => (
+            <div key={p.name} className="row" style={{ gap: 10 }}>
+              <b style={{ flex: 1 }}>{p.name}</b>
+              <Chip sm>{p.version}</Chip>
+              {p.user && <span className="mono muted" style={{ fontSize: 12.5 }}>{p.user}</span>}
+              <Btn sm icon="trash" onClick={() => remove(p.name)}>Remove</Btn>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

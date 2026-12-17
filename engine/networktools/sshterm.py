@@ -164,6 +164,73 @@ class HostKeyUnknown(Exception):
         self.info = {"host": host, "key_type": key_type, "fingerprint": fingerprint, "changed": changed}
 
 
+def connect_client(p: dict[str, Any]):
+    """Blocking: sign in to an SSH server with Connect's settings (encryption preset, host-key trust, password, key or
+    agent). Returns the paramiko client. Shared by the terminal and SFTP. Wipes p["password"] once signed in."""
+    import paramiko
+
+    _prefer_gcm()
+    host, port, user = p["host"], int(p.get("port") or 22), p.get("username") or ""
+    preset = ENCRYPTION_PRESETS.get(p.get("encryption") or "modern", ENCRYPTION_PRESETS["modern"])
+    ciphers = p.get("ciphers") or preset["ciphers"]
+    macs = p.get("macs") or preset["macs"]
+    kex = p.get("kex") or preset["kex"]
+    disabled = {"ciphers": _disabled("ciphers", ciphers), "macs": _disabled("macs", macs), "kex": _disabled("kex", kex)}
+    if p.get("encryption") == "legacy":
+        disabled = {}
+
+    client = paramiko.SSHClient()
+    kh = _known_hosts_path()
+    kh.touch(exist_ok=True)
+    client.load_host_keys(str(kh))
+    trust = p.get("trust") or "ask"
+
+    class Policy(paramiko.MissingHostKeyPolicy):
+        def missing_host_key(self, cl, hostname, key):
+            fp = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
+            if trust == "accept" and (p.get("fingerprint") in (None, "", fp)):
+                cl.get_host_keys().add(hostname, key.get_name(), key)
+                cl.save_host_keys(str(kh))
+                return
+            raise HostKeyUnknown(host, key.get_name(), fp, False)
+
+    client.set_missing_host_key_policy(Policy())
+    kwargs: dict[str, Any] = {"hostname": host, "port": port, "username": user or None, "timeout": 12,
+                              "banner_timeout": 15, "auth_timeout": 20, "disabled_algorithms": disabled,
+                              "look_for_keys": False, "allow_agent": False}
+    auth = p.get("auth") or "password"
+    if auth == "password":
+        kwargs["password"] = p.get("password") or ""
+    elif auth == "key":
+        kwargs["pkey"] = _load_key(key_path(p["key_id"]), p.get("passphrase"))
+    elif auth == "agent":
+        kwargs["allow_agent"] = True
+        kwargs["look_for_keys"] = True
+    try:
+        client.connect(**kwargs)
+    except paramiko.BadHostKeyException as e:
+        fp = "SHA256:" + base64.b64encode(hashlib.sha256(e.key.asbytes()).digest()).decode().rstrip("=")
+        raise HostKeyUnknown(host, e.key.get_name(), fp, True) from None
+    except paramiko.AuthenticationException:
+        raise ValueError("Authentication failed: check the user name, password or key") from None
+    except paramiko.SSHException as e:
+        msg = str(e)
+        if "Incompatible" in msg or "no acceptable" in msg.lower():
+            msg += ". Try the 'Compatible with older devices' encryption setting."
+        raise ValueError(f"SSH error: {msg}") from None
+    except OSError as e:
+        raise ValueError(f"Could not reach {host}:{port}: {e.strerror or e}") from None
+    tr = client.get_transport()
+    if tr is not None:
+        tr.set_keepalive(30)
+        # paramiko keeps the password on the auth handler after signing in; it isn't needed again
+        if getattr(tr, "auth_handler", None) is not None:
+            tr.auth_handler.password = None
+    kwargs.pop("password", None)
+    p["password"] = ""
+    return client
+
+
 # ---- sessions ------------------------------------------------------------------
 class Session:
     def __init__(self, sid: str, title: str, client, channel):
@@ -177,9 +244,12 @@ class Session:
         self.closed = False
         self.loop: asyncio.AbstractEventLoop | None = None
         self.detail = ""
+        self.serial = ""  # COM port name for serial sessions
+        self.kind = "ssh"  # ssh | serial | telnet
 
     def info(self) -> dict[str, Any]:
-        return {"id": self.id, "title": self.title, "started": self.started, "closed": self.closed, "detail": self.detail}
+        return {"id": self.id, "title": self.title, "started": self.started, "closed": self.closed, "detail": self.detail,
+                "kind": "serial" if self.serial else self.kind}
 
 
 class SessionManager:
@@ -188,63 +258,9 @@ class SessionManager:
 
     def open(self, p: dict[str, Any], loop: asyncio.AbstractEventLoop) -> Session:
         """Blocking: run in a worker thread."""
-        import paramiko
-
-        _prefer_gcm()
+        client = connect_client(p)
         host, port, user = p["host"], int(p.get("port") or 22), p.get("username") or ""
-        preset = ENCRYPTION_PRESETS.get(p.get("encryption") or "modern", ENCRYPTION_PRESETS["modern"])
-        ciphers = p.get("ciphers") or preset["ciphers"]
-        macs = p.get("macs") or preset["macs"]
-        kex = p.get("kex") or preset["kex"]
-        disabled = {"ciphers": _disabled("ciphers", ciphers), "macs": _disabled("macs", macs), "kex": _disabled("kex", kex)}
-        if p.get("encryption") == "legacy":
-            disabled = {}
-
-        client = paramiko.SSHClient()
-        kh = _known_hosts_path()
-        kh.touch(exist_ok=True)
-        client.load_host_keys(str(kh))
-        trust = p.get("trust") or "ask"
-        host_id = host if port == 22 else f"[{host}]:{port}"
-
-        class Policy(paramiko.MissingHostKeyPolicy):
-            def missing_host_key(self, cl, hostname, key):
-                fp = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
-                if trust == "accept" and (p.get("fingerprint") in (None, "", fp)):
-                    cl.get_host_keys().add(hostname, key.get_name(), key)
-                    cl.save_host_keys(str(kh))
-                    return
-                raise HostKeyUnknown(host, key.get_name(), fp, False)
-
-        client.set_missing_host_key_policy(Policy())
-        kwargs: dict[str, Any] = {"hostname": host, "port": port, "username": user or None, "timeout": 12,
-                                  "banner_timeout": 15, "auth_timeout": 20, "disabled_algorithms": disabled,
-                                  "look_for_keys": False, "allow_agent": False}
-        auth = p.get("auth") or "password"
-        if auth == "password":
-            kwargs["password"] = p.get("password") or ""
-        elif auth == "key":
-            kwargs["pkey"] = _load_key(key_path(p["key_id"]), p.get("passphrase"))
-        elif auth == "agent":
-            kwargs["allow_agent"] = True
-            kwargs["look_for_keys"] = True
-        try:
-            client.connect(**kwargs)
-        except paramiko.BadHostKeyException as e:
-            fp = "SHA256:" + base64.b64encode(hashlib.sha256(e.key.asbytes()).digest()).decode().rstrip("=")
-            raise HostKeyUnknown(host, e.key.get_name(), fp, True) from None
-        except paramiko.AuthenticationException:
-            raise ValueError("Authentication failed: check the user name, password or key") from None
-        except paramiko.SSHException as e:
-            msg = str(e)
-            if "Incompatible" in msg or "no acceptable" in msg.lower():
-                msg += ". Try the 'Compatible with older devices' encryption setting."
-            raise ValueError(f"SSH error: {msg}") from None
-        except OSError as e:
-            raise ValueError(f"Could not reach {host}:{port}: {e.strerror or e}") from None
         tr = client.get_transport()
-        if tr is not None:
-            tr.set_keepalive(30)
         channel = client.invoke_shell(term="xterm-256color", width=int(p.get("cols") or 120), height=int(p.get("rows") or 32))
         sid = uuid.uuid4().hex[:10]
         sess = Session(sid, f"{user + '@' if user else ''}{host}" + (f":{port}" if port != 22 else ""), client, channel)
@@ -255,6 +271,49 @@ class SessionManager:
         self.sessions[sid] = sess
         threading.Thread(target=self._pump, args=(sess,), daemon=True).start()
         return sess
+
+    def open_serial(self, p: dict[str, Any], loop: asyncio.AbstractEventLoop) -> Session:
+        """Blocking: open a COM port as a terminal session (same terminal and WebSocket as SSH)."""
+        from . import serialterm
+
+        s = serialterm.check_settings(p)
+        if any(x.serial == s["port"] and not x.closed for x in self.sessions.values()):
+            raise serialterm.SerialError(f"{s['port']} is already open in another tab")
+        port = serialterm.open_port(s)
+        channel = serialterm.SerialChannel(port, s["newline"])
+        if s["break_on_open"]:
+            channel.send_break()
+        sid = uuid.uuid4().hex[:10]
+        sess = Session(sid, s["port"], serialterm._Client(channel), channel)
+        sess.serial = s["port"]
+        sess.detail = serialterm.label(s)
+        sess.loop = loop
+        self.sessions[sid] = sess
+        threading.Thread(target=self._pump, args=(sess,), daemon=True).start()
+        channel.send(b"\r")  # wake the console so a prompt shows
+        return sess
+
+    def open_telnet(self, p: dict[str, Any], loop: asyncio.AbstractEventLoop) -> Session:
+        """Blocking: open a Telnet (or raw TCP) connection as a terminal session (same terminal and WebSocket as SSH).
+        The sign-in happens in the terminal itself, so the app never handles the device's password."""
+        from . import telnetterm
+
+        s = telnetterm.check_settings(p)
+        channel = telnetterm.connect(s)
+        sid = uuid.uuid4().hex[:10]
+        sess = Session(sid, s["host"] + (f":{s['port']}" if s["port"] != 23 else ""), telnetterm.Client(channel), channel)
+        sess.kind = "telnet"
+        sess.detail = telnetterm.label(s)
+        sess.loop = loop
+        self.sessions[sid] = sess
+        threading.Thread(target=self._pump, args=(sess,), daemon=True).start()
+        return sess
+
+    def send_break(self, sid: str) -> None:
+        sess = self.sessions.get(sid)
+        if not sess or sess.closed or not (sess.serial or sess.kind == "telnet"):
+            raise ValueError("Break only applies to an open serial or Telnet session")
+        sess.channel.send_break()
 
     def _pump(self, sess: Session) -> None:
         ch = sess.channel

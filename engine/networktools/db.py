@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS monitor_targets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL DEFAULT '',
     host TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('ping', 'tcp')),
+    kind TEXT NOT NULL CHECK (kind IN ('ping', 'tcp', 'http', 'cert')),
     port INTEGER,
     interval_s INTEGER NOT NULL DEFAULT 30,
     fail_after INTEGER NOT NULL DEFAULT 3,
@@ -116,6 +116,24 @@ class Database:
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.executescript(SCHEMA)
         self._conn.commit()
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Bring databases made by older versions up to date."""
+        row = self._conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='monitor_targets'").fetchone()
+        if row and "'http'" not in (row["sql"] or ""):
+            # Monitor gained web-page and certificate checks: widen the kind CHECK (SQLite needs a table rebuild)
+            new_sql = row["sql"].replace("CHECK (kind IN ('ping', 'tcp'))", "CHECK (kind IN ('ping', 'tcp', 'http', 'cert'))")
+            new_sql = new_sql.replace("CREATE TABLE monitor_targets", "CREATE TABLE monitor_targets_new", 1)
+            self._conn.execute("PRAGMA foreign_keys = OFF")
+            try:
+                with self._conn:
+                    self._conn.execute(new_sql)
+                    self._conn.execute("INSERT INTO monitor_targets_new SELECT * FROM monitor_targets")
+                    self._conn.execute("DROP TABLE monitor_targets")
+                    self._conn.execute("ALTER TABLE monitor_targets_new RENAME TO monitor_targets")
+            finally:
+                self._conn.execute("PRAGMA foreign_keys = ON")
 
     def close(self) -> None:
         with self._lock:
@@ -390,6 +408,19 @@ class Database:
                 self._conn.execute("DELETE FROM host_snapshots WHERE id = ?", (r["id"],))
             self._conn.commit()
 
+    def latest_snapshots(self, since: float) -> list[dict[str, Any]]:
+        """The newest snapshot of every host investigated since a time, newest first."""
+        rows = self.query("SELECT s.ip, s.created, s.data FROM host_snapshots s JOIN (SELECT ip, MAX(created) AS m FROM host_snapshots "
+                          "WHERE created >= ? GROUP BY ip) l ON s.ip = l.ip AND s.created = l.m ORDER BY s.created DESC", (since,))
+        out = []
+        for r in rows:
+            try:
+                data = json.loads(r["data"])
+            except (TypeError, ValueError):
+                continue
+            out.append({"ip": r["ip"], "created": r["created"], "data": data})
+        return out
+
     def list_snapshots(self, ip: str, limit: int = 10) -> list[dict[str, Any]]:
         rows = self.query("SELECT id, ip, created, data FROM host_snapshots WHERE ip = ? ORDER BY created DESC LIMIT ?",
                           (ip, limit))
@@ -421,6 +452,22 @@ class Database:
         for r in rows:
             r["params"] = json.loads(r["params"])
         return rows
+
+    def previous_data(self, tool: str, key: str, exclude: str, where: dict[str, Any] | None = None,
+                      limit: int = 50) -> tuple[dict[str, Any], Any] | None:
+        """The newest finished run of a tool (other than `exclude`) whose params include `where`, and the last value it
+        sent under data key `key`. None when there is no such run."""
+        for job in self.query("SELECT * FROM jobs WHERE tool = ? AND id != ? AND status = 'done' ORDER BY started DESC LIMIT ?",
+                              (tool, exclude, limit)):
+            params = json.loads(job["params"])
+            if where and any(str(params.get(k, "")).strip().lower() != str(v).strip().lower() for k, v in where.items()):
+                continue
+            for e in self.query("SELECT data FROM job_events WHERE job_id = ? AND kind = 'data' ORDER BY id DESC", (job["id"],)):
+                d = json.loads(e["data"])
+                if d.get("key") == key:
+                    job["params"] = params
+                    return job, d.get("value")
+        return None
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         rows = self.query("SELECT * FROM jobs WHERE id = ?", (job_id,))

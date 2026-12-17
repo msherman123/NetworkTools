@@ -175,12 +175,16 @@ def parse_nmap_xml(xml_text: str) -> list[dict[str, Any]]:
             svc = p.find("service")
             product = " ".join(x for x in [svc.get("product", "") if svc is not None else "",
                                            svc.get("version", "") if svc is not None else ""] if x)
-            ports.append({
+            entry = {
                 "port": int(p.get("portid", "0")),
                 "protocol": p.get("protocol", ""),
                 "service": svc.get("name", "") if svc is not None else "",
                 "product": product,
-            })
+            }
+            scripts = [{"id": sc.get("id", ""), "output": (sc.get("output") or "").strip()} for sc in p.findall("script")]
+            if scripts:
+                entry["scripts"] = scripts
+            ports.append(entry)
         osmatch = host.find("os/osmatch")
         hosts.append({
             "ip": addr["ipv4"].get("addr") if "ipv4" in addr else (addr["ipv6"].get("addr") if "ipv6" in addr else None),

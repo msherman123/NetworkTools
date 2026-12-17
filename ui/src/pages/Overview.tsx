@@ -1,5 +1,6 @@
+import { ClearHistoryButton } from "../manage";
 import { useCallback, useEffect, useState } from "react";
-import { api, clock, dedupeJobs, del, Device, onEvent, post } from "../api";
+import { api, clock, dedupeJobs, Device, onEvent, post } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { statusChip } from "../jobview";
@@ -36,14 +37,14 @@ export default function Overview() {
   const steps = [
     { done: discovered, text: "Run your first discovery", act: runDiscovery },
     { done: !!status?.oui, text: "Download the vendor lists", act: () => go("tools/mac_vendor") },
-    { done: !!status?.nmap, text: "Install Nmap for deeper port scans (optional)", act: () => go("tools/install_component") },
+    { done: !!status?.nmap, text: "Install Nmap for deeper port scans (optional)", act: () => go("settings/addons") },
   ];
   const doneCount = steps.filter((s) => s.done).length;
   const mediums = Object.entries(o.by_medium as Record<string, number>).sort((a, b) => b[1] - a[1]);
   const maxMedium = Math.max(1, ...mediums.map((m) => m[1]));
   const attention = [
     ...(o.new > 0 ? [{ icon: "alert", tone: "warn" as const, t: `${o.new} new device${o.new > 1 ? "s" : ""} in the last hour`, s: "Joined after the first discovery", b: "Review", act: () => go("devices") }] : []),
-    ...(status && !status.admin ? [{ icon: "lock", tone: "accent" as const, t: "Running without admin rights", s: "Some process details and Nmap SYN scans are limited", b: "Details", act: () => go("tools/install_component") }] : []),
+    ...(status && !status.admin ? [{ icon: "lock", tone: "accent" as const, t: "Running without admin rights", s: "Some process details and Nmap SYN scans are limited", b: "Restart as administrator", act: () => go("settings/addons") }] : []),
   ];
   // counts and the map follow the active network (top bar); all networks when none is known yet
   const here = target ? devices.filter((d) => inCidr(d.ip, target)) : devices;
@@ -115,8 +116,8 @@ export default function Overview() {
           <div className="card-head"><h2>Quick actions</h2><span className="kbd" title="Press Ctrl+K anywhere">Ctrl K</span></div>
           <div style={{ display: "grid", gap: 10 }}>
             {[
-              { icon: "investigate", t: "Investigate a host", s: "IP, name or range", act: () => go("investigate") },
-              { icon: "connections", t: "Ping sweep", s: "Find live hosts", act: () => (target ? runTool("ping", { host: target }, false) : go("tools/ping")) },
+              { icon: "investigate", t: "Host dossier", s: "Everything about an IP, name or range", act: () => go("investigate") },
+              { icon: "pulse", t: "Ping sweep", s: "Find live hosts", act: () => (target ? runTool("ping", { host: target }, false) : go("tools/ping")) },
               { icon: "capture", t: "Capture packets", s: "All traffic or one program", act: () => go("tools/packet_capture") },
               { icon: "route", t: "Traceroute", s: "Map the path", act: () => go("tools/traceroute") },
             ].map((q) => (
@@ -143,8 +144,13 @@ export default function Overview() {
       </div>
 
       <div className="grid g3">
+        <TopRisks go={go} />
+        <Watching go={go} />
+      </div>
+
+      <div className="grid g3">
         <section className="card" style={{ gridColumn: doneCount < steps.length ? "span 2" : "1 / -1" }}>
-          <div className="card-head"><h2>Recent activity</h2><span className="row" style={{ gap: 10 }}>{o.jobs.length > 0 && <Btn sm icon="trash" onClick={async () => { try { await del("/api/jobs"); load(); } catch { /* ignore */ } }}>Clear</Btn>}<a href="#/jobs">All runs</a></span></div>
+          <div className="card-head"><h2>Recent activity</h2><span className="row" style={{ gap: 10 }}>{o.jobs.length > 0 && <ClearHistoryButton onDone={load} />}<a href="#/jobs">All runs</a></span></div>
           {o.jobs.length === 0 && <div className="muted">No jobs run yet.</div>}
           {dedupeJobs(o.jobs).slice(0, 5).map((j: any) => (
             <a key={j.id} href={`#/jobs/${j.id}`} className="row" style={{ padding: "8px 0", color: "var(--text)", gap: 12 }}>
@@ -184,5 +190,64 @@ function MapNode({ x, y, icon, name, sub, tone, onClick, mono }: { x: number; y:
         {sub && <span className={`muted ${mono ? "" : "mono"}`} style={{ fontSize: 11, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</span>}
       </span>
     </button>
+  );
+}
+
+const SEV_TONE: Record<string, any> = { critical: "bad", high: "bad", medium: "warn", low: "neutral", info: "neutral" };
+
+/** The worst findings from the latest dossier of each host in the last 30 days. */
+function TopRisks({ go }: { go: (p: string) => void }) {
+  const [r, setR] = useState<any>(null);
+  useEffect(() => {
+    const f = () => api("/api/risks?days=30&limit=6").then(setR).catch(() => setR({ total: 0, hosts: 0, findings: [], counts: {} }));
+    f(); return onEvent((m) => { if (m.type === "job" && m.job?.tool === "investigate" && m.job?.status !== "running") f(); });
+  }, []);
+  const order = ["critical", "high", "medium", "low"];
+  return (
+    <section className="card" style={{ gridColumn: "span 2" }}>
+      <div className="card-head"><h2>Top risks</h2>
+        <span className="row" style={{ gap: 6 }}>{r && order.filter((k) => r.counts?.[k]).map((k) => <Chip key={k} sm tone={SEV_TONE[k]}>{r.counts[k]} {k}</Chip>)}
+          <a href="#/investigate">Host dossier</a></span></div>
+      {!r ? <div className="muted">Loading…</div> : r.hosts === 0 ? (
+        <div className="muted">No host dossiers in the last 30 days. Build one to see its risks here.</div>
+      ) : r.total === 0 ? (
+        <div className="row" style={{ gap: 8 }}><Chip tone="ok" icon="check">No findings</Chip><span className="muted">across {r.hosts} host{r.hosts === 1 ? "" : "s"} checked in the last 30 days</span></div>
+      ) : r.findings.map((f: any) => (
+        <button key={`${f.ip}-${f.id}`} type="button" className="list-row clickrow" style={{ width: "100%", background: "none", border: 0, color: "var(--text)", textAlign: "left", font: "inherit" }}
+          onClick={() => go(`investigate/${encodeURIComponent(f.ip)}`)}>
+          <span style={{ width: 66, flex: "none" }}><Chip tone={SEV_TONE[f.severity]} sm>{f.severity}</Chip></span>
+          <span className="grow ellipsis"><b style={{ fontWeight: 600 }}>{f.title}</b></span>
+          <span className="mono muted" style={{ fontSize: 12 }}>{f.name ? `${f.name} · ` : ""}{f.ip}</span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+/** What runs in the background while the app is open: Monitor checks, scheduled re-checks, network watch. */
+function Watching({ go }: { go: (p: string) => void }) {
+  const [mon, setMon] = useState<any[] | null>(null);
+  const [rc, setRc] = useState<any[]>([]);
+  const [watch, setWatch] = useState<any>(null);
+  useEffect(() => {
+    api<any[]>("/api/monitor").then(setMon).catch(() => setMon([]));
+    api<any[]>("/api/rechecks").then(setRc).catch(() => {});
+    api("/api/watch").then(setWatch).catch(() => {});
+  }, []);
+  const down = (mon || []).filter((m) => m.status === "down").length;
+  const rows: [string, string, string, string, any][] = [
+    ["gauge", "Device checks", mon === null ? "…" : mon.length ? `${mon.length} device${mon.length === 1 ? "" : "s"}${down ? `, ${down} down` : ", all up"}` : "None", "monitor", down ? "bad" : mon?.length ? "ok" : "neutral"],
+    ["refresh", "Re-checks", rc.length ? `${rc.length} scheduled` : "None", "monitor/rechecks", rc.some((x) => x.last_changes > 0) ? "warn" : rc.length ? "ok" : "neutral"],
+    ["broadcast", "Network watch", watch ? (watch.settings?.enabled ? (watch.status?.running ? "On" : "Starting") : "Off") : "…", "monitor/watch", watch?.settings?.enabled ? "ok" : "neutral"],
+  ];
+  return (
+    <section className="card">
+      <div className="card-head"><h2>Watching</h2><a href="#/monitor">Monitor</a></div>
+      {rows.map(([icon, label, text, href, tone]) => (
+        <button key={label} type="button" className="list-row clickrow" style={{ width: "100%", background: "none", border: 0, color: "var(--text)", textAlign: "left", font: "inherit" }} onClick={() => go(href)}>
+          <Icon name={icon} size={16} /><span className="grow">{label}</span><Chip sm tone={tone}>{text}</Chip>
+        </button>
+      ))}
+    </section>
   );
 }

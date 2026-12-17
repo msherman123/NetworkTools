@@ -3,7 +3,9 @@ import { ago, api, del, Device, onEvent, patch, post } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { Skeleton } from "../shell";
+import { BackButton, useBackLayer } from "../nav";
 import { AddrMenu, DataGrid } from "../grid";
+import { MenuSpec } from "../menu";
 import { Bars, Btn, Chip, deviceIcon, deviceName, Empty, FilterChip, PageHead, realName, Search, Tile } from "../ui";
 
 const MEDIUMS = ["LAN", "Wi-Fi", "Bluetooth LE", "mDNS", "SSDP"];
@@ -22,7 +24,7 @@ export function webPort(d: Device): { port: number; scheme: "http" | "https" } |
 }
 
 export default function Devices({ arg }: { arg?: string }) {
-  const { go, toast, setTrail } = useApp();
+  const { go, toast, runTool } = useApp();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [q, setQ] = useState(arg || "");
   const [medium, setMedium] = useState<string>("");
@@ -46,10 +48,36 @@ export default function Devices({ arg }: { arg?: string }) {
 
   const sel = list.find((d) => d.id === selId) || null;
   const selName = sel ? deviceName(sel) : null;
-  useEffect(() => { setTrail(selName); }, [selName]); // eslint-disable-line react-hooks/exhaustive-deps
+  useBackLayer(!!sel, selName || "", () => setSelId(null));
   const count = (m: string) => (devices || []).filter((d) => d.mediums.includes(m)).length;
 
   if (devices === null) return <Skeleton rows={8} />;
+
+  // right-click on a device: the same actions as its detail panel
+  const act = (fn: () => Promise<any>, ok: string) => fn().then(() => { toast(ok); load(); }).catch((e: any) => toast(e.message, "bad"));
+  const copy = (v: string, what: string) => { navigator.clipboard.writeText(v); toast(`Copied the ${what}`); };
+  const deviceMenu = (d: Device): MenuSpec => {
+    const web = webPort(d);
+    const ip = d.ip;
+    return { label: `Actions for ${deviceName(d)}`, head: deviceName(d), width: 240, items: [
+      { icon: "info", label: selId === d.id ? "Hide details" : "Details", onClick: () => setSelId(selId === d.id ? null : d.id) },
+      ip && { icon: "connect", label: "Connect", hint: "Double-click", onClick: () => go(`connect/${encodeURIComponent(ip)}`) },
+      ip && { icon: "investigate", label: "Host dossier", onClick: () => go(`investigate/${encodeURIComponent(ip)}`) },
+      ip && { icon: "scan", label: "Scan ports", onClick: () => runTool("port_scan", { target: ip }) },
+      ip && web && { icon: "external", label: `Open web UI :${web.port}`, onClick: () => act(() => post("/api/connect", { kind: "web", host: ip, port: web.port, scheme: web.scheme }), "Opened the web UI in your browser") },
+      "-",
+      { icon: "shield", label: d.owned ? "Remove the Mine label" : "Label as mine", onClick: () => act(() => patch(`/api/devices/${d.id}`, { owned: !d.owned }), d.owned ? "Label removed" : "Labelled as mine") },
+      { icon: "edit", label: "Rename…", onClick: () => { setSelId(d.id); setTimeout(() => document.querySelector<HTMLInputElement>(".side .title-input")?.select(), 60); } },
+      "-",
+      ip && { icon: "copy", label: "Copy IP address", onClick: () => copy(ip, "IP address") },
+      d.mac && { icon: "copy", label: "Copy MAC", onClick: () => copy(d.mac!, "MAC") },
+      d.bt_address && { icon: "copy", label: "Copy Bluetooth address", onClick: () => copy(d.bt_address!, "Bluetooth address") },
+      d.bssid && { icon: "copy", label: "Copy BSSID", onClick: () => copy(d.bssid!, "BSSID") },
+      "-",
+      { icon: "trash", label: "Forget device", danger: true, title: "Removes it from the list; it comes back if it is seen again",
+        onClick: () => act(() => del(`/api/devices/${d.id}`), "Device removed").then(() => { if (selId === d.id) setSelId(null); }) },
+    ] };
+  };
 
   return (
     <div className="page">
@@ -73,6 +101,7 @@ export default function Devices({ arg }: { arg?: string }) {
           <div className="grow" style={{ minWidth: 0 }}>
             <DataGrid<Device> id="devices" rows={list} rowKey={(d) => d.id} selected={(d) => d.id === selId}
               onRowClick={(d) => setSelId(d.id === selId ? null : d.id)} empty="No devices match these filters."
+              rowMenu={deviceMenu} onRowDoubleClick={(d) => { if (d.ip) go(`connect/${encodeURIComponent(d.ip)}`); }}
               noun={["device", "devices"]}
               title={<span className="row wrap" style={{ gap: 6 }}>
                 <FilterChip label="All" on={!medium && !only} count={devices.length} onClick={() => { setMedium(""); setOnly(""); }} />
@@ -130,6 +159,7 @@ function Inspector({ d, onChanged, onClose, toast, go }: { d: Device; onChanged:
 
   return (
     <aside className="side card" aria-label="Device details" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <BackButton label="All devices" onClick={onClose} />
       <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
         <Tile icon={deviceIcon(d)} size={44} tone={d.owned ? "accent" : "neutral"} />
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -148,7 +178,7 @@ function Inspector({ d, onChanged, onClose, toast, go }: { d: Device; onChanged:
       {d.ip && (
         <div className="btngrid">
           <Btn kind="primary" icon="connect" onClick={() => go(`connect/${encodeURIComponent(d.ip!)}`)}>Connect</Btn>
-          <Btn icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(d.ip!)}`)}>Investigate</Btn>
+          <Btn icon="investigate" onClick={() => go(`investigate/${encodeURIComponent(d.ip!)}`)}>Host dossier</Btn>
           <Btn icon="scan" onClick={scan}>Scan ports</Btn>
           {web && <Btn icon="external" onClick={() => act(() => post("/api/connect", { kind: "web", host: d.ip, port: web.port, scheme: web.scheme }), "Opened the web UI in your browser")}>Web UI :{web.port}</Btn>}
         </div>

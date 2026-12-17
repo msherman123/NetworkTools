@@ -15,14 +15,15 @@ MAX_HOSTS = 1024
 
 class LanDiscovery(Tool):
     id = "lan_discovery"
-    section = "infrastructure"
+    tagline = "Find every device on a subnet, with its MAC address, maker and name."
+    section = "discover"
     order = 10
     basic = ['network']
     subgroup = "Discovery"
-    name = "LAN host discovery"
+    name = "Host discovery"
     category = "Discovery"
     icon = "lan"
-    description = "Ping sweep of a subnet, then reads this PC's ARP table for MAC addresses and vendors."
+    description = "Sweeps a subnet with ping, then adds MAC addresses and makers from this PC's ARP table and names from DNS, mDNS and NetBIOS."
     fields = [
         Field("network", "Subnet", required=True, placeholder="192.168.1.0/24",
               help="Any IPv4 subnet, up to 1,024 addresses."),
@@ -45,7 +46,7 @@ class LanDiscovery(Tool):
         title = f"Devices on {net}"
         cols = [
             {"key": "ip", "label": "IP address"}, {"key": "hostname", "label": "Host name"}, {"key": "mac", "label": "MAC"},
-            {"key": "vendor", "label": "Vendor"}, {"key": "ping", "label": "Answered ping"}, {"key": "owned", "label": "Ownership"},
+            {"key": "vendor", "label": "Vendor"}, {"key": "ping", "label": "Answered ping"}, {"key": "owned", "label": "Mine"},
         ]
         alive: list[str] = []
         done = 0
@@ -99,7 +100,7 @@ class LanDiscovery(Tool):
                                         "name": friendly, "extra": extra}, "LAN")
             rows.append({"ip": ip, "mac": mac or "—", "vendor": vendor or ("Randomized address" if mac and oui.is_locally_administered(mac) else "—"),
                          "hostname": names.get(ip) or "—", "ping": "Yes" if ip in alive else "No (ARP only)",
-                         "owned": "Owned" if dev["owned"] else ""})
+                         "owned": "Yes" if dev["owned"] else ""})
         await ctx.table(title, cols, rows)
         if not oui.available():
             await ctx.log("Tip: run MAC vendor lookup once to download the vendor list, then vendors appear here.")
