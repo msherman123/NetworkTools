@@ -5,7 +5,7 @@ import { ErrorBoundary } from "./ui";
 import { Palette } from "./palette";
 import { useAppearance } from "./theme";
 import { Crumb, Shortcuts, StatusBar, Topbar, useActiveNetwork, useFavorites } from "./shell";
-import { closeLayersFrom, closeTopLayer, useLayers } from "./nav";
+import { closeLayersFrom, closeTopLayer, labelStep, startOver, useLayers } from "./nav";
 import { ctxMenu, MenuEntry, MenuHost } from "./menu";
 import { AddrContextMenus } from "./grid";
 import Overview from "./pages/Overview";
@@ -193,7 +193,7 @@ export default function App() {
         return;
       }
       if (e.key.toLowerCase() === "g") { gPressed.current = Date.now(); return; }
-      if (Date.now() - gPressed.current < 1200 && JUMP[e.key.toLowerCase()]) { gPressed.current = 0; e.preventDefault(); go(JUMP[e.key.toLowerCase()]); }
+      if (Date.now() - gPressed.current < 1200 && JUMP[e.key.toLowerCase()]) { gPressed.current = 0; e.preventDefault(); startOver(); go(JUMP[e.key.toLowerCase()]); }
     };
     addEventListener("keydown", f);
     return () => removeEventListener("keydown", f);
@@ -221,6 +221,9 @@ export default function App() {
   layers.forEach((l, i) => crumbs.push({ label: l.label, href: location.hash || `#/${page}`, onClick: () => closeLayersFrom(i + 1) }));
   const crumbText = crumbs[crumbs.length - 1].label;
   useEffect(() => { document.title = `${crumbText} · NetworkTools`; }, [crumbText]);
+  // the name Back shows for this screen ("Back to Ping"): the page or tool, not a detail opened inside it
+  const stepLabel = crumbs[crumbs.length - 1 - layers.length]?.label || crumbText;
+  useEffect(() => { labelStep(stepLabel); }, [stepLabel, page, arg]);
 
   const dropProps = (id: string, onDrop: (after: boolean) => void) => ({
     onDragOver: (e: DragEvent) => {
@@ -236,7 +239,7 @@ export default function App() {
 
   // right-click on the sidebar: open, open in a new window, and (sections) move or reset the order
   const linkMenu = (href: string, label: string, more: MenuEntry[] = []) => ctxMenu(() => ({ label: `${label} options`, head: label, items: [
-    { icon: "arrow", label: "Open", onClick: () => { location.hash = href; } },
+    { icon: "arrow", label: "Open", onClick: () => { startOver(); location.hash = href; } },
     { icon: "external", label: "Open in new window", onClick: () => { window.open(href, "_blank", "noopener"); } },
     ...more, "-", railItem,
   ] }));
