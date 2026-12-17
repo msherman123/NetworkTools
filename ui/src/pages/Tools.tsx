@@ -303,16 +303,11 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
 
   const inSection = !!section && !section.hidden;
   const tagline = tool.tagline || tool.description;
-  // One header for every tool page: the tool's own title and one-line purpose, with a link back to its
-  // section above the title (where the section's name and description used to take a second header),
-  // the section's tool tabs underneath and the page actions on the right.
-  const back = inSection && (
-    <a className="ph-back" href={`#/section/${section!.id}`} title={`Back to ${section!.name}: ${section!.description}`}>
-      <Icon name="back" size={13} />{section!.name}
-    </a>
-  );
+  // One header for every tool page: the tool's own title and one-line purpose, the section's tool tabs
+  // underneath and the page actions on the right. The way back to the section is the breadcrumb in the top
+  // bar (Tools / Section / Tool), so the page no longer repeats it as a "< Section" link.
   const head = (
-    <PageHead compact={inSection} eyebrow={back} title={tool.name} sub={tagline} icon={tool.icon} badges={info}
+    <PageHead compact={inSection} title={tool.name} sub={tagline} icon={tool.icon} badges={info}
       tabs={inSection && section!.layout === "tabs" ? <SectionNavTabs section={section!} current={tool.id} /> : undefined}>
       <FavStar tool={tool} />
       {inSection && <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>}
@@ -363,7 +358,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   );
 
   const results = (
-    <section className="card" style={{ minHeight: 360, minWidth: 0 }}>
+    <section className="card" style={{ minHeight: jobId ? undefined : 240, minWidth: 0 }}>
       <div className="card-head wrap"><h2>Results</h2>
         <span className="row wrap" style={{ gap: 8, marginLeft: "auto" }}>
           {(runs.length > 1 || !jobId) && picker}
