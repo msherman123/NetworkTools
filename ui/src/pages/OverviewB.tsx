@@ -1,15 +1,16 @@
-import { useState } from "react";
-import { ago, clock, dedupeJobs, Device, Job, patch } from "../api";
+import { useEffect, useState } from "react";
+import { ago, api, clock, dedupeJobs, Device, Job, patch, post } from "../api";
 import { Icon } from "../icons";
 import { IslandMap } from "../islandmap";
-import { ctxMenu } from "../menu";
-import { findGateway, MapLegend } from "../netmap";
+import { ctxMenu, MenuSpec } from "../menu";
+import { findGateway, LayoutToggle, MapLegend, NetworkMap } from "../netmap";
 import { statusChip } from "../jobview";
 import { Btn, Chip, deviceName, realName, Tile } from "../ui";
+import { openPorts, webPort } from "./Devices";
 import { DevicePanel, SEV_TONE, useOverview, Watching } from "./Overview";
 
-/* Overview design B, "Console": the network's identity and health up top, then one console card with the
- * numbers on the left, the island map in the middle and what needs a look (or the selected device) on the
+/* Overview, "Console" design: the network's identity and health up top, then one console card with internet
+ * health and the programs talking to the internet on the left, the island map in the middle and what needs a look (or the selected device) on the
  * right. Below it, a timeline of what happened and the make-up of the network as a donut.
  * Native Windows app: same right-click menus as design A (devices, empty map, timeline runs); the health pill
  * and the KPI rail are left-click shortcuts. */
@@ -18,7 +19,7 @@ type V = NonNullable<ReturnType<typeof useOverview>>;
 
 export default function OverviewB({ v }: { v: V }) {
   const { o, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
-    runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, cells, go, runTool } = v;
+    runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, go, runTool } = v;
   const [tab, setTab] = useState<"activity" | "risks">("activity");
   const net = (o.networks || []).find((n: any) => n.value === target);
   const gw = findGateway(here, target);
@@ -43,6 +44,7 @@ export default function OverviewB({ v }: { v: V }) {
             <h1>{net?.label || (target ? "This network" : "All networks")}</h1>
             <div className="ovb-facts">
               {target && <span><b>Network</b><span className="mono">{target}</span></span>}
+              <span><b>Devices</b><a href="#/devices">{here.length}{newHere.length ? ` (${newHere.length} new)` : ""}</a></span>
               {gw && <span><b>Gateway</b><span className="mono">{gw.ip}</span></span>}
               {pcIp && <span><b>This PC</b><span className="mono">{pcIp}</span></span>}
               <span><b>Last scan</b>{lastScan ? `${ago(lastScan.finished || lastScan.started)}${ago(lastScan.finished || lastScan.started) === "now" ? "" : " ago"}` : "never"}</span>
@@ -60,21 +62,7 @@ export default function OverviewB({ v }: { v: V }) {
       </header>
 
       <section className="card ovb-console">
-        <nav className="ovb-kpis" aria-label="Summary">
-          {cells.map((c) => (
-            <button key={c.label} type="button" className="ovb-kpi" onClick={() => go(c.href)}>
-              <span className="ovb-kpi-icon"><Icon name={c.icon} size={15} /></span>
-              <span className="ovb-kpi-text">
-                <span className="ovb-kpi-label">{c.label}</span>
-                <span className={`ovb-kpi-sub ${c.tone}`}>{c.sub}</span>
-              </span>
-              <span className="ovb-kpi-value">{c.v}</span>
-            </button>
-          ))}
-          <button type="button" className="ovb-ping" onClick={() => (target ? runTool("ping", { host: target }, false) : go("tools/ping"))}>
-            <Icon name="pulse" size={15} />Ping sweep<Icon name="chev" size={13} />
-          </button>
-        </nav>
+        <PulseRail go={go} />
 
         <div className="ovb-stage">
           <div className="ovb-stage-head">
@@ -85,7 +73,7 @@ export default function OverviewB({ v }: { v: V }) {
                 </button>
               ))}
             </div>
-            <MapLegend />
+            <LayoutToggle value={prefs.layout} onChange={(layout) => setPrefs({ layout })} />
           </div>
           {here.length === 0 ? (
             <div className="nm nm-empty">
@@ -94,21 +82,25 @@ export default function OverviewB({ v }: { v: V }) {
               <p className="muted">A discovery finds everything that answers on your network. It takes about a minute.</p>
               <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
             </div>
+          ) : prefs.layout !== "islands" ? (
+            <NetworkMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
+              onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} />
           ) : (
             <IslandMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
               onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} />
           )}
-          {nearby.length > 0 && (
-            <div className="ovb-nearby">
-              <Icon name="broadcast" size={14} /><span className="muted">Nearby</span>
+          <div className="ovb-nearby">
+            <MapLegend />
+            {nearby.length > 0 && <>
+              <span className="ovb-nearby-sep" /><Icon name="broadcast" size={14} /><span className="muted">Nearby</span>
               {nearby.slice(0, 6).map((d) => (
                 <button key={d.id} type="button" className="ov-pill" onClick={() => go(`devices/${encodeURIComponent(d.bt_address || d.bssid || deviceName(d))}`)} {...ctxMenu(() => deviceMenu(d))}>
                   <Icon name={d.mediums.includes("Wi-Fi") ? "wifi" : "bluetooth"} size={13} />{deviceName(d)}
                 </button>
               ))}
               {nearby.length > 6 && <a href="#/devices" className="ov-pill more">+{nearby.length - 6}</a>}
-            </div>
-          )}
+            </>}
+          </div>
         </div>
 
         <aside className="ovb-rail">
@@ -139,14 +131,7 @@ export default function OverviewB({ v }: { v: V }) {
                   Label all {newHere.length} new as mine
                 </Btn>
               )}
-              {setup.length > 0 && (
-                <div className="ov-setup">
-                  <div className="ov-setup-head">Finish setting up <span>{3 - setup.length} of 3 done</span></div>
-                  {setup.map((s) => (
-                    <button key={s.text} type="button" className="ov-setup-row" onClick={s.act}><span className="ring" />{s.text}<Icon name="chev" size={13} /></button>
-                  ))}
-                </div>
-              )}
+              <QuickConnect devices={here} menu={deviceMenu} go={go} act={act} />
             </>
           )}
         </aside>
@@ -207,8 +192,147 @@ export default function OverviewB({ v }: { v: V }) {
         <Watching go={go} mon={mon} />
         </div>
       </div>
+      <SetupStrip items={setup} />
       <div style={{ height: 40 }} />
     </div>
+  );
+}
+
+const health = { samples: [] as any[] };
+const tone = (ms: number | null | undefined, ok: number, warn: number) => (ms == null ? "bad" : ms <= ok ? "ok" : ms <= warn ? "warn" : "bad");
+const fmt = (ms: number | null | undefined) => (ms == null ? "No answer" : ms < 1 ? "<1 ms" : `${Math.round(ms)} ms`);
+
+/** Left pane: is the gateway, the internet and DNS answering and how fast (checked every 15 s), the public address,
+ *  and the programs talking to the internet right now. Right-click a program for its menu. */
+function PulseRail({ go }: { go: (p: string) => void }) {
+  const [h, setH] = useState<any>(health.samples[health.samples.length - 1] || null);
+  const [t, setT] = useState<any>(null);
+  useEffect(() => {
+    let alive = true;
+    const tickH = () => api("/api/pulse/health").then((r) => { if (!alive) return; health.samples = [...health.samples, r].slice(-24); setH(r); }).catch(() => {});
+    const tickT = () => api("/api/pulse/talkers").then((r) => alive && setT(r)).catch(() => {});
+    tickH(); tickT();
+    const a = setInterval(() => { if (!document.hidden) tickH(); }, 15000);
+    const b = setInterval(() => { if (!document.hidden) tickT(); }, 10000);
+    return () => { alive = false; clearInterval(a); clearInterval(b); };
+  }, []);
+  const series = (k: "gateway" | "internet" | "dns") => health.samples.map((x) => x[k]?.ms ?? null);
+  const rows: { k: "gateway" | "internet" | "dns"; label: string; sub: string; ok: number; warn: number }[] = [
+    { k: "gateway", label: "Gateway", sub: h?.gateway?.ip || "Not found", ok: 10, warn: 40 },
+    { k: "internet", label: "Internet", sub: h?.internet?.host || "1.1.1.1", ok: 60, warn: 150 },
+    { k: "dns", label: "DNS", sub: "Name lookups", ok: 80, warn: 300 },
+  ];
+  const online = h ? h.internet?.ms != null || !!h.public_ip : null;
+  const max = Math.max(...(t?.talkers || []).map((x: any) => x.connections), 1);
+  const talkerMenu = (x: any): MenuSpec => ({ label: `${x.process} options`, head: x.process, items: [
+    { icon: "connections", label: "Show its connections", onClick: () => go(x.pids[0] ? `connections/${x.pids[0]}` : "connections") },
+    { icon: "cpu", label: "Show in Processes", onClick: () => go("processes") },
+    "-",
+    { icon: "copy", label: "Copy remote addresses", onClick: () => navigator.clipboard.writeText(x.top.join("\n")) },
+  ] });
+  return (
+    <nav className="ovb-pulse" aria-label="Internet health and traffic">
+      <div className="ovb-pulse-head">
+        <span className={`ovb-pulse-state ${online === null ? "" : online ? "ok" : "bad"}`}><span className="ovb-health-dot" />{online === null ? "Checking…" : online ? "Online" : "Internet down"}</span>
+        <span className="muted">every 15 s</span>
+      </div>
+      {rows.map((r) => {
+        const ms = h?.[r.k]?.ms;
+        return (
+          <button key={r.k} type="button" className="ovb-probe" onClick={() => go(r.k === "dns" ? "tools/dns_lookup" : "tools/ping")} title={`${r.label}: ${fmt(ms)}`}>
+            <span className={`ovb-probe-dot ${h ? tone(ms, r.ok, r.warn) : ""}`} />
+            <span className="ovb-probe-text"><b>{r.label}</b><span className="mono">{r.sub}</span></span>
+            <span className="ovb-probe-val"><b className={h ? tone(ms, r.ok, r.warn) : ""}>{h ? fmt(ms) : "…"}</b><Spark values={series(r.k)} /></span>
+          </button>
+        );
+      })}
+      <div className="ovb-public">
+        <span className="muted">Public address</span>
+        {h?.public_ip ? (
+          <button type="button" className="ovb-public-ip mono" title="Copy" onClick={() => navigator.clipboard.writeText(h.public_ip)}>{h.public_ip}<Icon name="copy" size={12} /></button>
+        ) : <span className="muted">{h ? "Unknown" : "…"}</span>}
+        {h?.isp && <span className="ovb-isp">{h.isp}</span>}
+      </div>
+      <div className="ovb-pulse-sec">
+        <span>Talking to the internet</span>
+        <a href="#/connections">{t ? `${t.external} conn.` : ""}</a>
+      </div>
+      {t && t.talkers.length === 0 && <div className="muted" style={{ padding: "4px 18px 14px", fontSize: 12 }}>Nothing right now.</div>}
+      <div className="ovb-talkers">
+        {(t?.talkers || []).map((x: any) => (
+          <button key={x.process} type="button" className="ovb-talker" onClick={() => go(x.pids[0] ? `connections/${x.pids[0]}` : "connections")} {...ctxMenu(() => talkerMenu(x))}
+            title={`${x.process}: ${x.connections} connection${x.connections === 1 ? "" : "s"} to ${x.hosts} host${x.hosts === 1 ? "" : "s"}`}>
+            <span className="ovb-talker-row"><span className="ovb-talker-icon">{x.process.replace(/\.exe$/i, "").slice(0, 1).toUpperCase()}</span>
+              <b className="ellipsis">{x.process.replace(/\.exe$/i, "")}</b><span className="ovb-talker-n">{x.connections}</span></span>
+            <span className="ovb-talker-bar"><span style={{ width: `${(x.connections / max) * 100}%` }} /></span>
+            <span className="ovb-talker-to ellipsis">{x.owners.length ? x.owners.join(", ") : `${x.hosts} host${x.hosts === 1 ? "" : "s"}`}</span>
+          </button>
+        ))}
+      </div>
+      {t && !t.admin && <div className="ovb-pulse-note">Some programs show as Unknown without admin rights.</div>}
+    </nav>
+  );
+}
+
+/** A tiny line of the last checks; gaps where there was no answer. */
+function Spark({ values }: { values: (number | null)[] }) {
+  const v = values.slice(-24);
+  if (v.length < 2) return <svg className="ovb-spark" viewBox="0 0 64 18" />;
+  const nums = v.filter((x): x is number => x != null);
+  const hi = Math.max(1, ...nums), lo = Math.min(...nums, hi);
+  const x = (i: number) => (i / (v.length - 1)) * 64;
+  const y = (n: number) => 16 - ((n - lo) / Math.max(1, hi - lo)) * 14;
+  let d = "", pen = false;
+  v.forEach((n, i) => { if (n == null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(n).toFixed(1)} `; pen = true; });
+  return <svg className="ovb-spark" viewBox="0 0 64 18" preserveAspectRatio="none" aria-hidden="true"><path d={d} /></svg>;
+}
+
+/** Right pane, under what needs a look: your devices with one-click connections. */
+function QuickConnect({ devices, menu, go, act }: { devices: Device[]; menu: (d: Device) => MenuSpec; go: (p: string) => void; act: (fn: () => Promise<any>, ok: string) => void }) {
+  const mine = devices.filter((d) => d.owned && d.ip).slice(0, 6);
+  return (
+    <div className="ovb-qc">
+      <div className="ovb-rail-head" style={{ marginTop: 6 }}><h2>Quick connect</h2><a href="#/connect" style={{ fontSize: 13 }}>Connect</a></div>
+      {mine.length === 0 && <div className="muted" style={{ fontSize: 12.5 }}>Label devices as mine and they show here, one click from SSH or their web page.</div>}
+      {mine.map((d) => {
+        const ports = openPorts(d).map((p) => p.port);
+        const web = webPort(d);
+        const ip = d.ip!;
+        return (
+          <div key={d.id} className="ovb-qc-row" {...ctxMenu(() => menu(d))}>
+            <span className="grow" style={{ minWidth: 0 }}>
+              <b className="ellipsis" style={{ display: "block" }}>{realName(d) || ip}</b>
+              <span className="mono muted" style={{ fontSize: 11.5 }}>{ip}</span>
+            </span>
+            {web && <button type="button" className="ovb-qc-btn" title={`Open ${web.scheme}://${ip}:${web.port}`}
+              onClick={() => act(() => post("/api/connect", { kind: "web", host: ip, port: web.port, scheme: web.scheme }), "Opened the web UI in your browser")}>Web</button>}
+            <button type="button" className="ovb-qc-btn" title={ports.includes(22) ? "SSH" : "Open in Connect"} onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>{ports.includes(22) ? "SSH" : "Connect"}</button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Optional setup steps, at the bottom of the page. Each can be skipped, or all hidden; the choice is remembered. */
+function SetupStrip({ items }: { items: { id: string; text: string; sub: string; act: () => void }[] }) {
+  const [skipped, setSkipped] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("nt-setup-skip") || "[]"); } catch { return []; } });
+  const save = (v: string[]) => { setSkipped(v); localStorage.setItem("nt-setup-skip", JSON.stringify(v)); };
+  const left = items.filter((i) => !skipped.includes(i.id));
+  if (!left.length) return null;
+  return (
+    <section className="ovb-setup" aria-label="Optional setup">
+      <div className="ovb-setup-title"><b>Optional setup</b><span className="muted">{left.length} step{left.length === 1 ? "" : "s"} left</span></div>
+      <div className="ovb-setup-items">
+        {left.map((i) => (
+          <div key={i.id} className="ovb-setup-item">
+            <button type="button" className="ovb-setup-go" onClick={i.act}><b>{i.text}</b><span className="muted">{i.sub}</span></button>
+            <button type="button" className="iconbtn sm" aria-label={`Skip: ${i.text}`} title="Skip, don't show again" onClick={() => save([...skipped, i.id])}><Icon name="x" size={13} /></button>
+          </div>
+        ))}
+      </div>
+      <button type="button" className="linkbtn" onClick={() => save([...skipped, ...left.map((i) => i.id)])}>Hide all</button>
+    </section>
   );
 }
 

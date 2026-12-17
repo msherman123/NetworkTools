@@ -50,14 +50,14 @@ export function nodeIcon(d: Device, c: Category): string {
 }
 
 export type MapFilter = "all" | "mine" | "new" | "unlabelled";
-export type MapLayout = "radial" | "tiered";
+export type MapLayout = "islands" | "radial" | "tiered";
 export interface MapPrefs { layout: MapLayout; filter: MapFilter; addresses: boolean }
 export function useMapPrefs(): [MapPrefs, (p: Partial<MapPrefs>) => void] {
   const [p, setP] = useState<MapPrefs>(() => {
-    try { return { layout: "radial", filter: "all", addresses: true, ...JSON.parse(localStorage.getItem("nt-map") || "{}") }; }
-    catch { return { layout: "radial", filter: "all", addresses: true }; }
+    try { return { layout: "islands", filter: "all", addresses: true, ...JSON.parse(localStorage.getItem("nt-map2") || "{}") }; }
+    catch { return { layout: "islands", filter: "all", addresses: true }; }
   });
-  useEffect(() => { localStorage.setItem("nt-map", JSON.stringify(p)); }, [p]);
+  useEffect(() => { localStorage.setItem("nt-map2", JSON.stringify(p)); }, [p]);
   return [p, (x) => setP((c) => ({ ...c, ...x }))];
 }
 
@@ -273,14 +273,14 @@ export function MapLegend() {
   );
 }
 
-/** Radial or Tiered. */
+/** Islands, Radial or Tiered. */
 export function LayoutToggle({ value, onChange }: { value: MapLayout; onChange: (v: MapLayout) => void }) {
+  const L: [MapLayout, string, string][] = [["islands", "overview", "Islands: one group per device type"], ["radial", "broadcast", "Radial: rings around the gateway"], ["tiered", "columns", "Tiered: a row per device type"]];
   return (
     <div className="seg" role="tablist" aria-label="Map layout">
-      {(["radial", "tiered"] as const).map((l) => (
-        <button key={l} role="tab" aria-selected={value === l} className={value === l ? "on" : ""} onClick={() => onChange(l)}
-          title={l === "radial" ? "Radial: the gateway in the middle" : "Tiered: grouped by device type"} aria-label={l === "radial" ? "Radial layout" : "Tiered layout"}>
-          <Icon name={l === "radial" ? "broadcast" : "columns"} size={15} />
+      {L.map(([l, icon, t]) => (
+        <button key={l} role="tab" aria-selected={value === l} className={value === l ? "on" : ""} onClick={() => onChange(l)} title={t} aria-label={t}>
+          <Icon name={icon} size={15} />
         </button>
       ))}
     </div>
