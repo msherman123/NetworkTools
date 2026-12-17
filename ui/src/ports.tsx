@@ -6,14 +6,14 @@ import { plural, Stats, Verdict } from "./results";
 import { Btn, Chip, Collapsible, Tone } from "./ui";
 
 /** What a port is for, in plain words, and whether it deserves a second look. */
-interface Svc { name: string; what: string; risk?: { tone: Tone; text: string; why: string }; open?: "http" | "https"; connect?: boolean }
+interface Svc { name: string; what: string; risk?: { tone: Tone; text: string; why: string }; open?: "http" | "https"; connect?: "ssh" | "rdp" | "telnet" | "smb" }
 const CLEAR = { tone: "warn" as Tone, text: "Cleartext", why: "Passwords and data cross the network unencrypted." };
 const DB = { tone: "bad" as Tone, text: "Database open", why: "Databases should only answer the programs that use them, not the whole network." };
 const REMOTE = { tone: "warn" as Tone, text: "Remote access", why: "Anyone who can reach this port can try to sign in. Keep it off the internet." };
 const BY_PORT: Record<number, Svc> = {
   21: { name: "FTP", what: "File transfer", risk: CLEAR },
-  22: { name: "SSH", what: "Secure remote shell", connect: true },
-  23: { name: "Telnet", what: "Remote shell", risk: { tone: "bad", text: "Cleartext login", why: "Telnet sends the password unencrypted. Use SSH." }, connect: true },
+  22: { name: "SSH", what: "Secure remote shell", connect: "ssh" },
+  23: { name: "Telnet", what: "Remote shell", risk: { tone: "bad", text: "Cleartext login", why: "Telnet sends the password unencrypted. Use SSH." }, connect: "telnet" },
   25: { name: "SMTP", what: "Mail server" },
   53: { name: "DNS", what: "Name server" },
   67: { name: "DHCP", what: "Hands out addresses" },
@@ -29,7 +29,7 @@ const BY_PORT: Record<number, Svc> = {
   161: { name: "SNMP", what: "Device management", risk: { tone: "warn", text: "Leaks details", why: "SNMP with the default 'public' community tells anyone about the device." } },
   389: { name: "LDAP", what: "Directory" },
   443: { name: "HTTPS", what: "Secure web page", open: "https" },
-  445: { name: "SMB", what: "Windows file sharing", risk: { tone: "warn", text: "File sharing", why: "File sharing should never be reachable from the internet." }, connect: true },
+  445: { name: "SMB", what: "Windows file sharing", risk: { tone: "warn", text: "File sharing", why: "File sharing should never be reachable from the internet." }, connect: "smb" },
   465: { name: "SMTPS", what: "Mail (secure)" },
   500: { name: "IKE", what: "VPN" },
   515: { name: "LPD", what: "Printing" },
@@ -47,7 +47,7 @@ const BY_PORT: Record<number, Svc> = {
   2375: { name: "Docker", what: "Docker API", risk: { tone: "bad", text: "Unprotected", why: "The Docker API without TLS gives full control of the host to anyone who reaches it." } },
   3000: { name: "Web app", what: "Web app (often a dashboard)", open: "http" },
   3306: { name: "MySQL", what: "Database", risk: DB },
-  3389: { name: "RDP", what: "Remote Desktop", risk: REMOTE, connect: true },
+  3389: { name: "RDP", what: "Remote Desktop", risk: REMOTE, connect: "rdp" },
   5000: { name: "Web app", what: "Web app or UPnP", open: "http" },
   5001: { name: "HTTPS", what: "Secure web app", open: "https" },
   5353: { name: "mDNS", what: "Local names (Bonjour)" },
@@ -78,14 +78,16 @@ const BY_PORT: Record<number, Svc> = {
 function svcOf(p: any): Svc {
   const known = BY_PORT[p.port];
   const s = String(p.service || "").toLowerCase();
-  if (p.protocol === "udp") return known ? { ...known, open: undefined, connect: false } : { name: p.service || "Unknown", what: "UDP service" };
+  if (p.protocol === "udp") return known ? { ...known, open: undefined, connect: undefined } : { name: p.service || "Unknown", what: "UDP service" };
   if (known) return known;
   if (/https|ssl/.test(s)) return { name: p.service, what: "Secure web page", open: "https" };
   if (/http/.test(s)) return { name: p.service, what: "Web page", open: "http" };
-  if (/ssh/.test(s)) return { name: "SSH", what: "Secure remote shell", connect: true };
+  if (/ssh/.test(s)) return { name: "SSH", what: "Secure remote shell", connect: "ssh" };
   return { name: p.service || "Unknown", what: p.service ? "" : "No well-known service on this port" };
 }
 
+/** Connect page link for this exact service: proto/host/port (the Connect page fills in that protocol and port). */
+const connectTo = (ip: string, p: any, s: Svc) => `connect/${s.connect}/${encodeURIComponent(ip)}/${p.port}`;
 const url = (ip: string, p: any, kind: "http" | "https") => `${kind}://${ip.includes(":") ? `[${ip}]` : ip}${(kind === "http" && p.port === 80) || (kind === "https" && p.port === 443) ? "" : `:${p.port}`}/`;
 
 /** Open ports grouped by host, each with what it is for, its product, a risk note and the obvious next step.
@@ -102,7 +104,7 @@ export function PortsView({ d }: { d: any }) {
 
   const portMenu = (ip: string, p: any, s: Svc): MenuSpec => ({ label: `Port ${p.port} on ${ip}`, head: `${ip}:${p.port}/${p.protocol}`, items: [
     s.open && { icon: "external", label: "Open in browser", onClick: () => window.open(url(ip, p, s.open!), "_blank", "noopener") },
-    s.connect && { icon: "connect", label: "Connect", onClick: () => go(`connect/${encodeURIComponent(ip)}`) },
+    s.connect && { icon: "connect", label: "Connect", onClick: () => go(connectTo(ip, p, s)) },
     "-",
     { icon: "copy", label: "Copy address and port", onClick: () => { navigator.clipboard.writeText(`${ip}:${p.port}`); toast(`Copied ${ip}:${p.port}`); } },
     p.product && { icon: "copy", label: "Copy product and version", onClick: () => { navigator.clipboard.writeText(p.product); toast("Copied"); } },
@@ -127,7 +129,7 @@ export function PortsView({ d }: { d: any }) {
         const menu = () => portMenu(h.ip, p, s);
         return (
           <div key={`${p.port}/${p.protocol}`} className="portrow" role="listitem" tabIndex={0} {...ctxMenu(menu)}
-            onDoubleClick={() => { if (s.open) window.open(url(h.ip, p, s.open), "_blank", "noopener"); else if (s.connect) go(`connect/${encodeURIComponent(h.ip)}`); }}>
+            onDoubleClick={() => { if (s.open) window.open(url(h.ip, p, s.open), "_blank", "noopener"); else if (s.connect) go(connectTo(h.ip, p, s)); }}>
             <div className="portnum">{p.port}<small>{p.protocol.toUpperCase()}</small></div>
             <div className="portsvc"><b>{s.name}</b>{s.what && <small>{s.what}</small>}</div>
             <div className="portprod">{p.pending ? <span className="muted measuring">Checking version…</span> : p.product ? <span className="mono" style={{ fontSize: "var(--fs-caption)" }}>{p.product}</span> : <span className="muted">—</span>}</div>
@@ -135,7 +137,7 @@ export function PortsView({ d }: { d: any }) {
               {p.findings > 0 && <Chip sm tone="bad" icon="alert" title="Nmap's vulnerability scripts flagged this port. See Script findings below.">{plural(p.findings, "finding")}</Chip>}
               {s.risk && <Chip sm tone={s.risk.tone} title={s.risk.why}>{s.risk.text}</Chip>}
               {s.open && <Btn sm icon="external" onClick={() => window.open(url(h.ip, p, s.open!), "_blank", "noopener")} title={url(h.ip, p, s.open)}>Open</Btn>}
-              {!s.open && s.connect && <Btn sm icon="connect" onClick={() => go(`connect/${encodeURIComponent(h.ip)}`)}>Connect</Btn>}
+              {!s.open && s.connect && <Btn sm icon="connect" onClick={() => go(connectTo(h.ip, p, s))}>Connect</Btn>}
               <button type="button" className="iconbtn sm" aria-label={`Actions for port ${p.port}`} aria-haspopup="menu"
                 onClick={(e) => openMenu(menu(), e.currentTarget, e.currentTarget)}><Icon name="more" size={16} /></button>
             </div>
