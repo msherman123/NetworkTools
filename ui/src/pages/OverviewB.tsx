@@ -20,7 +20,7 @@ import { DevicePanel, SEV_TONE, useOverview, Watching } from "./Overview";
 type V = NonNullable<ReturnType<typeof useOverview>>;
 
 export default function OverviewB({ v }: { v: V }) {
-  const { focus, setFocus, connectOpt, identify, o, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
+  const { scanning, focus, setFocus, connectOpt, identify, o, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
     runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, go, runTool } = v;
   const [tab, setTab] = useState<"activity" | "risks">("activity");
   const net = (o.networks || []).find((n: any) => n.value === target);
@@ -59,7 +59,7 @@ export default function OverviewB({ v }: { v: V }) {
             <span className="ovb-health-dot" />{healthy ? "All clear" : `${attention.length} need${attention.length === 1 ? "s" : ""} a look`}
           </button>
           <button type="button" className="btn ghost icon-only" aria-label="More actions" title="More actions" onClick={(e) => moreMenu(e.currentTarget)}><Icon name="more" size={16} /></button>
-          <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
+          <ScanButton scanning={scanning} onClick={runDiscovery} />
         </div>
       </header>
 
@@ -82,7 +82,7 @@ export default function OverviewB({ v }: { v: V }) {
               <div className="nm-empty-art"><Icon name="discover" size={28} /></div>
               <h3>No devices on {target || "this network"} yet</h3>
               <p className="muted">A discovery finds everything that answers on your network. It takes about a minute.</p>
-              <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
+              <ScanButton scanning={scanning} onClick={runDiscovery} />
             </div>
           ) : focus ? (
             <SectionMap cat={focus} devices={here} gateway={gw} prefs={prefs} selected={selId} onSelect={setSelId} onOpen={connect}
@@ -336,6 +336,24 @@ function QuickConnect({ devices, menu, go, act }: { devices: Device[]; menu: (d:
         );
       })}
     </div>
+  );
+}
+
+/** Scan network, or while a scan runs: a spinning icon, the phase and how far it got, filling the button left to right.
+ * Clicking a running scan opens it in Run history. */
+function ScanButton({ scanning, onClick }: { scanning: { done: number; total: number; text: string } | null; onClick: () => void }) {
+  if (!scanning) return <Btn kind="primary" icon="refresh" onClick={onClick}>Scan network</Btn>;
+  const pct = scanning.total ? Math.round((scanning.done / scanning.total) * 100) : 0;
+  const ident = /identif/i.test(scanning.text);
+  // the ping sweep reports progress; the name lookup after it doesn't, so it reads "Finding names" without a number
+  const naming = !ident && scanning.total > 0 && scanning.done >= scanning.total;
+  const phase = ident ? "Identifying" : naming ? "Finding names" : "Scanning";
+  return (
+    <button type="button" className="btn primary scan-btn running" onClick={onClick} aria-live="polite"
+      title={`${phase}${scanning.total ? `: ${scanning.done} of ${scanning.total}` : ""}. Click to watch the scan.`}>
+      <span className="scan-fill" style={{ width: `${pct}%` }} />
+      <Icon name="refresh" size={16} />{phase}…{scanning.total > 0 && !naming && <span className="scan-pct">{pct}%</span>}
+    </button>
   );
 }
 
