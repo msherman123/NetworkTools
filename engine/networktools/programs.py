@@ -98,16 +98,17 @@ def wsl_rpcclient(fresh: bool = False, wait: bool = True) -> str | None:
             _WSL_CACHE["checking"] = True
             threading.Thread(target=_check_wsl_in_background, daemon=True).start()
         return _WSL_CACHE["path"]
-    path, distro = None, False
-    try:
-        r = subprocess.run([wsl, "-e", "sh", "-c", "command -v rpcclient"], capture_output=True, timeout=20,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        out = r.stdout.decode("utf-8", "replace").replace("\x00", "").strip()
-        distro = r.returncode in (0, 1)  # the shell ran (1 = not found); with no distribution wsl.exe fails itself
-        if r.returncode == 0 and out.startswith("/"):
-            path = out.splitlines()[0].strip()
-    except (OSError, subprocess.TimeoutExpired):
-        path = None
+    path = None
+    distro = bool(wsl_distros())
+    if distro:
+        try:  # the first command after boot starts the Linux VM, which can take a while
+            r = subprocess.run([wsl, "-e", "sh", "-c", "command -v rpcclient"], capture_output=True, timeout=60,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            out = wsl_text(r.stdout).strip()
+            if r.returncode == 0 and out.startswith("/"):
+                path = out.splitlines()[0].strip()
+        except (OSError, subprocess.TimeoutExpired):
+            path = None
     _WSL_CACHE.update(at=time.time(), path=path, distro=distro)
     return path
 
@@ -117,6 +118,35 @@ def _check_wsl_in_background() -> None:
         wsl_rpcclient(fresh=True)
     finally:
         _WSL_CACHE["checking"] = False
+
+
+def wsl_text(raw: bytes) -> str:
+    """wsl.exe prints UTF-16 unless WSL_UTF8=1; PowerShell's Tee-Object writes UTF-16 with a BOM."""
+    if raw.startswith(b"\xff\xfe"):
+        return raw[2:].decode("utf-16-le", "replace")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    if raw.count(b"\x00") > len(raw) // 4:
+        return raw.decode("utf-16-le", "replace").replace("\x00", "")
+    return raw.decode("utf-8", "replace")
+
+
+def parse_distros(text: str) -> list[str]:
+    """Names from `wsl -l -q`, skipping Docker Desktop's internal ones."""
+    return [n for n in (ln.strip() for ln in text.splitlines()) if n and not n.lower().startswith("docker-desktop")]
+
+
+def wsl_distros() -> list[str]:
+    """The same as wsl_distros_async, for the background check. `wsl -l -q` doesn't start the Linux VM, so it is quick."""
+    wsl = wsl_exe()
+    if not wsl:
+        return []
+    try:
+        r = subprocess.run([wsl, "-l", "-q"], capture_output=True, timeout=30, env={**os.environ, "WSL_UTF8": "1"},
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return parse_distros(wsl_text(r.stdout)) if r.returncode == 0 else []
 
 
 def forget_wsl() -> None:

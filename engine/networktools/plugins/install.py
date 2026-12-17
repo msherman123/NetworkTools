@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import os
 import shutil
+import tempfile
 from typing import Any
 
-from .. import addons, programs, winactions
+from .. import addons, config, programs, winactions
 from . import register
 from .base import Field, Tool, ToolError
 
@@ -38,12 +41,57 @@ def winget_found_existing(out: str) -> bool:
     return "already installed" in low or "found an existing package" in low or "no available upgrade" in low
 
 
-def wsl_install_argv() -> list[str]:
-    """wsl --install -d Ubuntu needs admin rights: Start-Process -Verb RunAs shows Windows' admin prompt and a
-    console window with the progress, then hands back the exit code."""
-    script = ("$p = Start-Process -FilePath wsl.exe -ArgumentList '--install','-d','Ubuntu' -Verb RunAs -Wait -PassThru; "
-              "exit $p.ExitCode")
+def wsl_install_argv(log_path: str) -> list[str]:
+    """wsl --install -d Ubuntu needs admin rights. Start-Process -Verb RunAs shows Windows' admin prompt and opens an
+    elevated PowerShell window that runs the install and copies everything wsl.exe prints into log_path, so this job
+    can show the real reason when it fails (an elevated window's output can't be read directly).
+    WSL_UTF8=1 makes wsl.exe print UTF-8 instead of UTF-16. --no-launch: Ubuntu's first start (choosing a user
+    name) happens when you open Ubuntu from the Start menu, not inside this window."""
+    inner = ("$env:WSL_UTF8 = '1'; "
+             f"& wsl.exe --install -d Ubuntu --no-launch 2>&1 | Tee-Object -FilePath '{log_path.replace(chr(39), chr(39) * 2)}'; "
+             "$code = $LASTEXITCODE; Write-Host ''; Write-Host 'This window closes in 15 seconds.'; Start-Sleep 15; exit $code")
+    encoded = base64.b64encode(inner.encode("utf-16-le")).decode("ascii")
+    script = ("try { $p = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass',"
+              f"'-EncodedCommand','{encoded}' -Verb RunAs -Wait -PassThru -ErrorAction Stop; exit $p.ExitCode }} "
+              "catch { Write-Output ('NT-ELEVATION-FAILED: ' + $_.Exception.Message); exit 1223 }")
     return ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]
+
+
+# What wsl.exe prints when an install fails, and what to do about it (first match wins).
+WSL_HINTS: list[tuple[str, str]] = [
+    (r"already exists|ERROR_ALREADY_EXISTS|is already installed", "already"),
+    (r"NT-ELEVATION-FAILED|canceled by the user|cancelled by the user",
+     "The admin prompt was declined or closed. Press Install WSL with Ubuntu again and choose Yes."),
+    (r"0x80370102|virtuali[sz]ation|HCS_E_HYPERV_NOT_INSTALLED",
+     "Hardware virtualization is off. Turn on Intel VT-x or AMD SVM in the PC's BIOS/UEFI settings, then try again."),
+    (r"0x8007019e|0x800701bc|Virtual Machine Platform|optional component|WslRegisterDistribution failed",
+     "A Windows feature WSL needs isn't active yet. Restart Windows, then press the button again."),
+    (r"restart|reboot", "Windows needs a restart to finish installing WSL. Restart, then press the button again."),
+    (r"0x80072ee[27]|0x80072efd|network|could not resolve|timed out",
+     "WSL couldn't download Ubuntu. Check the internet connection (or proxy), then try again."),
+    (r"0x80070422|Microsoft Store|store is (disabled|blocked)",
+     "WSL downloads Ubuntu through Microsoft Store, which looks disabled on this PC. Enable it or ask your administrator."),
+    (r"Invalid command line|Unknown option|--no-launch",
+     "This Windows has an old WSL. Update Windows (or install WSL from Microsoft Store), then try again."),
+]
+
+
+def explain_wsl(output: str) -> str:
+    """'already' when Ubuntu is already there, otherwise a sentence saying what to do ('' when nothing matched)."""
+    import re
+
+    for pattern, advice in WSL_HINTS:
+        if re.search(pattern, output, re.I):
+            return advice
+    return ""
+
+
+def read_wsl_log(path: str) -> str:
+    try:
+        with open(path, "rb") as f:
+            return programs.wsl_text(f.read())
+    except OSError:
+        return ""
 
 
 def rpcclient_wsl_argv(wsl: str) -> list[str]:
@@ -84,23 +132,7 @@ class InstallComponent(Tool):
     async def run(self, ctx, params: dict[str, Any]) -> str:
         item = params["item"]
         if item == "wsl":
-            if programs.wsl_exe() and programs.wsl_rpcclient(fresh=True):
-                return "WSL already has rpcclient. Nothing to install."
-            # What was there before decides what NetworkTools may later offer to uninstall
-            before = await asyncio.get_running_loop().run_in_executor(None, addons.wsl_distros)
-            had_wsl = await asyncio.get_running_loop().run_in_executor(None, addons.wsl_package_present)
-            if addons.has_distro(before, "Ubuntu"):
-                return ("WSL already has an Ubuntu distribution, so nothing was installed. Open Ubuntu once from the Start "
-                        "menu if you haven't, then install Samba tools in WSL.")
-            await ctx.log("Windows asks for admin rights, then a console window shows the WSL and Ubuntu install. "
-                          "This job waits for it. Windows may ask you to restart afterwards.")
-            code, out = await ctx.run_process(wsl_install_argv(), timeout=3600)
-            if code != 0:
-                raise ToolError(f"wsl --install ended with code {code}. If you said no to the admin prompt, run it again.")
-            addons.record(ctx.db, "wsl", kind="wsl", distro="Ubuntu", wsl_added=not had_wsl)
-            programs.forget_wsl()
-            return ("WSL with Ubuntu is installed. Restart Windows if it asked, open Ubuntu once from the Start menu to choose "
-                    "a user name, then install Samba tools in WSL.")
+            return await self._install_wsl(ctx)
         if item == "rpcclient_wsl":
             wsl = programs.wsl_exe()
             if not wsl:
@@ -138,6 +170,52 @@ class InstallComponent(Tool):
             raise ToolError(f"winget exited with code {code}. See the output above, or use the download link in Settings > Add-ons.")
         addons.record(ctx.db, item, **addons.winget_entry(item))
         return f"{SHORT[item]} installed. Restart NetworkTools if a tool still says it is missing."
+
+
+    async def _install_wsl(self, ctx) -> str:
+        wsl = programs.wsl_exe()
+        if wsl:
+            if programs.wsl_rpcclient(fresh=True):
+                return "WSL already has rpcclient. Nothing to install."
+            loop = asyncio.get_running_loop()
+            distros = [d for d in (await loop.run_in_executor(None, addons.wsl_distros) or [])
+                       if not d.lower().startswith("docker-desktop")]
+            if distros:
+                names = ", ".join(distros)
+                await ctx.log(f"WSL already has: {names}")
+                return (f"WSL is already installed with {names}, so there's nothing to install here. "
+                        "Next: Install Samba tools in WSL.")
+        # What was there before decides what NetworkTools may later offer to uninstall
+        had_wsl = await asyncio.get_running_loop().run_in_executor(None, addons.wsl_package_present)
+        fd, log_path = tempfile.mkstemp(prefix="wsl-install-", suffix=".log", dir=str(config.data_dir()))
+        os.close(fd)
+        await ctx.log("Windows asks for admin rights, then a PowerShell window shows the WSL and Ubuntu install. "
+                      "This job waits for it and shows what it printed.")
+        try:
+            code, out = await ctx.run_process(wsl_install_argv(log_path), timeout=3600)
+            text = read_wsl_log(log_path)
+        finally:
+            try:
+                os.remove(log_path)
+            except OSError:
+                pass
+        for line in text.splitlines():
+            if line.strip():
+                await ctx.log(f"wsl: {line.strip()}")
+        programs.forget_wsl()
+        advice = explain_wsl(text + "\n" + out)
+        if advice == "already":
+            return "Ubuntu is already installed in WSL. Next: Install Samba tools in WSL."
+        if code != 0:
+            last = next((ln.strip() for ln in reversed(text.splitlines()) if ln.strip()), "")
+            reason = f" wsl said: {last}" if last else ""
+            raise ToolError(f"wsl --install failed (code {code if code < 2**31 else code - 2**32}).{reason} "
+                            f"{advice or 'See the output above.'}".strip())
+        addons.record(ctx.db, "wsl", kind="wsl", distro="Ubuntu", wsl_added=not had_wsl)
+        if advice and "restart" in advice.lower():
+            return "WSL is installed but Windows needs a restart. Restart, open Ubuntu once from the Start menu, then install Samba tools in WSL."
+        return ("WSL with Ubuntu is installed. Restart Windows if it asked, open Ubuntu once from the Start menu to choose "
+                "a user name, then install Samba tools in WSL.")
 
 
 register(InstallComponent())
