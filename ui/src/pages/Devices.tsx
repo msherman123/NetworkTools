@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ago, api, del, Device, onEvent, patch, post } from "../api";
+import { isPinned, pinHost, unpinHost, useQuick } from "../quick";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { Skeleton } from "../shell";
@@ -10,9 +11,30 @@ import { Bars, Btn, Chip, deviceIcon, deviceName, Empty, FilterChip, PageHead, r
 
 const MEDIUMS = ["LAN", "Wi-Fi", "Bluetooth LE", "mDNS", "SSDP"];
 
+/** Open ports: a full port scan's results plus the quick check that discovery and Identify devices run. */
 export function openPorts(d: Device): { port: number; protocol: string; service: string; product: string }[] {
-  const s = d.extra?.services;
-  return Array.isArray(s) ? s.filter((p: any) => p && typeof p === "object" && typeof p.port === "number") : [];
+  const rows = (v: any) => (Array.isArray(v) ? v.filter((p: any) => p && typeof p === "object" && typeof p.port === "number") : []);
+  const full = rows(d.extra?.services);
+  const seen = new Set(full.map((p: any) => p.port));
+  return [...full, ...rows(d.extra?.quick_ports).filter((p: any) => !seen.has(p.port))].sort((a, b) => a.port - b.port);
+}
+
+export interface ConnectOption { key: string; label: string; icon: string; title: string; web?: { port: number; scheme: "http" | "https" }; route?: string }
+/** Ways to connect to a device, from its known open ports, most useful first. Empty when no ports are known. */
+export function connectOptions(d: Device): ConnectOption[] {
+  if (!d.ip) return [];
+  const ip = d.ip, ports = new Set(openPorts(d).map((p) => p.port)), out: ConnectOption[] = [];
+  const add = (p: number, key: string, label: string, icon: string, proto: string) =>
+    ports.has(p) && out.push({ key, label, icon, title: `${label} on port ${p}`, route: `connect/${proto}/${ip}/${p}` });
+  add(22, "ssh", "SSH", "terminal", "ssh");
+  add(3389, "rdp", "Remote Desktop", "monitor", "rdp");
+  for (const p of WEB_PORTS) if (ports.has(p) && !(p === 80 && ports.has(443))) { // 80 usually just redirects to 443
+    const scheme = [80, 8080, 5000, 8008].includes(p) ? "http" : "https";
+    out.push({ key: `web${p}`, label: [80, 443].includes(p) ? "Web page" : `Web :${p}`, icon: "external", title: `Open ${scheme}://${ip}:${p} in your browser`, web: { port: p, scheme } });
+  }
+  add(445, "smb", "File shares", "folder", "smb");
+  add(23, "telnet", "Telnet", "terminal", "telnet");
+  return out;
 }
 
 const WEB_PORTS = [443, 80, 8443, 8080, 5000, 5001, 8006, 9443];
@@ -24,6 +46,7 @@ export function webPort(d: Device): { port: number; scheme: "http" | "https" } |
 }
 
 export default function Devices({ arg }: { arg?: string }) {
+  useQuick(); // keeps the pin state fresh for the right-click menu
   const { go, toast, runTool } = useApp();
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [q, setQ] = useState(arg || "");
@@ -66,7 +89,8 @@ export default function Devices({ arg }: { arg?: string }) {
       ip && { icon: "scan", label: "Scan ports", onClick: () => runTool("port_scan", { target: ip }) },
       ip && web && { icon: "external", label: `Open web UI :${web.port}`, onClick: () => act(() => post("/api/connect", { kind: "web", host: ip, port: web.port, scheme: web.scheme }), "Opened the web UI in your browser") },
       "-",
-      { icon: "shield", label: d.owned ? "Remove the Mine label" : "Label as mine", onClick: () => act(() => patch(`/api/devices/${d.id}`, { owned: !d.owned }), d.owned ? "Label removed" : "Labelled as mine") },
+      ip && { icon: "pin", label: isPinned(ip) ? "Unpin from Quick connect" : "Pin to Quick connect", onClick: () => act(() => (isPinned(ip) ? unpinHost(ip) : pinHost(ip)), isPinned(ip) ? "Unpinned" : "Pinned to Quick connect on the Overview") },
+      { icon: "shield", label: d.owned ? "Unmark as known" : "Mark as known", title: "Known devices are no longer flagged as new", onClick: () => act(() => patch(`/api/devices/${d.id}`, { owned: !d.owned }), d.owned ? "No longer marked as known" : "Marked as known") },
       { icon: "edit", label: "Rename…", onClick: () => { setSelId(d.id); setTimeout(() => document.querySelector<HTMLInputElement>(".side .title-input")?.select(), 60); } },
       "-",
       ip && { icon: "copy", label: "Copy IP address", onClick: () => copy(ip, "IP address") },
@@ -108,7 +132,7 @@ export default function Devices({ arg }: { arg?: string }) {
                 {MEDIUMS.filter((m) => count(m) > 0).map((m) => (
                   <FilterChip key={m} label={m} on={medium === m} count={count(m)} onClick={() => setMedium(medium === m ? "" : m)} />
                 ))}
-                <FilterChip label="Mine" icon="shield" on={only === "owned"} count={devices.filter((d) => d.owned).length} onClick={() => setOnly(only === "owned" ? "" : "owned")} />
+                <FilterChip label="Known" icon="shield" on={only === "owned"} count={devices.filter((d) => d.owned).length} onClick={() => setOnly(only === "owned" ? "" : "owned")} />
                 <FilterChip label="New" on={only === "new"} count={devices.filter((d) => d.is_new).length} onClick={() => setOnly(only === "new" ? "" : "new")} />
               </span>}
               toolbar={<Search value={q} onChange={setQ} placeholder="Filter devices" />}
@@ -130,8 +154,8 @@ export default function Devices({ arg }: { arg?: string }) {
                 { key: "rssi", label: "Signal", value: (d) => d.rssi ?? "", render: (d) => <Bars rssi={d.rssi} /> },
                 { key: "last_seen", label: "Last seen", value: (d) => d.last_seen, render: (d) => <span className="muted nowrap">{ago(d.last_seen)}</span> },
                 { key: "first_seen", label: "First seen", hidden: true, value: (d) => d.first_seen, render: (d) => <span className="muted nowrap">{ago(d.first_seen)}</span> },
-                { key: "status", label: "Status", value: (d) => (d.owned ? "Mine" : d.is_new ? "New" : ""),
-                  render: (d) => d.owned ? <Chip tone="accent" icon="shield">Mine</Chip> : d.is_new ? <Chip tone="warn" title="Joined in the last hour, after the first discovery">New</Chip> : <span className="muted">—</span> },
+                { key: "status", label: "Status", value: (d) => (d.owned ? "Known" : d.is_new ? "New" : ""),
+                  render: (d) => d.owned ? <Chip tone="accent" icon="shield">Known</Chip> : d.is_new ? <Chip tone="warn" title="Joined in the last hour, after the first discovery">New</Chip> : <span className="muted">—</span> },
               ]} />
           </div>
           {sel && <Inspector key={sel.id} d={sel} onChanged={load} onClose={() => setSelId(null)} toast={toast} go={go} />}
@@ -171,8 +195,8 @@ function Inspector({ d, onChanged, onClose, toast, go }: { d: Device; onChanged:
       </div>
 
       <label className="check" title="A label for your own filtering; it changes nothing else">
-        <input type="checkbox" checked={d.owned} onChange={(e) => act(() => patch(`/api/devices/${d.id}`, { owned: e.target.checked }), e.target.checked ? "Labelled as mine" : "Label removed")} />
-        <span>Mine</span>
+        <input type="checkbox" checked={d.owned} onChange={(e) => act(() => patch(`/api/devices/${d.id}`, { owned: e.target.checked }), e.target.checked ? "Marked as known" : "No longer marked as known")} />
+        <span>Known device</span>
       </label>
 
       {d.ip && (

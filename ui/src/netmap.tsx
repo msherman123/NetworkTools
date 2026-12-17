@@ -27,7 +27,17 @@ export const catOf = (id: Category) => CATEGORIES.find((c) => c.id === id)!;
 const has = (s: string, words: string[]) => words.some((w) => s.includes(w));
 
 /** A best guess at what kind of device this is, from its type, maker and name. */
+/** The device's type for the map. A specific guess from its open ports (printer port, iPhone sync, cast, Remote
+ * Desktop…) wins; otherwise the maker and name decide, and a weaker port guess fills in what they can't place. */
 export function categorize(d: Device): Category {
+  const g = d.extra?.guess as { type?: Category; strong?: boolean } | null | undefined;
+  const known = g?.type && CATEGORIES.some((c) => c.id === g.type) ? g.type : null;
+  if (known && g!.strong) return known;
+  const base = baseCategory(d);
+  return base === "other" && known ? known : base;
+}
+
+function baseCategory(d: Device): Category {
   const k = (d.kind || "").toLowerCase();
   const v = (d.vendor || "").toLowerCase();
   const h = `${d.hostname || ""} ${d.name || ""}`.toLowerCase();
@@ -50,14 +60,14 @@ export function nodeIcon(d: Device, c: Category): string {
 }
 
 export type MapFilter = "all" | "mine" | "new" | "unlabelled";
-export type MapLayout = "radial" | "tiered";
+export type MapLayout = "islands" | "radial" | "tiered";
 export interface MapPrefs { layout: MapLayout; filter: MapFilter; addresses: boolean }
 export function useMapPrefs(): [MapPrefs, (p: Partial<MapPrefs>) => void] {
   const [p, setP] = useState<MapPrefs>(() => {
-    try { return { layout: "radial", filter: "all", addresses: true, ...JSON.parse(localStorage.getItem("nt-map") || "{}") }; }
-    catch { return { layout: "radial", filter: "all", addresses: true }; }
+    try { return { layout: "islands", filter: "all", addresses: true, ...JSON.parse(localStorage.getItem("nt-map2") || "{}") }; }
+    catch { return { layout: "islands", filter: "all", addresses: true }; }
   });
-  useEffect(() => { localStorage.setItem("nt-map", JSON.stringify(p)); }, [p]);
+  useEffect(() => { localStorage.setItem("nt-map2", JSON.stringify(p)); }, [p]);
   return [p, (x) => setP((c) => ({ ...c, ...x }))];
 }
 
@@ -71,10 +81,10 @@ interface Group { cat: Category; x: number; y: number; w: number; count: number 
 
 const MAX_NODES = 40;
 
-export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, onOpen, deviceMenu, canvasMenu, onMore }: {
+export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, onOpen, deviceMenu, canvasMenu, onMore, onFocus }: {
   devices: Device[]; pcIp: string; target?: string; prefs: MapPrefs;
   selected: number | null; onSelect: (id: number | null) => void; onOpen: (d: Device) => void;
-  deviceMenu: (d: Device) => MenuSpec; canvasMenu: () => MenuSpec; onMore: () => void;
+  deviceMenu: (d: Device) => MenuSpec; canvasMenu: () => MenuSpec; onMore: () => void; onFocus?: (c: Category) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(900);
@@ -87,11 +97,7 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
   }, []);
 
   // the gateway: a router-type device, else the network's .1 address
-  const gateway = useMemo(() => {
-    const base = target?.split("/")[0]?.split(".");
-    const dotOne = base && base.length === 4 ? `${base[0]}.${base[1]}.${base[2]}.${+base[3] + 1}` : null;
-    return devices.find((d) => /router|gateway/i.test(d.kind || "")) || devices.find((d) => d.ip && d.ip === dotOne) || null;
-  }, [devices, target]);
+  const gateway = useMemo(() => findGateway(devices, target), [devices, target]);
 
   const pass = (d: Device) => prefs.filter === "all" || (prefs.filter === "mine" && d.owned) || (prefs.filter === "new" && !!d.is_new) || (prefs.filter === "unlabelled" && !d.owned);
 
@@ -107,7 +113,7 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
     const perim = (r: { rx: number; ry: number }) => Math.PI * (3 * (r.rx + r.ry) - Math.sqrt((3 * r.rx + r.ry) * (r.rx + 3 * r.ry)));
     const outerCap = Math.floor((perim(outerR) * 0.9) / 124), innerCap = Math.floor((perim(innerR) * 0.8) / 124);
     const cap = prefs.layout === "tiered" ? others.length : Math.min(MAX_NODES, outerCap + innerCap) - (gateway ? 1 : 0);
-    // when not all fit, keep the ones that matter most (mine, new, named), then lay them out by type
+    // when not all fit, keep the ones that matter most (known, new, named), then lay them out by type
     const score = (x: { d: Device }) => (x.d.owned ? 4 : 0) + (x.d.is_new ? 2 : 0) + (realName(x.d) ? 1 : 0);
     const shown = others.length <= cap ? others
       : [...others].sort((a, b) => score(b) - score(a)).slice(0, Math.max(1, cap))
@@ -164,7 +170,7 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
           nodes.push(node);
         });
         if (row.items.length > fit) {
-          nodes.push({ key: `more${row.cat}`, x: firstX + fit * step, y: y + 17, icon: "more", name: `+${row.items.length - fit} more`, sub: catOf(row.cat).label, mono: false, tone: "more", size: 36 });
+          nodes.push({ key: `more${row.cat}`, x: firstX + fit * step, y: y + 17, icon: "more", name: `+${row.items.length - fit} more`, sub: catOf(row.cat).label, mono: false, tone: "more", size: 36, cat: row.cat });
         }
       });
       return { nodes, links, groups, h, rings, hidden };
@@ -223,10 +229,15 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
         {links.filter((l) => l.kind === "net").map((l, i) => <path key={`f${i}`} d={l.d} className="nm-flow" />)}
       </svg>
       {groups.map((g) => (
-        <div key={g.cat + g.x} className="nm-group" style={{ left: g.x, top: g.y, width: g.w }}>
-          {g.count < 0 ? <><span className="nm-swatch" style={{ background: "var(--accent)" }} />This PC</>
-            : <><span className="nm-swatch" style={{ background: catOf(g.cat).color }} />{catOf(g.cat).label}<b>{g.count}</b></>}
-        </div>
+        g.count < 0 || !onFocus
+          ? <div key={g.cat + g.x} className="nm-group" style={{ left: g.x, top: g.y, width: g.w }}>
+              {g.count < 0 ? <><span className="nm-swatch" style={{ background: "var(--accent)" }} />This PC</>
+                : <><span className="nm-swatch" style={{ background: catOf(g.cat).color }} />{catOf(g.cat).label}<b>{g.count}</b></>}
+            </div>
+          : <button key={g.cat + g.x} type="button" className="nm-group link" style={{ left: g.x, top: g.y, width: g.w }} title={`Open the ${catOf(g.cat).label} map`}
+              onClick={() => onFocus(g.cat)}>
+              <span className="nm-swatch" style={{ background: catOf(g.cat).color }} />{catOf(g.cat).label}<b>{g.count}</b><Icon name="chev" size={12} />
+            </button>
       ))}
       {nodes.map((n) => (
         <button key={n.key} type="button" title={n.title}
@@ -234,7 +245,7 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
           style={{ left: n.x, top: n.y }}
           onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(null)}
           onFocus={() => setHover(n.key)} onBlur={() => setHover(null)}
-          onClick={() => n.device ? onSelect(n.device.id === selected ? null : n.device.id) : n.tone === "more" ? onMore() : undefined}
+          onClick={() => n.device ? onSelect(n.device.id === selected ? null : n.device.id) : n.tone === "more" ? (onFocus && n.cat ? onFocus(n.cat) : onMore()) : undefined}
           onDoubleClick={() => n.device && onOpen(n.device)}
           {...(n.device ? ctxMenu(() => deviceMenu(n.device!)) : {})}>
           <span className="nm-dot" style={{ width: n.size, height: n.size }}>
@@ -254,10 +265,10 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
   );
 }
 
-const ipNum = (ip: string | null) => (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip.split(".").reduce((s, x) => s * 256 + +x, 0) : 4e9);
+export const ipNum = (ip: string | null) => (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip.split(".").reduce((s, x) => s * 256 + +x, 0) : 4e9);
 
 /** A gentle curve from the hub to a node, bowing the same way round the ring. */
-function curve(x1: number, y1: number, x2: number, y2: number) {
+export function curve(x1: number, y1: number, x2: number, y2: number) {
   const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
   const dx = x2 - x1, dy = y2 - y1;
   const k = 0.12;
@@ -270,23 +281,30 @@ export function MapLegend() {
     <div className="nm-legend">
       <span><i className="lg pc" />This PC</span>
       <span><i className="lg gw" />Gateway</span>
-      <span><i className="lg ok" />Mine</span>
+      <span><i className="lg ok" />Known</span>
       <span><i className="lg warn" />New</span>
       <span><i className="lg neutral" />Other</span>
     </div>
   );
 }
 
-/** Radial or Tiered. */
+/** Islands, Radial or Tiered. */
 export function LayoutToggle({ value, onChange }: { value: MapLayout; onChange: (v: MapLayout) => void }) {
+  const L: [MapLayout, string, string][] = [["islands", "overview", "Islands: one group per device type"], ["radial", "broadcast", "Radial: rings around the gateway"], ["tiered", "columns", "Tiered: a row per device type"]];
   return (
     <div className="seg" role="tablist" aria-label="Map layout">
-      {(["radial", "tiered"] as const).map((l) => (
-        <button key={l} role="tab" aria-selected={value === l} className={value === l ? "on" : ""} onClick={() => onChange(l)}
-          title={l === "radial" ? "Radial: the gateway in the middle" : "Tiered: grouped by device type"} aria-label={l === "radial" ? "Radial layout" : "Tiered layout"}>
-          <Icon name={l === "radial" ? "broadcast" : "columns"} size={15} />
+      {L.map(([l, icon, t]) => (
+        <button key={l} role="tab" aria-selected={value === l} className={value === l ? "on" : ""} onClick={() => onChange(l)} title={t} aria-label={t}>
+          <Icon name={icon} size={15} />
         </button>
       ))}
     </div>
   );
+}
+
+/** The gateway: a router-type device, else the network's .1 address. */
+export function findGateway(devices: Device[], target?: string): Device | null {
+  const base = target?.split("/")[0]?.split(".");
+  const dotOne = base && base.length === 4 ? `${base[0]}.${base[1]}.${base[2]}.${+base[3] + 1}` : null;
+  return devices.find((d) => /router|gateway/i.test(d.kind || "")) || devices.find((d) => d.ip && d.ip === dotOne) || null;
 }
