@@ -17,8 +17,8 @@ import Processes from "./pages/Processes";
 import Monitor from "./pages/Monitor";
 import Tools, { SectionLanding } from "./pages/Tools";
 import Jobs from "./pages/Jobs";
-import Owned from "./pages/Owned";
 import Settings from "./pages/Settings";
+import { Welcome } from "./welcome";
 
 /** A section of the Tools area, as the engine describes it (GET /api/sections). */
 export interface Section {
@@ -32,7 +32,7 @@ interface Ctx {
   appearance: ReturnType<typeof useAppearance>; openPalette: (q?: string) => void;
   runTool: (id: string, params: Record<string, any>, autorun?: boolean) => void;
   favorites: ReturnType<typeof useFavorites>; network: ReturnType<typeof useActiveNetwork>;
-  setTrail: (label: string | null) => void; openShortcuts: () => void;
+  setTrail: (label: string | null) => void; openShortcuts: () => void; rail: boolean; setRail: (on: boolean) => void;
 }
 export const AppCtx = createContext<Ctx>(null as any);
 export const useApp = () => useContext(AppCtx);
@@ -44,7 +44,8 @@ export const MAIN_NAV: [string, string, string][] = [
 ];
 /** The sidebar's top group under two small headings (Network, Investigate). */
 export const NAV_GROUPS: [string, [string, string, string][]][] = [["Network", MAIN_NAV.slice(0, 4)], ["Investigate", MAIN_NAV.slice(4)]];
-export const FOOT_NAV: [string, string, string][] = [["jobs", "Run history", "jobs"], ["owned", "My networks", "shield"], ["settings", "Settings", "settings"]];
+// "My networks" now lives in Settings > Networks; old #/owned links still land there
+export const FOOT_NAV: [string, string, string][] = [["jobs", "Run history", "jobs"], ["settings", "Settings", "settings"]];
 export const TITLES: Record<string, string> = { overview: "Overview", devices: "Devices", connect: "Connect", investigate: "Host dossier",
   tools: "Tools", section: "Tools", connections: "Connections", processes: "Processes", monitor: "Monitor", jobs: "Run history", owned: "My networks", settings: "Settings" };
 
@@ -58,6 +59,7 @@ export const sectionHref = (s: Section) => { const t = lastTab(s); return t ? `#
 function route(): [string, string] {
   const [page, ...rest] = location.hash.replace(/^#\/?/, "").split("/");
   const arg = rest.join("/");
+  if (page === "owned") return ["settings", "networks"];
   return [TITLES[page] ? page : "overview", arg ? decodeURIComponent(arg) : ""];
 }
 
@@ -179,7 +181,7 @@ export default function App() {
   const gPressed = useRef(0);
   useEffect(() => {
     const JUMP: Record<string, string> = { o: "overview", d: "devices", c: "connections", p: "processes", i: "investigate", m: "monitor", n: "connect",
-      t: "tools", h: "jobs", w: "owned", s: "settings" };
+      t: "tools", h: "jobs", w: "settings/networks", s: "settings" };
     const f = (e: globalThis.KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => (p === null ? "" : null)); return; }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "b") { e.preventDefault(); setRailState((r) => { localStorage.setItem("nt-rail", r ? "0" : "1"); return !r; }); return; }
@@ -201,7 +203,7 @@ export default function App() {
 
   const activeSection = page === "tools" ? layout.sectionOf(arg) : page === "section" ? layout.all.find((s) => s.id === arg) : undefined;
   const Page = { overview: Overview, devices: Devices, connect: Connect, investigate: Investigate, connections: Connections, processes: Processes, monitor: Monitor,
-    tools: Tools, section: SectionLanding, jobs: Jobs, owned: Owned, settings: Settings }[page]!;
+    tools: Tools, section: SectionLanding, jobs: Jobs, settings: Settings }[page]!;
 
   // Breadcrumbs: Tools / DNS / Propagation, Devices / Archer GE650 …
   // Every segment but the last is a link. A segment on this same page closes the details opened after it
@@ -254,7 +256,7 @@ export default function App() {
 
   return (
     <AppCtx.Provider value={{ go, toast, status, refreshStatus, theme: appearance.active, setTheme, tools, layout, appearance,
-      openPalette: (q = "") => setPalette(q), runTool, favorites, network, setTrail, openShortcuts: () => setShortcuts(true) }}>
+      openPalette: (q = "") => setPalette(q), runTool, favorites, network, setTrail, openShortcuts: () => setShortcuts(true), rail, setRail }}>
       <div className={`app ${rail ? "rail" : ""}`}>
         <nav className="sidebar" aria-label="Main" {...ctxMenu(() => ({ label: "Sidebar", items: [railItem] }))}>
           <div className="brand-row">
@@ -328,6 +330,7 @@ export default function App() {
       </div>
       {palette !== null && <Palette initial={palette} onClose={() => setPalette(null)} />}
       {shortcuts && <Shortcuts onClose={() => setShortcuts(false)} />}
+      <Welcome />
       <MenuHost />
       <AddrContextMenus />
       {toastMsg && <div className="toast" role="status" style={{ borderColor: toastMsg.tone === "bad" ? "var(--bad)" : "var(--border2)" }}>{toastMsg.msg}</div>}

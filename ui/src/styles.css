@@ -1384,3 +1384,71 @@ button.nm-group.link:hover, button.nm-group.link:focus-visible { color: var(--ac
 .sm-empty { padding: 40px; text-align: center; }
 .ov-panel-ports { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; font-size: 12px; }
 .ov-panel-connect { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+
+/* Settings in the Windows 11 pattern (review item 6): categories on the left, one column of setting rows,
+   each row an icon, a title and a description, with its control on the right. Expanders fold details out underneath. */
+.settings { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--sp-8); align-items: start; }
+.settings-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
+.settings-nav .settings-find { width: auto; margin-bottom: var(--sp-3); }
+.settings-nav a { position: relative; display: flex; align-items: center; gap: var(--sp-3); height: 36px; padding: 0 var(--sp-3); border-radius: 6px; color: var(--text2); text-decoration: none; }
+.settings-nav a:hover { background: var(--surface2); color: var(--text); }
+.settings-nav a.active { background: var(--nav-sel, var(--sel, var(--surface2))); color: var(--text); font-weight: 600; }
+.settings-nav a.active::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--accent); }
+.settings-body { max-width: 960px; display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+.settings-title { margin: 0; font-size: var(--fs-subtitle); font-weight: 600; letter-spacing: -.01em; }
+.settings-sub { margin: calc(-1 * var(--sp-5)) 0 0; color: var(--text2); }
+.sgroup { display: flex; flex-direction: column; gap: var(--sp-2); }
+.sgroup-title { margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: 600; color: var(--text); }
+.sgroup-rows { display: flex; flex-direction: column; gap: var(--sp-1); }
+.sgroup-rows > .card { margin: 0; }
+.srow { display: flex; align-items: center; gap: var(--sp-4); min-height: 64px; padding: var(--sp-3) var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.srow-icon { flex: none; width: 20px; display: inline-flex; color: var(--text2); }
+.srow-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.srow-text b { font-weight: 500; }
+.srow-text small { color: var(--text3); font-size: var(--fs-caption); }
+.srow-ctl { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 55%; }
+.srow-x > .srow { padding-right: var(--sp-2); }
+.srow-x.open > .srow { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.srow-hit { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-4); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.srow-chev .chev { display: inline-flex; transition: transform .15s; }
+.srow-chev .chev.open { transform: rotate(90deg); }
+.srow-body { padding: var(--sp-4) var(--sp-4) var(--sp-4) calc(var(--sp-4) * 2 + 20px); background: var(--surface); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 8px 8px; }
+.srow-body .themes { margin-bottom: 0; }
+.srow:hover, .srow-x:hover > .srow { border-color: var(--border2); }
+@media (max-width: 900px) {
+  .settings { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+  .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .settings-nav .settings-find { width: 100%; }
+  .srow { flex-wrap: wrap; }
+  .srow-ctl { max-width: none; }
+}
+
+/* Windows-style switch */
+.toggle { display: inline-flex; align-items: center; gap: var(--sp-3); cursor: pointer; position: relative; }
+.toggle input { position: absolute; opacity: 0; width: 40px; height: 20px; right: 0; margin: 0; cursor: pointer; }
+.toggle-state { color: var(--text2); min-width: 22px; text-align: right; }
+.toggle-track { width: 40px; height: 20px; border-radius: 10px; border: 1px solid var(--text3); background: transparent; display: inline-flex; align-items: center; padding: 0 3px; transition: background .15s, border-color .15s; }
+.toggle-knob { width: 12px; height: 12px; border-radius: 50%; background: var(--text2); transition: transform .15s, background .15s; }
+.toggle input:checked + .toggle-track { background: var(--btn); border-color: var(--btn); }
+.toggle input:checked + .toggle-track .toggle-knob { transform: translateX(20px); background: var(--btn-text); }
+.toggle input:focus-visible + .toggle-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* first-run welcome */
+.welcome-scrim { align-items: center; padding-top: var(--sp-4); z-index: 60; }
+.dialog.welcome { width: min(720px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-6); }
+.welcome-head { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.welcome-head .brand-mark { flex: none; margin-top: 4px; }
+.welcome-head h2 { margin: 2px 0 0; font-size: var(--fs-subtitle); font-weight: 600; }
+.welcome-head small { font-size: var(--fs-caption); }
+.themes.sm { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+.themes.sm .theme-prev { height: 72px; }
+.welcome-opt { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; }
+.welcome-opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.welcome-opt .grow { display: flex; flex-direction: column; min-width: 0; }
+.welcome-opt small { font-size: var(--fs-caption); }
+.welcome-foot { display: flex; align-items: center; gap: var(--sp-3); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
+.welcome-dots { display: inline-flex; gap: 6px; }
+.welcome-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--border2); }
+.welcome-dots i.on { background: var(--accent); width: 20px; border-radius: 4px; }
+.welcome-dots i.done { background: var(--accent); opacity: .5; }
+.welcome-head .grow, .welcome-foot .grow { flex: 1; min-width: 0; }
