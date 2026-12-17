@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { ago, api, del, Device, Job, onEvent, patch, post } from "../api";
+import { isPinned, pinHost, unpinHost, useQuick } from "../quick";
 import { useApp } from "../App";
 import { Icon } from "../icons";
 import { Skeleton } from "../shell";
@@ -19,6 +20,7 @@ export const SEV_TONE: Record<string, Tone> = { critical: "bad", high: "bad", me
 
 /** Everything both Overview designs show: data, actions and right-click menus. Null until the first load. */
 export function useOverview() {
+  useQuick(); // pins and recent connections, for the right-click menu and Quick connect
   const { go, toast, status, runTool, network, tools } = useApp();
   const [o, setO] = useState<any>(null);
   const [devices, setDevices] = useState<Device[]>([]);
@@ -79,7 +81,8 @@ export function useOverview() {
       ip && { icon: "pulse", label: "Ping", onClick: () => runTool("ping", { host: ip }) },
       ip && web && { icon: "external", label: `Open web UI :${web.port}`, onClick: () => act(() => post("/api/connect", { kind: "web", host: ip, port: web.port, scheme: web.scheme }), "Opened the web UI in your browser") },
       "-",
-      { icon: "shield", label: d.owned ? "Remove the Mine label" : "Label as mine", onClick: () => act(() => patch(`/api/devices/${d.id}`, { owned: !d.owned }), d.owned ? "Label removed" : "Labelled as mine") },
+      ip && { icon: "pin", label: isPinned(ip) ? "Unpin from Quick connect" : "Pin to Quick connect", onClick: () => act(() => (isPinned(ip) ? unpinHost(ip) : pinHost(ip)), isPinned(ip) ? "Unpinned" : "Pinned to Quick connect on the Overview") },
+      { icon: "shield", label: d.owned ? "Unmark as known" : "Mark as known", title: "Known devices are no longer flagged as new", onClick: () => act(() => patch(`/api/devices/${d.id}`, { owned: !d.owned }), d.owned ? "No longer marked as known" : "Marked as known") },
       { icon: "devices", label: "Show on the Devices page", onClick: () => go(`devices/${encodeURIComponent(ip || d.mac || deviceName(d))}`) },
       "-",
       ip && { icon: "copy", label: "Copy IP address", onClick: () => copy(ip, "IP address") },
@@ -97,9 +100,9 @@ export function useOverview() {
     { label: "Tiered by type", checked: prefs.layout === "tiered", onClick: () => setPrefs({ layout: "tiered" }) },
     "-", { heading: "Show" },
     { label: "All devices", checked: prefs.filter === "all", onClick: () => setPrefs({ filter: "all" }) },
-    { label: "Mine", checked: prefs.filter === "mine", onClick: () => setPrefs({ filter: "mine" }) },
+    { label: "Known", checked: prefs.filter === "mine", onClick: () => setPrefs({ filter: "mine" }) },
     { label: "New", checked: prefs.filter === "new", onClick: () => setPrefs({ filter: "new" }) },
-    { label: "Not labelled", checked: prefs.filter === "unlabelled", onClick: () => setPrefs({ filter: "unlabelled" }) },
+    { label: "Not known yet", checked: prefs.filter === "unlabelled", onClick: () => setPrefs({ filter: "unlabelled" }) },
     "-",
     { label: "Show addresses", checked: prefs.addresses, onClick: () => setPrefs({ addresses: !prefs.addresses }) },
   ] });
@@ -144,7 +147,7 @@ export function useOverview() {
 
   const cells = [
     { icon: "devices", label: "Devices", v: here.length, sub: newHere.length ? `+${newHere.length} new` : target ? `on ${target}` : "known", tone: newHere.length ? "warn" : "", href: "devices" },
-    { icon: "shield", label: "Labelled mine", v: mineHere, sub: here.length ? `${Math.round((mineHere / here.length) * 100)}% of this network` : "none yet", tone: "", href: "owned", pct: here.length ? mineHere / here.length : 0 },
+    { icon: "shield", label: "Known", v: mineHere, sub: here.length ? `${Math.round((mineHere / here.length) * 100)}% of this network` : "none yet", tone: "", href: "owned", pct: here.length ? mineHere / here.length : 0 },
     { icon: "connections", label: "Connections", v: o.connections.established, sub: `${o.connections.external ?? 0} to the internet`, tone: "", href: "connections" },
     { icon: "broadcast", label: "Listening ports", v: o.connections.listening, sub: "on this PC", tone: "", href: "connections" },
     { icon: "bell", label: "Alerts", v: o.alerts || 0, sub: o.alerts ? "unread" : "all clear", tone: o.alerts ? "warn" : "ok", href: "monitor" },
@@ -173,7 +176,7 @@ export function DevicePanel({ d, onClose, menu, onConnect, onDossier, onScan, on
           <div className={`ov-panel-name ${named ? "" : "mono"}`}>{named || deviceName(d)}</div>
           <div className="row" style={{ gap: 6, marginTop: 4 }}>
             <Chip sm>{catOf(c).label}</Chip>
-            {d.owned && <Chip sm tone="ok" icon="shield">Mine</Chip>}
+            {d.owned && <Chip sm tone="ok" icon="shield">Known</Chip>}
             {d.is_new && <Chip sm tone="warn">New</Chip>}
           </div>
         </div>
@@ -186,7 +189,7 @@ export function DevicePanel({ d, onClose, menu, onConnect, onDossier, onScan, on
         <Btn kind="primary" sm icon="connect" onClick={onConnect} disabled={!d.ip}>Connect</Btn>
         <Btn sm icon="investigate" onClick={onDossier} disabled={!d.ip}>Dossier</Btn>
         <Btn sm icon="scan" onClick={onScan} disabled={!d.ip}>Scan ports</Btn>
-        <Btn sm kind="ghost" icon="shield" onClick={onMine}>{d.owned ? "Remove Mine" : "Label as mine"}</Btn>
+        <Btn sm kind="ghost" icon="shield" onClick={onMine}>{d.owned ? "Unmark as known" : "Mark as known"}</Btn>
       </div>
     </aside>
   );

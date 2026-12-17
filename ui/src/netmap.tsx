@@ -103,7 +103,7 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
     const perim = (r: { rx: number; ry: number }) => Math.PI * (3 * (r.rx + r.ry) - Math.sqrt((3 * r.rx + r.ry) * (r.rx + 3 * r.ry)));
     const outerCap = Math.floor((perim(outerR) * 0.9) / 124), innerCap = Math.floor((perim(innerR) * 0.8) / 124);
     const cap = prefs.layout === "tiered" ? others.length : Math.min(MAX_NODES, outerCap + innerCap) - (gateway ? 1 : 0);
-    // when not all fit, keep the ones that matter most (mine, new, named), then lay them out by type
+    // when not all fit, keep the ones that matter most (known, new, named), then lay them out by type
     const score = (x: { d: Device }) => (x.d.owned ? 4 : 0) + (x.d.is_new ? 2 : 0) + (realName(x.d) ? 1 : 0);
     const shown = others.length <= cap ? others
       : [...others].sort((a, b) => score(b) - score(a)).slice(0, Math.max(1, cap))
@@ -266,7 +266,7 @@ export function MapLegend() {
     <div className="nm-legend">
       <span><i className="lg pc" />This PC</span>
       <span><i className="lg gw" />Gateway</span>
-      <span><i className="lg ok" />Mine</span>
+      <span><i className="lg ok" />Known</span>
       <span><i className="lg warn" />New</span>
       <span><i className="lg neutral" />Other</span>
     </div>
