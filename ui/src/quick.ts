@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { api, del, put } from "./api";
 
 /** Quick connect pins and recent connections, kept by the engine (settings table) and shared by every page. */
-export interface QuickSlot { host: string; pinned: boolean; last: { kind: string; port: number | null; user: string; ts: number } | null }
-export interface QuickState { pins: string[]; slots: QuickSlot[]; max: number }
+export interface QuickLast { host?: string; kind: string; port: number | null; user: string; ts: number }
+export interface QuickSlot { host: string; pinned: boolean; last: QuickLast | null }
+/** recent: every host connected to, one entry each, newest first (up to 30). slots: what Quick connect shows. */
+export interface QuickState { pins: string[]; slots: QuickSlot[]; recent: (QuickLast & { host: string })[]; max: number }
 
-let cur: QuickState = { pins: [], slots: [], max: 6 };
+let cur: QuickState = { pins: [], slots: [], recent: [], max: 6 };
 const subs = new Set<(s: QuickState) => void>();
 export function refreshQuick() {
   return api<QuickState>("/api/quick").then((s) => { cur = s; subs.forEach((f) => f(s)); return s; }).catch(() => cur);

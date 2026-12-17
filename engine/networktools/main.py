@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, quickconnect, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, quickconnect, recovery, savedsessions, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
 from . import addons, programs, progpaths, pulse
 from .db import Database
 from .plugins import base as plugin_base
@@ -786,6 +786,57 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     def quick_forget(host: str) -> dict[str, bool]:
         quickconnect.forget(state.db, host)
         return {"removed": True}
+
+    # ---- Connect: saved sessions in folders (never holds passwords) ---------------------------------
+    def _saved(fn, *args):
+        try:
+            return fn(state.db, *args)
+        except KeyError:
+            raise HTTPException(404, "No such saved session") from None
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/saved-sessions")
+    def saved_list() -> dict[str, Any]:
+        return savedsessions.state(state.db)
+
+    @app.post("/api/saved-sessions")
+    def saved_create(body: dict[str, Any]) -> dict[str, Any]:
+        return _saved(savedsessions.save, {k: v for k, v in body.items() if k != "id"})
+
+    @app.put("/api/saved-sessions/{sid}")
+    def saved_update(sid: str, body: dict[str, Any]) -> dict[str, Any]:
+        return _saved(savedsessions.save, body | {"id": sid})
+
+    @app.delete("/api/saved-sessions/{sid}")
+    def saved_delete(sid: str) -> dict[str, bool]:
+        savedsessions.delete(state.db, sid)
+        return {"removed": True}
+
+    @app.post("/api/saved-sessions/{sid}/used")
+    def saved_used(sid: str) -> dict[str, bool]:
+        savedsessions.touch(state.db, sid)
+        return {"ok": True}
+
+    @app.post("/api/saved-sessions/import")
+    def saved_import(body: dict[str, Any]) -> dict[str, int]:
+        items = body.get("sessions")
+        if not isinstance(items, list):
+            raise HTTPException(400, "sessions must be a list")
+        return {"imported": savedsessions.import_many(state.db, [x for x in items if isinstance(x, dict)][:200])}
+
+    @app.post("/api/session-folders")
+    def folder_add(body: dict[str, Any]) -> dict[str, Any]:
+        return {"folders": _saved(savedsessions.add_folder, body.get("name", ""))}
+
+    @app.put("/api/session-folders")
+    def folder_rename(body: dict[str, Any]) -> dict[str, bool]:
+        _saved(savedsessions.rename_folder, body.get("old", ""), body.get("new", ""))
+        return {"ok": True}
+
+    @app.delete("/api/session-folders")
+    def folder_delete(name: str) -> dict[str, int]:
+        return {"moved": savedsessions.delete_folder(state.db, name)}
 
     # ---- SFTP / SCP (Utilities > SFTP / SCP) --------------------------------------------------------
     async def _xfer(fn, *args):
