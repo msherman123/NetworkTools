@@ -5,9 +5,9 @@ import { useApp } from "../App";
 import { Icon } from "../icons";
 import { Skeleton } from "../shell";
 import { ctxMenu, MenuSpec, openMenu } from "../menu";
-import { categorize, CATEGORIES, catOf, nodeIcon, useMapPrefs } from "../netmap";
+import { categorize, Category, CATEGORIES, catOf, nodeIcon, useMapPrefs } from "../netmap";
 import { Btn, Chip, deviceName, inCidr, realName, Tile, Tone } from "../ui";
-import { webPort } from "./Devices";
+import { connectOptions, ConnectOption, openPorts, webPort } from "./Devices";
 import OverviewB from "./OverviewB";
 
 /* Overview: the network at a glance.
@@ -28,6 +28,7 @@ export function useOverview() {
   const [mon, setMon] = useState<any[] | null>(null);
   const [prefs, setPrefs] = useMapPrefs();
   const [selId, setSelId] = useState<number | null>(null);
+  const [focus, setFocus] = useState<Category | null>(null); // a section of the map opened up, or null for the whole map
 
   const load = useCallback(() => {
     api("/api/overview").then(setO).catch(() => {});
@@ -69,13 +70,27 @@ export function useOverview() {
   const act = (fn: () => Promise<any>, ok: string) => fn().then(() => { toast(ok); load(); }).catch((e: any) => toast(e.message, "bad"));
   const copy = (v: string, what: string) => { navigator.clipboard.writeText(v); toast(`Copied the ${what}`); };
   const connect = (d: Device) => d.ip && go(`connect/${encodeURIComponent(d.ip)}`);
+  // a port-based connect button: web pages open in the browser, the rest open Connect on the right protocol and port
+  const connectOpt = (d: Device, o: ConnectOption) => {
+    if (!d.ip) return;
+    if (o.web) act(() => post("/api/connect", { kind: "web", host: d.ip, port: o.web!.port, scheme: o.web!.scheme }), "Opened the web page in your browser");
+    else if (o.route) go(o.route);
+  };
+  const identify = (ds: Device[]) => {
+    const ips = ds.map((d) => d.ip).filter(Boolean);
+    if (!ips.length) return;
+    post("/api/jobs", { tool: "identify_devices", params: { target: ips.join(", ") } })
+      .then(() => toast(`Identifying ${ips.length} device${ips.length === 1 ? "" : "s"}. The map updates when it finishes.`))
+      .catch((e: any) => toast(e.message, "bad"));
+  };
 
   // right-click on a device anywhere on this page (map node, attention item): the same actions as on the Devices page
   const deviceMenu = (d: Device): MenuSpec => {
     const ip = d.ip, web = webPort(d);
     return { label: `Actions for ${deviceName(d)}`, head: deviceName(d), width: 240, items: [
       { icon: "info", label: selId === d.id ? "Hide details" : "Details", onClick: () => setSelId(selId === d.id ? null : d.id) },
-      ip && { icon: "connect", label: "Connect", hint: "Double-click", onClick: () => connect(d) },
+      ...(connectOptions(d).length ? connectOptions(d).map((o) => ({ icon: o.icon, label: o.label, title: o.title, onClick: () => connectOpt(d, o) }))
+        : [ip && { icon: "connect", label: "Connect", hint: "Double-click", onClick: () => connect(d) }]),
       ip && { icon: "investigate", label: "Host dossier", onClick: () => go(`investigate/${encodeURIComponent(ip)}`) },
       ip && { icon: "scan", label: "Scan ports", onClick: () => runTool("port_scan", { target: ip }) },
       ip && { icon: "pulse", label: "Ping", onClick: () => runTool("ping", { host: ip }) },
@@ -94,6 +109,7 @@ export function useOverview() {
   };
   // right-click on the empty map: layout, filter and labels, plus a rescan
   const canvasMenu = (): MenuSpec => ({ label: "Map options", head: "Network map", width: 240, items: [
+    focus && { icon: "back", label: "Back to the network map", hint: "Esc", onClick: () => setFocus(null) },
     { icon: "refresh", label: "Scan network", onClick: runDiscovery },
     "-", { heading: "Layout" },
     { label: "Radial", checked: prefs.layout === "radial", onClick: () => setPrefs({ layout: "radial" }) },
@@ -152,14 +168,17 @@ export function useOverview() {
     { icon: "broadcast", label: "Listening ports", v: o.connections.listening, sub: "on this PC", tone: "", href: "connections" },
     { icon: "bell", label: "Alerts", v: o.alerts || 0, sub: o.alerts ? "unread" : "all clear", tone: o.alerts ? "warn" : "ok", href: "monitor" },
   ];
-  return { o, devices, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere, mineHere,
+  return { focus, setFocus, connectOpt, identify, o, devices, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere, mineHere,
     serious, runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, mediums, cells, load,
     go, runTool, status };
 }
 
 /** The selected map node: key facts and the main actions, over the right edge of the map. */
-export function DevicePanel({ d, onClose, menu, onConnect, onDossier, onScan, onMine, inline }: {
-  inline?: boolean; d: Device; onClose: () => void; menu: (d: Device) => MenuSpec; onConnect: () => void; onDossier: () => void; onScan: () => void; onMine: () => void }) {
+export function DevicePanel({ d, onClose, menu, onConnect, onConnectOpt, onDossier, onScan, onMine, inline }: {
+  inline?: boolean; d: Device; onClose: () => void; menu: (d: Device) => MenuSpec; onConnect: () => void; onConnectOpt?: (o: ConnectOption) => void;
+  onDossier: () => void; onScan: () => void; onMine: () => void }) {
+  const opts = onConnectOpt ? connectOptions(d) : [];
+  const ports = openPorts(d);
   useEffect(() => { const f = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", f); return () => removeEventListener("keydown", f); }, [onClose]);
   const c = categorize(d);
   const named = realName(d);
@@ -185,8 +204,20 @@ export function DevicePanel({ d, onClose, menu, onConnect, onDossier, onScan, on
       <dl className="kv ov-kv">
         {rows.filter(([, v]) => v).map(([k, v, mono]) => <Fragment key={k}><dt>{k}</dt><dd className={mono ? "mono" : ""}>{v}</dd></Fragment>)}
       </dl>
+      {ports.length > 0 && (
+        <div className="ov-panel-ports"><span className="muted">Open ports</span>
+          <div className="sm-ports">{ports.map((p) => <span key={p.port} className="sm-port" title={p.product || p.service}>{p.port}<i>{p.service}</i></span>)}</div>
+        </div>
+      )}
+      {d.extra?.guess?.why && <div className="sm-why" style={{ margin: "0 0 12px" }}><Icon name="info" size={12} />{d.extra.guess.why}</div>}
+      {opts.length > 0 && (
+        <div className="ov-panel-connect">
+          {opts.map((o, i) => <Btn key={o.key} sm kind={i === 0 ? "primary" : undefined} icon={o.icon} title={o.title} onClick={() => onConnectOpt!(o)}>{o.label}</Btn>)}
+        </div>
+      )}
       <div className="ov-panel-actions">
-        <Btn kind="primary" sm icon="connect" onClick={onConnect} disabled={!d.ip}>Connect</Btn>
+        {opts.length === 0 && <Btn kind="primary" sm icon="connect" onClick={onConnect} disabled={!d.ip}>Connect</Btn>}
+        {opts.length > 0 && <Btn sm kind="ghost" icon="connect" onClick={onConnect} disabled={!d.ip} title="Open Connect with this address">More…</Btn>}
         <Btn sm icon="investigate" onClick={onDossier} disabled={!d.ip}>Dossier</Btn>
         <Btn sm icon="scan" onClick={onScan} disabled={!d.ip}>Scan ports</Btn>
         <Btn sm kind="ghost" icon="shield" onClick={onMine}>{d.owned ? "Unmark as known" : "Mark as known"}</Btn>

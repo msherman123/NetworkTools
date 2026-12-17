@@ -30,9 +30,9 @@ function ring(i: number, k: number, d: number): [number, number] {
   return [d * Math.cos(a), d * Math.sin(a) - 6];
 }
 
-export function IslandMap({ devices, pcIp, target, prefs, selected, onSelect, onOpen, deviceMenu, canvasMenu, onMore, height = 480 }: {
+export function IslandMap({ devices, pcIp, target, prefs, selected, onSelect, onOpen, deviceMenu, canvasMenu, onMore, onFocus, height = 480 }: {
   devices: Device[]; pcIp: string; target?: string; prefs: MapPrefs; selected: number | null; onSelect: (id: number | null) => void;
-  onOpen: (d: Device) => void; deviceMenu: (d: Device) => MenuSpec; canvasMenu: () => MenuSpec; onMore: () => void; height?: number;
+  onOpen: (d: Device) => void; deviceMenu: (d: Device) => MenuSpec; canvasMenu: () => MenuSpec; onMore: () => void; onFocus?: (c: Category) => void; height?: number;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(800);
@@ -131,20 +131,25 @@ export function IslandMap({ devices, pcIp, target, prefs, selected, onSelect, on
         <path d={`M${cx},56 L${cx},${gw.y - gw.size / 2 - 6}`} className="nm-flow" />
         {links.map((l, i) => <path key={i} d={l.d} className={`isl-link ${hotCat === l.cat ? "lit" : ""}`} style={{ stroke: l.color }} />)}
         {islands.map((i) => (
-          <circle key={i.label} cx={i.x} cy={i.y} r={i.r} fill={`url(#isl-${i.cat})`} className={`isl-shape ${hotCat === i.cat ? "lit" : ""}`} style={{ stroke: i.color }} />
+          <circle key={i.label} cx={i.x} cy={i.y} r={i.r} fill={`url(#isl-${i.cat})`} className={`isl-shape ${hotCat === i.cat ? "lit" : ""} ${onFocus && i.cat !== "pc" ? "focusable" : ""}`} style={{ stroke: i.color }}
+            onClick={onFocus && i.cat !== "pc" ? (e) => { e.stopPropagation(); onFocus(i.cat as Category); } : undefined} />
         ))}
       </svg>
       {islands.map((i) => (
-        <div key={i.label} className="isl-label" style={{ left: i.x, top: i.y - i.r }}>
-          <span className="nm-swatch" style={{ background: i.color, borderRadius: "50%" }} />{i.label}{i.cat !== "pc" && <b>{i.count}</b>}
-        </div>
+        onFocus && i.cat !== "pc"
+          ? <button key={i.label} type="button" className="isl-label link" style={{ left: i.x, top: i.y - i.r }} title={`Open the ${i.label} map`} onClick={() => onFocus(i.cat as Category)}>
+              <span className="nm-swatch" style={{ background: i.color, borderRadius: "50%" }} />{i.label}<b>{i.count}</b><Icon name="chev" size={12} />
+            </button>
+          : <div key={i.label} className="isl-label" style={{ left: i.x, top: i.y - i.r }}>
+              <span className="nm-swatch" style={{ background: i.color, borderRadius: "50%" }} />{i.label}{i.cat !== "pc" && <b>{i.count}</b>}
+            </div>
       ))}
       {nodes.map((n) => (
         <button key={n.key} type="button" title={n.device ? `${deviceName(n.device)}${n.device.vendor ? ` · ${n.device.vendor}` : ""}` : undefined}
           className={`nm-node t-${n.tone} ${n.device && n.device.id === selected ? "sel" : ""} ${n.dim ? "dim" : ""} ${hover === n.key ? "hot" : ""}`}
           style={{ left: n.x, top: n.y }}
           onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(n.key)} onBlur={() => setHover(null)}
-          onClick={() => n.device ? onSelect(n.device.id === selected ? null : n.device.id) : n.more ? onMore() : undefined}
+          onClick={() => n.device ? onSelect(n.device.id === selected ? null : n.device.id) : n.more ? (onFocus && n.cat && n.cat !== "pc" ? onFocus(n.cat) : onMore()) : undefined}
           onDoubleClick={() => n.device && onOpen(n.device)}
           {...(n.device ? ctxMenu(() => deviceMenu(n.device!)) : {})}>
           <span className="nm-dot" style={{ width: n.size, height: n.size }}><Icon name={n.icon} size={n.size >= 50 ? 22 : 16} /></span>
