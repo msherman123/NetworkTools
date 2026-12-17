@@ -4,7 +4,8 @@ import { api, Job, JobEvent, onEvent, post } from "./api";
 import { useApp } from "./App";
 import { CaptureLive, CaptureView } from "./capture";
 import { RouteView } from "./route";
-import { PingView } from "./ping";
+import { PingView, SweepView } from "./ping";
+import { PortsView } from "./ports";
 import { DnsLeakView, DnsView } from "./dns";
 import { WifiScanView, WifiView } from "./wifi";
 import { BleView } from "./bluetooth";
@@ -18,12 +19,14 @@ import { DataGrid, download, toCsv } from "./grid";
 import { Icon } from "./icons";
 
 /** Custom result views for tools that draw more than tables. Key = data key the tool emits. */
-export const VIEWS: Record<string, (props: { value: any; jobId: string; running: boolean }) => JSX.Element | null> = {
+export const VIEWS: Record<string, (props: { value: any; jobId: string; running: boolean; tool?: string; params?: Record<string, any> }) => JSX.Element | null> = {
   capture: ({ value, jobId }) => <CaptureView r={value} jobId={jobId} />,
   capture_live: ({ value, running }) => (running ? <CaptureLive live={value} /> : null),
   route: ({ value }) => <RouteView r={value} />,
   ping: ({ value, running }) => <PingView d={value} running={running} />,
-  dns: ({ value }) => <DnsView d={value} />,
+  ping_sweep: ({ value }) => <SweepView d={value} />,
+  ports: ({ value }) => <PortsView d={value} />,
+  dns: ({ value, tool, params }) => <DnsView d={value} tool={tool} params={params} />,
   dnsleak: ({ value }) => <DnsLeakView d={value} />,
   wifi: ({ value }) => <WifiView r={value} />,
   wifiscan: ({ value }) => <WifiScanView d={value} />,
@@ -40,6 +43,9 @@ export const VIEWS: Record<string, (props: { value: any; jobId: string; running:
   partitions: ({ value }) => <PartitionsView d={value} />,
   netsettings: ({ value }) => <NetSettingsView d={value} />,
 };
+
+/** Views that open with their own verdict line, so the plain "Done · summary" line above them is left out. */
+const SPEAKS_FOR_ITSELF = new Set(["ping", "ping_sweep", "ports", "route", "dns"]);
 
 export function statusChip(status: string, running?: boolean) {
   if (running || status === "running") return <Chip tone="accent">Running</Chip>;
@@ -121,22 +127,23 @@ export function JobView({ jobId }: { jobId: string }) {
       rows={t.data.rows} />
   );
 
+  const ownVerdict = job.status === "done" && [...views.keys()].some((k) => SPEAKS_FOR_ITSELF.has(k));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div className="row wrap">
+      {(!ownVerdict || running) && <div className="row wrap">
         {statusChip(job.status)}
         <span className="dim">{job.summary || job.error || (running ? "Working…" : "")}</span>
         {running && <span style={{ marginLeft: "auto" }} className="row">
           {tool?.stoppable && <Btn sm icon="stop" onClick={() => post(`/api/jobs/${jobId}/stop`, {})} title="Finish now and keep the results">Stop</Btn>}
           <Btn sm kind="danger" icon="x" onClick={() => post(`/api/jobs/${jobId}/cancel`, {})} title="Abandon this run">Cancel</Btn></span>}
-      </div>
+      </div>}
       {running && progress && (
         <div>
           {progress.total > 0 && <div className="bar"><div style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%` }} /></div>}
           <div className="muted" style={{ fontSize: "var(--fs-caption)", marginTop: 8 }}>{progress.total ? `${progress.done} of ${progress.total} · ` : ""}{progress.text}</div>
         </div>
       )}
-      {[...views.entries()].map(([key, value]) => { const V = VIEWS[key]; return <ErrorBoundary key={key} label="These results"><V value={value} jobId={jobId} running={running} /></ErrorBoundary>; })}
+      {[...views.entries()].map(([key, value]) => { const V = VIEWS[key]; return <ErrorBoundary key={key} label="These results"><V value={value} jobId={jobId} running={running} tool={job.tool} params={job.params} /></ErrorBoundary>; })}
       {/* key/value summaries (a response, a subnet) lead, side by side; full tables follow */}
       {tables.some((t) => isKeyValue(t.data)) && <div className="kv-row">{tables.filter((t) => isKeyValue(t.data)).map((t) => renderTable(t, true))}</div>}
       {tables.filter((t) => !isKeyValue(t.data)).map((t) => renderTable(t, true))}

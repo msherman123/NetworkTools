@@ -1,0 +1,95 @@
+/* Result views for Ping, Traceroute, Port scanner and DNS (UI review item 3). Built on the PR 32 tokens. */
+
+/* the verdict a result leads with */
+.verdict { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4); border-radius: 12px; background: var(--surface2); border: 1px solid var(--border); border-left: 4px solid var(--border2); }
+.verdict.ok { border-left-color: var(--ok); }
+.verdict.warn { border-left-color: var(--warn); }
+.verdict.bad { border-left-color: var(--bad); }
+.verdict.accent { border-left-color: var(--accent); }
+.verdict.info { border-left-color: var(--info); }
+.verdict-text { flex: 1; min-width: 0; }
+.verdict-title { font-size: var(--fs-title); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.verdict-sub { color: var(--text2); margin-top: var(--sp-1); overflow-wrap: anywhere; }
+.verdict-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+/* figures under the verdict */
+.rstats { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--sp-3); }
+.rstats > div { padding: var(--sp-3); border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+.rstats b { display: block; font-size: var(--fs-title); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rstats b small { font-size: var(--fs-caption); font-weight: 400; color: var(--text3); }
+.rstats > div > small { color: var(--text3); font-size: var(--fs-caption); }
+.tone-ok { color: var(--ok-text); }
+.tone-warn { color: var(--warn-text); }
+.tone-bad { color: var(--bad-text); }
+
+.rcaption { color: var(--text3); font-size: var(--fs-caption); }
+.rlegend { display: flex; flex-wrap: wrap; gap: var(--sp-4); color: var(--text3); font-size: var(--fs-caption); }
+.rlegend span { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.rlegend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+
+/* ping: reply chart (one bar per reply when there are few, a line when there are many) */
+.pingchart { width: 100%; height: 180px; display: block; }
+.pingchart .grid { stroke: var(--border); stroke-dasharray: 3 4; }
+.pingchart .axis { stroke: var(--border2); }
+.pingchart text { fill: var(--text3); font-size: 11px; font-family: var(--font-ui); }
+.pingchart .pbar { fill: var(--accent); opacity: .85; }
+.pingchart .pbar:hover { opacity: 1; }
+.pingchart .line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.pingchart .dot { fill: var(--accent); }
+.pingchart .lost { fill: var(--bad); opacity: .55; }
+.pingchart .avgline { stroke: var(--ok); stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+
+/* ping sweep: one cell per address */
+.sweepgrid { display: grid; grid-template-columns: repeat(var(--cols, 16), minmax(0, 1fr)); gap: 3px; max-width: 560px; }
+.sweepgrid.big { max-width: 900px; }
+.sweepgrid button { aspect-ratio: 1; min-width: 0; border: none; padding: 0; border-radius: 3px; background: var(--surface2); outline: 1px solid var(--border); outline-offset: -1px; cursor: default; font: 600 10px/1 var(--font-mono); color: transparent; }
+.sweepgrid.big button { font-size: 0; }
+.sweepgrid button.up { background: var(--ok); outline: none; color: var(--surface); cursor: pointer; }
+.sweepgrid button.up.slow { background: var(--warn); }
+.sweepgrid button.pending { background: transparent; outline-style: dashed; }
+.sweepgrid button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sweepgrid:not(.big) button.up { color: var(--btn-text); }
+
+/* port scanner */
+.porthost { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.porthost-head { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--surface2); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.porthost-head .grow { flex: 1; min-width: 0; }
+.portlist { display: flex; flex-direction: column; }
+.portrow { display: grid; grid-template-columns: 72px minmax(120px, 1fr) minmax(120px, 1.2fr) minmax(180px, 260px); gap: var(--sp-4); align-items: center; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); }
+.portrow:last-child { border-bottom: none; }
+.portrow:hover { background: var(--surface2); }
+.portrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.portnum { font: 600 var(--fs-title)/1.2 var(--font-mono); font-variant-numeric: tabular-nums; }
+.portnum small { display: block; font: 400 var(--fs-caption)/1.3 var(--font-ui); color: var(--text3); }
+.portsvc b { font-weight: 600; }
+.portsvc small, .portprod small { display: block; color: var(--text3); font-size: var(--fs-caption); }
+.portprod { min-width: 0; overflow-wrap: anywhere; }
+.portacts { display: flex; gap: var(--sp-2); align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.portrow .chip { margin-left: 0; }
+.porthost-empty { padding: var(--sp-3) var(--sp-4); color: var(--text3); }
+@media (max-width: 900px) { .portrow { grid-template-columns: 80px 1fr; } .portprod, .portacts { grid-column: 2; justify-content: flex-start; } }
+
+/* traceroute: latency along the path */
+.pathprofile { width: 100%; height: auto; max-height: 240px; display: block; }
+.pathprofile text { fill: var(--text3); font-size: 11px; font-family: var(--font-ui); }
+.pathprofile .grid { stroke: var(--border); stroke-dasharray: 3 4; }
+.pathprofile .band { opacity: .5; }
+.pathprofile .line { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.pathprofile .node { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.pathprofile .node.silent { stroke: var(--border2); stroke-dasharray: 2 2; }
+.pathprofile .node.dest { fill: var(--ok); stroke: var(--ok); }
+.pathprofile .node.jump { stroke: var(--warn); fill: var(--warn); }
+.pathprofile .node.lossy { stroke: var(--bad); }
+
+/* dns: the answer itself */
+.dnsanswers { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.dnsanswer { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--border); min-width: 0; }
+.dnsanswer:last-child { border-bottom: none; }
+.dnsanswer .val { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dnsanswer .pri { min-width: 56px; color: var(--text3); font-size: var(--fs-caption); }
+.dnsanswer .pri b { display: block; color: var(--text); font: 600 var(--fs-body)/1.3 var(--font-mono); }
+.dnsmore { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.dnsmore .lbl { color: var(--text3); font-size: var(--fs-caption); margin-right: var(--sp-1); }
+.dnsmore button.chip { border: 1px solid var(--border); cursor: pointer; font-family: var(--font-mono); }
+.dnsmore button.chip:hover { border-color: var(--accent); color: var(--text); }
+.dnsmore button.chip.on { background: var(--accent-soft); color: var(--accent-soft-text); border-color: transparent; cursor: default; }

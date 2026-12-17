@@ -61,6 +61,10 @@ def test_builtin_scan_custom_ports_on_a_range(tmp_path, monkeypatch):
             table = next(e["data"] for e in j["events"] if e["kind"] == "table" and e["data"]["title"].startswith("Open ports"))
             assert table["columns"][0]["key"] == "host"
             assert [(r["host"], r["port"]) for r in table["rows"]] == [("127.0.0.1", f"{port}/tcp")]
+            assert table.get("hidden")  # the ports view shows these rows; the table is for exports
+            view = [e["data"]["value"] for e in j["events"] if e["kind"] == "data" and e["data"]["key"] == "ports"][-1]
+            assert view["multi"] and not view["running"] and view["targets"] == 2 and view["scanned"] == "2 listed ports"
+            assert [(h["ip"], [p["port"] for p in h["ports"]]) for h in view["hosts"]] == [("127.0.0.1", [port]), ("127.0.0.2", [])]
     finally:
         srv.close()
 
@@ -91,6 +95,10 @@ def test_nmap_arguments_and_script_findings(tmp_path, monkeypatch):
         scripts = next(e["data"] for e in j["events"] if e["kind"] == "table" and e["data"]["title"] == "Script findings")
         assert scripts["rows"][0]["status"] == "Problem" and scripts["rows"][0]["script"] == "smb-vuln-ms17-010"
         assert "2 open ports" in j["summary"]
+        view = [e["data"]["value"] for e in j["events"] if e["kind"] == "data" and e["data"]["key"] == "ports"][-1]
+        assert view["nmap"] and view["scanned"] == "Top 100 ports"
+        smb = next(p for p in view["hosts"][0]["ports"] if p["port"] == 445)
+        assert smb["findings"] == 1 and smb["service"] == "microsoft-ds"
 
 
 # ---- ping and traceroute --------------------------------------------------------------------------------------------
@@ -102,7 +110,22 @@ def test_ping_series_stats():
     o = s.out()
     assert o["sent"] == 4 and o["received"] == 3 and o["loss"] == 25.0
     assert o["min"] == 10.0 and o["max"] == 14.0 and o["avg"] == 12.0 and o["jitter"] == 2.0
-    assert [v for _, v in o["samples"]] == [10.0, None, 12.0, 14.0]
+    assert [v for _, v, _ in o["samples"]] == [10.0, None, 12.0, 14.0]
+
+
+def test_ping_series_ttl_and_address():
+    s = Series("example.com")
+    s.note_addr("Pinging example.com [93.184.216.34] with 32 bytes of data:")
+    s.note_addr("PING other (1.2.3.4) 56(84) bytes of data.")  # the first address found sticks
+    for v, ttl in ((10.0, 56), (None, None), (11.0, 56), (12.0, 120)):
+        s.add(v, ttl)
+    o = s.out()
+    assert o["ip"] == "93.184.216.34" and o["ttl"] == 56 and o["os"]
+    assert o["samples"][0] == [o["samples"][0][0], 10.0, 56] and o["samples"][1][2] is None
+    lin = Series("h2")
+    lin.note_addr("PING h2.lan (192.168.1.9) 56(84) bytes of data.")
+    assert lin.out()["ip"] == "192.168.1.9"
+    assert Series("10.0.0.1").out()["ip"] == "10.0.0.1"
 
 
 def test_compare_routes_and_nmap_trace():
