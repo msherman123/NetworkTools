@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ago, api, clock, dedupeJobs, Device, Job, patch, post } from "../api";
 import { Icon } from "../icons";
 import { IslandMap } from "../islandmap";
+import { SectionMap } from "../sectionmap";
 import { ctxMenu, MenuEntry, MenuSpec } from "../menu";
 import { forgetHost, pinHost, unpinHost, useQuick } from "../quick";
 import { findGateway, LayoutToggle, MapLegend, NetworkMap } from "../netmap";
@@ -19,7 +20,7 @@ import { DevicePanel, SEV_TONE, useOverview, Watching } from "./Overview";
 type V = NonNullable<ReturnType<typeof useOverview>>;
 
 export default function OverviewB({ v }: { v: V }) {
-  const { o, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
+  const { focus, setFocus, connectOpt, identify, o, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
     runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, go, runTool } = v;
   const [tab, setTab] = useState<"activity" | "risks">("activity");
   const net = (o.networks || []).find((n: any) => n.value === target);
@@ -74,7 +75,7 @@ export default function OverviewB({ v }: { v: V }) {
                 </button>
               ))}
             </div>
-            <LayoutToggle value={prefs.layout} onChange={(layout) => setPrefs({ layout })} />
+            <LayoutToggle value={prefs.layout} onChange={(layout) => { setPrefs({ layout }); setFocus(null); }} />
           </div>
           {here.length === 0 ? (
             <div className="nm nm-empty">
@@ -83,12 +84,15 @@ export default function OverviewB({ v }: { v: V }) {
               <p className="muted">A discovery finds everything that answers on your network. It takes about a minute.</p>
               <Btn kind="primary" icon="refresh" onClick={runDiscovery}>Scan network</Btn>
             </div>
+          ) : focus ? (
+            <SectionMap cat={focus} devices={here} gateway={gw} prefs={prefs} selected={selId} onSelect={setSelId} onOpen={connect}
+              onBack={() => { setFocus(null); setSelId(null); }} deviceMenu={deviceMenu} onConnectOpt={connectOpt} onIdentify={identify} />
           ) : prefs.layout !== "islands" ? (
             <NetworkMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
-              onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} />
+              onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} onFocus={(c) => { setFocus(c); setSelId(null); }} />
           ) : (
             <IslandMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
-              onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} />
+              onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} onFocus={(c) => { setFocus(c); setSelId(null); }} />
           )}
           <div className="ovb-nearby">
             <MapLegend />
@@ -107,7 +111,7 @@ export default function OverviewB({ v }: { v: V }) {
         <aside className="ovb-rail">
           {sel ? (
             <DevicePanel inline d={sel} onClose={() => setSelId(null)} menu={deviceMenu}
-              onConnect={() => connect(sel)} onDossier={() => sel.ip && go(`investigate/${encodeURIComponent(sel.ip)}`)}
+              onConnect={() => connect(sel)} onConnectOpt={(op) => connectOpt(sel, op)} onDossier={() => sel.ip && go(`investigate/${encodeURIComponent(sel.ip)}`)}
               onScan={() => sel.ip && runTool("port_scan", { target: sel.ip })}
               onMine={() => act(() => patch(`/api/devices/${sel.id}`, { owned: !sel.owned }), sel.owned ? "No longer marked as known" : "Marked as known")} />
           ) : (

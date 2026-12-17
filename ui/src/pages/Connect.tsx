@@ -119,11 +119,20 @@ function TermView({ sess, shown }: { sess: Sess; shown: boolean }) {
   return <div ref={ref} className="term" style={{ display: shown ? "block" : "none", padding: 0 }} />;
 }
 
+const PROTOS: Proto[] = ["ssh", "rdp", "web", "smb", "telnet", "serial"];
+function parseArg(arg?: string): { proto?: Proto; host: string; port?: number } {
+  const parts = (arg || "").split("/");
+  if (parts.length >= 2 && PROTOS.includes(parts[0] as Proto)) return { proto: parts[0] as Proto, host: parts[1], port: Number(parts[2]) || undefined };
+  return { host: arg || "" };
+}
+
 // ---- the page ----
 export default function Connect({ arg }: { arg?: string }) {
   const { toast } = useApp();
   const [proto, setProto] = useState<Proto>("ssh");
-  const [host, setHost] = useState(arg || "");
+  // arg is a host, or proto/host/port from a port-based Connect button (e.g. rdp/192.168.1.20/3389)
+  const parsed = parseArg(arg);
+  const [host, setHost] = useState(parsed.host);
   const [port, setPort] = useState<number>(22);
   const [user, setUser] = useState(localStorage.getItem("nt-ssh-user") || "");
   const [password, setPassword] = useState("");
@@ -158,7 +167,11 @@ export default function Connect({ arg }: { arg?: string }) {
     api<Algos>("/api/ssh/algorithms").then(setAlgos).catch(() => {});
     api<Device[]>("/api/devices").then((d) => setDevices(d.filter((x) => x.ip))).catch(() => {});
   }, [loadKeys, loadMounts]);
-  useEffect(() => { if (arg) setHost(arg); }, [arg]);
+  useEffect(() => {
+    const p = parseArg(arg);
+    if (p.host) setHost(p.host);
+    if (p.proto) { setProto(p.proto); setPort(p.port || DEFAULT_PORT[p.proto]); setShares(null); }
+  }, [arg]);
   useEffect(() => { localStorage.setItem("nt-favorites", JSON.stringify(favs)); }, [favs]);
 
   const pickProto = (p: Proto) => { setProto(p); setPort(p === "web" ? (scheme === "https" ? 443 : 80) : DEFAULT_PORT[p]); setShares(null); };

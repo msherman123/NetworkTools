@@ -27,7 +27,17 @@ export const catOf = (id: Category) => CATEGORIES.find((c) => c.id === id)!;
 const has = (s: string, words: string[]) => words.some((w) => s.includes(w));
 
 /** A best guess at what kind of device this is, from its type, maker and name. */
+/** The device's type for the map. A specific guess from its open ports (printer port, iPhone sync, cast, Remote
+ * Desktop…) wins; otherwise the maker and name decide, and a weaker port guess fills in what they can't place. */
 export function categorize(d: Device): Category {
+  const g = d.extra?.guess as { type?: Category; strong?: boolean } | null | undefined;
+  const known = g?.type && CATEGORIES.some((c) => c.id === g.type) ? g.type : null;
+  if (known && g!.strong) return known;
+  const base = baseCategory(d);
+  return base === "other" && known ? known : base;
+}
+
+function baseCategory(d: Device): Category {
   const k = (d.kind || "").toLowerCase();
   const v = (d.vendor || "").toLowerCase();
   const h = `${d.hostname || ""} ${d.name || ""}`.toLowerCase();
@@ -71,10 +81,10 @@ interface Group { cat: Category; x: number; y: number; w: number; count: number 
 
 const MAX_NODES = 40;
 
-export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, onOpen, deviceMenu, canvasMenu, onMore }: {
+export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, onOpen, deviceMenu, canvasMenu, onMore, onFocus }: {
   devices: Device[]; pcIp: string; target?: string; prefs: MapPrefs;
   selected: number | null; onSelect: (id: number | null) => void; onOpen: (d: Device) => void;
-  deviceMenu: (d: Device) => MenuSpec; canvasMenu: () => MenuSpec; onMore: () => void;
+  deviceMenu: (d: Device) => MenuSpec; canvasMenu: () => MenuSpec; onMore: () => void; onFocus?: (c: Category) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(900);
@@ -160,7 +170,7 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
           nodes.push(node);
         });
         if (row.items.length > fit) {
-          nodes.push({ key: `more${row.cat}`, x: firstX + fit * step, y: y + 17, icon: "more", name: `+${row.items.length - fit} more`, sub: catOf(row.cat).label, mono: false, tone: "more", size: 36 });
+          nodes.push({ key: `more${row.cat}`, x: firstX + fit * step, y: y + 17, icon: "more", name: `+${row.items.length - fit} more`, sub: catOf(row.cat).label, mono: false, tone: "more", size: 36, cat: row.cat });
         }
       });
       return { nodes, links, groups, h, rings, hidden };
@@ -219,10 +229,15 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
         {links.filter((l) => l.kind === "net").map((l, i) => <path key={`f${i}`} d={l.d} className="nm-flow" />)}
       </svg>
       {groups.map((g) => (
-        <div key={g.cat + g.x} className="nm-group" style={{ left: g.x, top: g.y, width: g.w }}>
-          {g.count < 0 ? <><span className="nm-swatch" style={{ background: "var(--accent)" }} />This PC</>
-            : <><span className="nm-swatch" style={{ background: catOf(g.cat).color }} />{catOf(g.cat).label}<b>{g.count}</b></>}
-        </div>
+        g.count < 0 || !onFocus
+          ? <div key={g.cat + g.x} className="nm-group" style={{ left: g.x, top: g.y, width: g.w }}>
+              {g.count < 0 ? <><span className="nm-swatch" style={{ background: "var(--accent)" }} />This PC</>
+                : <><span className="nm-swatch" style={{ background: catOf(g.cat).color }} />{catOf(g.cat).label}<b>{g.count}</b></>}
+            </div>
+          : <button key={g.cat + g.x} type="button" className="nm-group link" style={{ left: g.x, top: g.y, width: g.w }} title={`Open the ${catOf(g.cat).label} map`}
+              onClick={() => onFocus(g.cat)}>
+              <span className="nm-swatch" style={{ background: catOf(g.cat).color }} />{catOf(g.cat).label}<b>{g.count}</b><Icon name="chev" size={12} />
+            </button>
       ))}
       {nodes.map((n) => (
         <button key={n.key} type="button" title={n.title}
@@ -230,7 +245,7 @@ export function NetworkMap({ devices, pcIp, target, prefs, selected, onSelect, o
           style={{ left: n.x, top: n.y }}
           onMouseEnter={() => setHover(n.key)} onMouseLeave={() => setHover(null)}
           onFocus={() => setHover(n.key)} onBlur={() => setHover(null)}
-          onClick={() => n.device ? onSelect(n.device.id === selected ? null : n.device.id) : n.tone === "more" ? onMore() : undefined}
+          onClick={() => n.device ? onSelect(n.device.id === selected ? null : n.device.id) : n.tone === "more" ? (onFocus && n.cat ? onFocus(n.cat) : onMore()) : undefined}
           onDoubleClick={() => n.device && onOpen(n.device)}
           {...(n.device ? ctxMenu(() => deviceMenu(n.device!)) : {})}>
           <span className="nm-dot" style={{ width: n.size, height: n.size }}>

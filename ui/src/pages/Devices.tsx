@@ -11,9 +11,30 @@ import { Bars, Btn, Chip, deviceIcon, deviceName, Empty, FilterChip, PageHead, r
 
 const MEDIUMS = ["LAN", "Wi-Fi", "Bluetooth LE", "mDNS", "SSDP"];
 
+/** Open ports: a full port scan's results plus the quick check that discovery and Identify devices run. */
 export function openPorts(d: Device): { port: number; protocol: string; service: string; product: string }[] {
-  const s = d.extra?.services;
-  return Array.isArray(s) ? s.filter((p: any) => p && typeof p === "object" && typeof p.port === "number") : [];
+  const rows = (v: any) => (Array.isArray(v) ? v.filter((p: any) => p && typeof p === "object" && typeof p.port === "number") : []);
+  const full = rows(d.extra?.services);
+  const seen = new Set(full.map((p: any) => p.port));
+  return [...full, ...rows(d.extra?.quick_ports).filter((p: any) => !seen.has(p.port))].sort((a, b) => a.port - b.port);
+}
+
+export interface ConnectOption { key: string; label: string; icon: string; title: string; web?: { port: number; scheme: "http" | "https" }; route?: string }
+/** Ways to connect to a device, from its known open ports, most useful first. Empty when no ports are known. */
+export function connectOptions(d: Device): ConnectOption[] {
+  if (!d.ip) return [];
+  const ip = d.ip, ports = new Set(openPorts(d).map((p) => p.port)), out: ConnectOption[] = [];
+  const add = (p: number, key: string, label: string, icon: string, proto: string) =>
+    ports.has(p) && out.push({ key, label, icon, title: `${label} on port ${p}`, route: `connect/${proto}/${ip}/${p}` });
+  add(22, "ssh", "SSH", "terminal", "ssh");
+  add(3389, "rdp", "Remote Desktop", "monitor", "rdp");
+  for (const p of WEB_PORTS) if (ports.has(p) && !(p === 80 && ports.has(443))) { // 80 usually just redirects to 443
+    const scheme = [80, 8080, 5000, 8008].includes(p) ? "http" : "https";
+    out.push({ key: `web${p}`, label: [80, 443].includes(p) ? "Web page" : `Web :${p}`, icon: "external", title: `Open ${scheme}://${ip}:${p} in your browser`, web: { port: p, scheme } });
+  }
+  add(445, "smb", "File shares", "folder", "smb");
+  add(23, "telnet", "Telnet", "terminal", "telnet");
+  return out;
 }
 
 const WEB_PORTS = [443, 80, 8443, 8080, 5000, 5001, 8006, 9443];
