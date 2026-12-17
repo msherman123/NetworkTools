@@ -1412,3 +1412,32 @@ tr[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .welcome-dots i.on { background: var(--accent); width: 20px; border-radius: 4px; }
 .welcome-dots i.done { background: var(--accent); opacity: .5; }
 .welcome-head .grow, .welcome-foot .grow { flex: 1; min-width: 0; }
+
+/* Processes grouping and program icons (UI review item 4) */
+.progicon { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--text3); }
+.progicon img { display: block; image-rendering: auto; }
+.count-pill { display: inline-block; margin-left: var(--sp-2); padding: 0 6px; min-width: 20px; border-radius: 10px; background: var(--surface2); color: var(--text2);
+  font-size: var(--fs-caption); font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; vertical-align: 1px; }
+.treecell { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.treechev { flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 4px;
+  background: transparent; color: var(--text3); cursor: pointer; padding: 0; }
+.treechev:hover { background: var(--surface2); color: var(--text); }
+.treechev svg { transition: transform .12s ease; }
+.treechev.open svg { transform: rotate(90deg); }
+.treechev-space { flex: none; width: 20px; }
+.treeindent { flex: none; width: 32px; }
+.t tr.subrow td { background: color-mix(in srgb, var(--surface2) 35%, transparent); }
+.t tr.subrow td:first-child { box-shadow: inset 2px 0 0 var(--border); }
+.t tr.subrow b { font-weight: 500 !important; }
+.hot-warn { color: var(--warn-text); font-weight: 600; }
+.hot-bad { color: var(--bad-text); font-weight: 600; }
+.t td.num { font-variant-numeric: tabular-nums; }
+
+/* country flags and network owners (Connections) */
+.flag { flex: none; display: inline-block; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.18); vertical-align: -1px; object-fit: cover; }
+.flag-cc { display: inline-flex; align-items: center; justify-content: center; font-size: 8px; font-weight: 700; background: var(--surface2); color: var(--text3); }
+.owner { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; vertical-align: middle; }
+.owner .ellipsis { min-width: 0; }
+.spark-mini { flex: none; display: block; }
+.li .li-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
+.conn-why { display: flex; gap: var(--sp-3); align-items: flex-start; }

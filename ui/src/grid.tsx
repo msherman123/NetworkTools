@@ -115,13 +115,17 @@ const ADDR_KEY = /(^|_)(ip|address|addr|host|hostname|mac|bssid|remote|local_ip|
 /** One grid for every table: sortable columns, column chooser, sticky header, search, CSV export, row actions.
  *  Right-click on a row: rowMenu if given, else the row's ⋯ RowMenu, else its buttons, address actions and Copy.
  *  Right-click on an address opens that address's menu instead. */
-export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Nothing found", onRowClick, onRowDoubleClick, rowMenu, rowKey, selected, live, toolbar, rowClass, detail, pageSize = 500, noun = ["row", "rows"] }: {
+export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Nothing found", onRowClick, onRowDoubleClick, rowMenu, rowKey, selected, live, toolbar, rowClass, detail, pageSize = 500, noun = ["row", "rows"], subRows, forceOpen }: {
   id: string; cols: Col<R>[]; rows: R[]; title?: ReactNode; search?: boolean; empty?: ReactNode; onRowClick?: (r: R) => void;
   rowKey?: (r: R, i: number) => string | number; selected?: (r: R) => boolean; live?: boolean; toolbar?: ReactNode; rowClass?: (r: R) => string;
   detail?: (r: R) => ReactNode; pageSize?: number; // detail: click a row to show more under it
   noun?: [string, string]; // what a row is, for the count ("device", "devices")
   rowMenu?: (r: R) => MenuSpec | null; // right-click menu for a row
   onRowDoubleClick?: (r: R) => void;    // the row's main action (Connect for a device …)
+  // a tree: a row with sub-rows gets a chevron and opens to show them (Processes groups one program's processes).
+  // Clicking such a row opens or closes it; onRowClick is for the leaves. The rows sort inside each group.
+  subRows?: (r: R) => R[] | null | undefined;
+  forceOpen?: (r: R) => boolean; // keep a group open (it holds the selected row)
 }) {
   const app = useApp();
   const [prefs, setPrefs] = useState<{ hidden: string[]; sort?: [string, 1 | -1] }>(() => load(`nt-grid-${id}`, { hidden: cols.filter((c) => c.hidden).map((c) => c.key) }));
@@ -132,15 +136,45 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
   const [limit, setLimit] = useState(pageSize);
   const shown = cols.filter((c) => !prefs.hidden.includes(c.key));
   const needle = q.trim().toLowerCase();
+  const [opened, setOpened] = useState<Set<string>>(() => new Set());
+  const keyOf = (r: R, i: number) => String(rowKey ? rowKey(r, i) : i);
+  const kids = (r: R) => { const k = subRows?.(r); return k && k.length ? k : null; };
   const view = useMemo(() => {
-    let out = needle ? rows.filter((r) => cols.some((c) => cellText(c, r).toLowerCase().includes(needle))) : rows;
+    const hit = (r: R) => cols.some((c) => cellText(c, r).toLowerCase().includes(needle));
+    let out = needle ? rows.filter((r) => hit(r) || (kids(r) || []).some(hit)) : rows;
     const s = prefs.sort;
     const sc = s && cols.find((c) => c.key === s[0]);
     if (s && sc) out = [...out].sort((a, b) => cmp(cellText(sc, a), cellText(sc, b)) * s[1]);
     return out;
-  }, [rows, cols, needle, prefs.sort]);
+  }, [rows, cols, needle, prefs.sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the rows as drawn: each open group followed by its sub-rows (only the matching ones while filtering)
+  const lines = useMemo(() => {
+    const s = prefs.sort;
+    const sc = s && cols.find((c) => c.key === s[0]);
+    const out: { r: R; depth: 0 | 1; key: string; group: boolean; open: boolean; last?: boolean }[] = [];
+    view.forEach((r, i) => {
+      const key = keyOf(r, i);
+      const ch = kids(r);
+      const searchOpen = !!needle && !!ch && ch.some((x) => cols.some((c) => cellText(c, x).toLowerCase().includes(needle)));
+      const open = !!ch && (opened.has(key) || !!forceOpen?.(r) || searchOpen);
+      out.push({ r, depth: 0, key, group: !!ch, open });
+      if (ch && open) {
+        let list = searchOpen && !opened.has(key) ? ch.filter((x) => cols.some((c) => cellText(c, x).toLowerCase().includes(needle))) : ch;
+        if (s && sc) list = [...list].sort((a, b) => cmp(cellText(sc, a), cellText(sc, b)) * s[1]);
+        list.forEach((x, j) => out.push({ r: x, depth: 1, key: `${key}/${keyOf(x, j)}`, group: false, open: false, last: j === list.length - 1 }));
+      }
+    });
+    return out;
+  }, [view, opened, forceOpen, needle, prefs.sort, cols]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = (key: string, want?: boolean) => setOpened((o) => {
+    const n = new Set(o);
+    if (want ?? !n.has(key)) n.add(key); else n.delete(key);
+    return n;
+  });
   const sortBy = (k: string) => setPrefs((p) => ({ ...p, sort: p.sort?.[0] !== k ? [k, 1] : p.sort[1] === 1 ? [k, -1] : undefined }));
-  const exportCsv = () => download(`${id}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`, toCsv(shown, view));
+  // a tree exports its leaves: the real rows, not the group totals
+  const exportCsv = () => download(`${id}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`,
+    toCsv(shown, subRows ? view.flatMap((r) => kids(r) || [r]) : view));
 
   // a tiny table needs no count, column chooser or export: just its title, if it has one
   const small = rows.length <= 3 && !live && !search && !toolbar;
@@ -180,14 +214,25 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
         })}</tr></thead>
         <tbody>
           {view.length === 0 && <tr><td colSpan={shown.length} className="muted">{needle ? "No rows match the filter" : empty}</td></tr>}
-          {view.slice(0, limit).map((r, i) => (
-            <Fragment key={rowKey ? rowKey(r, i) : i}>
-            <tr className={`${onRowClick || detail ? "clickable" : ""} ${selected?.(r) || open === r ? "sel" : ""} ${rowClass?.(r) || ""}`}
-              onClick={onRowClick ? () => onRowClick(r) : detail ? () => setOpen(open === r ? null : r) : undefined}
+          {lines.slice(0, limit).map(({ r, depth, key, group, open: isOpen, last }) => (
+            <Fragment key={key}>
+            <tr className={`${onRowClick || detail || group ? "clickable" : ""} ${!group && (selected?.(r) || open === r) ? "sel" : ""} ${group ? "grouprow" : ""} ${depth ? "subrow" : ""} ${last ? "lastsub" : ""} ${rowClass?.(r) || ""}`}
+              onClick={group ? () => toggle(key, !isOpen) : onRowClick ? () => onRowClick(r) : detail ? () => setOpen(open === r ? null : r) : undefined}
+              aria-level={subRows ? depth + 1 : undefined}
               onDoubleClick={onRowDoubleClick ? (e) => { if (!(e.target as HTMLElement).closest("button, a, input")) onRowDoubleClick(r); } : undefined}
-              tabIndex={onRowClick || detail || rowMenu ? 0 : undefined}
+              tabIndex={onRowClick || detail || rowMenu || group ? 0 : undefined}
               onKeyDown={(e: KeyboardEvent<HTMLTableRowElement>) => {
-                if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+                if (e.target !== e.currentTarget) return;
+                // tree keys, as in Explorer: Right opens a group, Left closes it (or moves from a sub-row to its group)
+                if (group && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); toggle(key, e.key === "ArrowRight"); return; }
+                if (depth && e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  let prev = e.currentTarget.previousElementSibling as HTMLElement | null;
+                  while (prev && !prev.classList.contains("grouprow")) prev = prev.previousElementSibling as HTMLElement | null;
+                  prev?.focus();
+                  return;
+                }
+                if (e.key !== "Enter" && e.key !== " ") return;
                 e.preventDefault();
                 if (e.key === "Enter" && onRowDoubleClick && !onRowClick && !detail) onRowDoubleClick(r);
                 else (e.currentTarget as HTMLElement).click();
@@ -200,11 +245,18 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
                 e.preventDefault();
                 openMenu(spec, kbdEvent(e) ? (e.target as HTMLElement) : e, e.target as HTMLElement);
               }}
-              aria-expanded={detail ? open === r : undefined}>
-              {shown.map((c) => {
+              aria-expanded={group ? isOpen : detail ? open === r : undefined}>
+              {shown.map((c, ci) => {
                 const text = cellText(c, r);
                 const kind = c.addr === false ? null : c.addr || (ADDR_KEY.test(c.key) ? addrKind(text) : null);
-                const content = c.render ? c.render(r) : text || "—";
+                let content: ReactNode = c.render ? c.render(r) : text || "—";
+                if (subRows && ci === 0) content = (
+                  <span className="treecell">
+                    {group ? <button type="button" className={`treechev ${isOpen ? "open" : ""}`} tabIndex={-1} aria-label={isOpen ? "Collapse" : "Expand"}
+                      onClick={(e) => { e.stopPropagation(); toggle(key, !isOpen); }}><Icon name="chev" size={12} /></button>
+                      : <span className={depth ? "treeindent" : "treechev-space"} />}
+                    {content}
+                  </span>);
                 return (
                   <td key={c.key} className={`${c.num ? "num" : ""} ${c.mono || kind ? "mono" : ""} ${!c.render && text.length <= 18 ? "nowrap" : ""}`}>
                     {kind && text ? <span className="addrcell">{content}<AddrMenu value={text} kind={kind} /></span> : content}
@@ -217,7 +269,7 @@ export function DataGrid<R = any>({ id, cols, rows, title, search, empty = "Noth
           ))}
         </tbody>
       </table>
-      {view.length > limit && <div style={{ padding: 12 }}><button type="button" className="btn sm" onClick={() => setLimit(limit + 1000)}>Show more ({(view.length - limit).toLocaleString()} left)</button></div>}
+      {lines.length > limit && <div style={{ padding: 12 }}><button type="button" className="btn sm" onClick={() => setLimit(limit + 1000)}>Show more ({(lines.length - limit).toLocaleString()} left)</button></div>}
       </div></div>
     </div>
   );

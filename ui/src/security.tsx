@@ -27,7 +27,8 @@ export function useOwners(ips: (string | null | undefined)[]) {
 
 export function ownerText(o: any): string {
   if (!o) return "";
-  return `${flag(o.country)} ${o.as_name || (o.asn ? `AS${o.asn}` : "")}`.trim();
+  // plain text for sorting, filtering and CSV (pages draw the flag with <Owner> from flags.tsx)
+  return [o.country, o.as_name || (o.asn ? `AS${o.asn}` : "")].filter(Boolean).join(" · ");
 }
 
 /** Block or unblock an address or a program in Windows Firewall, with the exact rule shown first. */
