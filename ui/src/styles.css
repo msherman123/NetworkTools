@@ -1528,3 +1528,11 @@ button.nm-group.link:hover, button.nm-group.link:focus-visible { color: var(--ac
 .cx-formhead { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); flex-wrap: wrap; }
 .cx-savebox { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-3); padding: var(--sp-4); border-radius: 10px; background: var(--surface2); }
 @media (max-width: 1100px) { .cx { grid-template-columns: 1fr; } .cx-tree { position: static; max-height: 360px; } }
+/* Scan network button while a scan runs */
+.scan-btn.running { position: relative; overflow: hidden; min-width: 150px; justify-content: center; }
+.scan-btn.running > :not(.scan-fill) { position: relative; z-index: 1; }
+.scan-btn .scan-fill { position: absolute; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--btn-text, #fff) 22%, transparent); transition: width .4s ease; z-index: 0; }
+.scan-btn.running svg { animation: scan-spin 1s linear infinite; }
+.scan-btn .scan-pct { font-variant-numeric: tabular-nums; opacity: .9; }
+@keyframes scan-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .scan-btn.running svg { animation: none; } }
