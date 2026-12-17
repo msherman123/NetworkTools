@@ -16,7 +16,7 @@ export function RouteView({ r }: { r: any }) {
   const scale = Math.max(...r.hops.map((h: any) => h.max_ms ?? h.avg_ms ?? 0), 1);
   let lastNet = "";
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="statrow">
         <div><b>{r.hops.length}</b><small>hops</small></div>
         {r.running && !r.reached
@@ -25,13 +25,13 @@ export function RouteView({ r }: { r: any }) {
         <div><b>{r.networks.length}</b><small>networks crossed</small></div>
         <div><b>{r.countries.map(flag).join(" ") || "—"}</b><small>{r.countries.join(", ") || "countries"}</small></div>
       </div>
-      <div className="row wrap" style={{ gap: 6 }}>
+      <div className="row wrap" style={{ gap: 8 }}>
         <Chip icon="cpu">This PC</Chip>
         {r.networks.map((n: any, i: number) => (
-          <span key={i} className="row" style={{ gap: 6 }}><span className="muted">→</span>
+          <span key={i} className="row" style={{ gap: 8 }}><span className="muted">→</span>
             <Chip tone={n.label === "Private network" ? "neutral" : "accent"}>{flag(n.country)} {n.label}{n.asn ? ` · AS${n.asn}` : ""}</Chip></span>
         ))}
-        {r.reached && <span className="row" style={{ gap: 6 }}><span className="muted">→</span><Chip tone="ok" icon="check">{r.target}</Chip></span>}
+        {r.reached && <span className="row" style={{ gap: 8 }}><span className="muted">→</span><Chip tone="ok" icon="check">{r.target}</Chip></span>}
       </div>
       <div className="tablebox"><div className="scroll">
         <table className="t route">
@@ -59,7 +59,7 @@ export function RouteView({ r }: { r: any }) {
                       <span className="mono">{h.min_ms ?? "—"} · <b>{h.avg_ms}</b> · {h.max_ms ?? "—"} ms</span></div>) : <span className="muted">—</span>}</td>
                   <td className="num">{ms(h.jitter_ms)}</td>
                   <td>{lossChip(h.loss_pct, h.note)}</td>
-                  <td className="muted" style={{ fontSize: 12 }}>{h.note}</td>
+                  <td className="muted" style={{ fontSize: "var(--fs-caption)" }}>{h.note}</td>
                 </tr>,
               ];
             })}
@@ -71,7 +71,7 @@ export function RouteView({ r }: { r: any }) {
           </tbody>
         </table>
       </div></div>
-      <div className="muted" style={{ fontSize: 12 }}>{r.method && r.method !== "ICMP" ? `Hops found with ${r.method} probes. ` : ""}Each hop was pinged {r.probes} times. Loss at a middle hop that later hops do not share is the router ignoring pings to itself, not real loss.</div>
+      <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{r.method && r.method !== "ICMP" ? `Hops found with ${r.method} probes. ` : ""}Each hop was pinged {r.probes} times. Loss at a middle hop that later hops do not share is the router ignoring pings to itself, not real loss.</div>
       {r.compare && !r.running && <Compare c={r.compare} />}
     </div>
   );
@@ -85,8 +85,8 @@ function Compare({ c }: { c: any }) {
   const when = new Date(c.when * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   const rows = all ? c.rows : c.rows.filter((x: any) => x.change);
   return (
-    <div className="card" style={{ padding: 14, display: "flex", flexDirection: "column", gap: 10 }}>
-      <div className="row wrap" style={{ gap: 10 }}>
+    <div className="card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="row wrap" style={{ gap: 12 }}>
         <b>Compared with {when}</b>
         {c.path_changed ? <Chip tone="warn">The path changed</Chip> : <Chip tone="ok" icon="check">Same path</Chip>}
         <span className="muted">{c.changed ? `${c.changed} hop${c.changed === 1 ? "" : "s"} changed` : "No hop changed by much"}{c.method && c.method !== "ICMP" ? ` · earlier run used ${c.method}` : ""}</span>

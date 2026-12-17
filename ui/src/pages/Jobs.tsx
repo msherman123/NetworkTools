@@ -75,7 +75,7 @@ export default function Jobs({ arg }: { arg?: string }) {
                 <select className="input sm" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
                   <option value="">Any status</option><option value="running">Running</option><option value="done">Done</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option></select>
               </div>
-              <div className="muted" style={{ fontSize: 12 }}>{list.length === jobs.length ? `${jobs.length} runs` : `${list.length} of ${jobs.length} runs`} · tick two runs of one tool to compare them</div>
+              <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{list.length === jobs.length ? `${jobs.length} runs` : `${list.length} of ${jobs.length} runs`} · tick two runs of one tool to compare them</div>
             </div>
             <div className="listpane-body">
               {list.length === 0 && <div className="muted" style={{ padding: 16 }}>No runs match.</div>}
@@ -84,7 +84,7 @@ export default function Jobs({ arg }: { arg?: string }) {
                   <input type="checkbox" aria-label={`Compare this ${name(j.tool)} run`} checked={compare.includes(j.id)} onChange={() => toggleCompare(j)} />
                   <button type="button" className="grow li-main runcols" onClick={() => { setCompare([]); go(`jobs/${j.id}`); }}>
                     <b className="ellipsis">{name(j.tool)}</b>
-                    <span className="muted nowrap rc-right" style={{ fontSize: 12 }} title={new Date(j.started * 1000).toLocaleString()}>{clock(j.started)}</span>
+                    <span className="muted nowrap rc-right" style={{ fontSize: "var(--fs-caption)" }} title={new Date(j.started * 1000).toLocaleString()}>{clock(j.started)}</span>
                     <small className="ellipsis muted">{j.summary || j.error || paramsText(j.params) || "Working…"}</small>
                     <span className="rc-right">{statusChip(j.status, j.running)}</span>
                   </button>
@@ -95,11 +95,11 @@ export default function Jobs({ arg }: { arg?: string }) {
           <div className="detailpane">
             {pair.length === 2 ? (
               <>
-                <div className="row"><h2 style={{ margin: 0, fontSize: 18 }}>Compare {name(pair[0].tool)} runs</h2><Btn sm icon="x" onClick={() => setCompare([])}>Close compare</Btn></div>
+                <div className="row"><h2 style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>Compare {name(pair[0].tool)} runs</h2><Btn sm icon="x" onClick={() => setCompare([])}>Close compare</Btn></div>
                 <div className="compare">
                   {pair.map((j) => (
                     <section key={j.id} className="card" style={{ minWidth: 0 }}>
-                      <div className="card-head"><h2>{ago(j.started)}</h2><span className="muted mono" style={{ fontSize: 12 }}>{paramsText(j.params)}</span></div>
+                      <div className="card-head"><h2>{ago(j.started)}</h2><span className="muted mono" style={{ fontSize: "var(--fs-caption)" }}>{paramsText(j.params)}</span></div>
                       <JobView jobId={j.id} />
                     </section>
                   ))}
@@ -107,8 +107,8 @@ export default function Jobs({ arg }: { arg?: string }) {
               </>
             ) : selJob ? (
               <section className="card" style={{ minWidth: 0 }}>
-                <div className="card-head"><span className="stack"><h2>{name(selJob.tool)}</h2><span className="muted mono" style={{ fontSize: 12 }}>{paramsText(selJob.params)}</span></span>
-                  <span className="row" style={{ gap: 6 }}>
+                <div className="card-head"><span className="stack"><h2>{name(selJob.tool)}</h2><span className="muted mono" style={{ fontSize: "var(--fs-caption)" }}>{paramsText(selJob.params)}</span></span>
+                  <span className="row" style={{ gap: 8 }}>
                     <Btn sm onClick={() => go(`tools/${selJob.tool}`)}>Open tool</Btn>
                     <ResultsToolbar jobId={selJob.id} tool={{ id: selJob.tool, name: name(selJob.tool) }} />
                   </span></div>

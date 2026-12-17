@@ -20,7 +20,7 @@ export function HardeningView({ d }: { d: { rows: any[]; admin: boolean } }) {
   const count = (s: string) => rows.filter((r) => r.status === s).length;
   const shown = [...rows].sort((a, b) => RANK[a.status] - RANK[b.status]).filter((r) => !onlyIssues || r.status === "bad" || r.status === "warn");
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="statrow">
         <div><b style={{ color: count("bad") ? "var(--bad)" : undefined }}>{count("bad")}</b><small>problems</small></div>
         <div><b style={{ color: count("warn") ? "var(--warn)" : undefined }}>{count("warn")}</b><small>to check</small></div>
@@ -30,7 +30,7 @@ export function HardeningView({ d }: { d: { rows: any[]; admin: boolean } }) {
       <div className="row wrap" style={{ gap: 8 }}>
         <FilterChip label="Only problems" icon="filter" on={onlyIssues} onClick={() => setOnlyIssues(!onlyIssues)} />
         <span style={{ marginLeft: "auto" }} className="row" >
-          {!d.admin && <span className="muted" style={{ fontSize: 12.5 }}><Icon name="lock" size={13} /> Fixes need NetworkTools started as administrator</span>}
+          {!d.admin && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}><Icon name="lock" size={13} /> Fixes need NetworkTools started as administrator</span>}
           <Btn sm icon="history" onClick={() => setBackups(true)}>Backups and undo</Btn>
         </span>
       </div>
@@ -43,7 +43,7 @@ export function HardeningView({ d }: { d: { rows: any[]; admin: boolean } }) {
                 <td><Chip sm tone={TONE[r.status]}>{WORD[r.status] || r.status}</Chip></td>
                 <td><b>{r.title}</b></td>
                 <td>{r.current}</td>
-                <td className="dim" style={{ fontSize: 12.5, maxWidth: 420 }}>{r.detail}</td>
+                <td className="dim" style={{ fontSize: "var(--fs-caption)", maxWidth: 420 }}>{r.detail}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
                   {r.done ? <Chip sm tone="ok" icon="check">Fixed</Chip>
                     : r.fix ? <Btn sm kind="primary" icon="shield" disabled={!d.admin} title={d.admin ? r.fix : "Start NetworkTools as administrator to fix this"}
@@ -61,7 +61,7 @@ export function HardeningView({ d }: { d: { rows: any[]; admin: boolean } }) {
             toast(res.message);
           }}>
           <p style={{ marginTop: 0 }}>Now: <b>{fixing.current}</b>. {fixing.detail}</p>
-          <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>
+          <p className="muted" style={{ fontSize: "var(--fs-caption)", marginBottom: 0 }}>
             NetworkTools saves the current setting first, so you can put it back in Settings &gt; Data &gt; Backups and undo.
             Some changes take effect after you sign out or restart.</p>
         </ConfirmDialog>)}

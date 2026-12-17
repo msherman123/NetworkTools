@@ -84,7 +84,7 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
   const creds: any[] = r.cleartext || [];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="statrow">
         <div><b>{r.packets.toLocaleString()}</b><small>packets</small></div>
         <div><b>{size(r.bytes)}</b><small>on the wire</small></div>
@@ -107,8 +107,8 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
         onConfirm={async () => { await del(`/api/captures/${jobId}/file`); setDeleted(true); toast("Capture file deleted"); }}>
         The packets saved on disk are removed. The summary on this page stays in the run history. Save a copy first if you may need it in Wireshark.
       </ConfirmDialog>}
-      {r.opened_file && <div className="muted" style={{ fontSize: 12.5 }}>Opened from <span className="mono">{r.file}</span>{r.truncated ? ` · first ${r.packets.toLocaleString()} packets` : ""}</div>}
-      {creds.length > 0 && <div className="alertstrip warn" role="note"><Icon name="alert" size={15} />
+      {r.opened_file && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Opened from <span className="mono">{r.file}</span>{r.truncated ? ` · first ${r.packets.toLocaleString()} packets` : ""}</div>}
+      {creds.length > 0 && <div className="alertstrip warn" role="note"><Icon name="alert" size={16} />
         <span><b>{creds.length} login{creds.length === 1 ? "" : "s"} or secret{creds.length === 1 ? "" : "s"} sent without encryption.</b> Anyone on the path can read these. <button className="linkbtn" onClick={() => setTab("Clear-text logins")}>Show them</button></span></div>}
       <Timeline points={r.timeline} />
       <Tabs label="Capture results" reorderKey="capture" className="" value={tab} onChange={(t) => setTab(t as (typeof TABS)[number])}
@@ -130,7 +130,7 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
         { key: "conversations", label: "Conversations", num: true },
         { key: "packets", label: "Packets", num: true, render: (p: any) => p.packets.toLocaleString() },
         { key: "bytes", label: "Bytes", num: true, render: (p: any) => size(p.bytes) },
-        { key: "remotes", label: "Talks to", value: (p: any) => p.remotes.join(", "), render: (p: any) => <span style={{ fontSize: 12 }}><span className="mono">{p.remotes.slice(0, 6).join(", ")}{p.remote_count > 6 ? ` +${p.remote_count - 6}` : ""}</span>
+        { key: "remotes", label: "Talks to", value: (p: any) => p.remotes.join(", "), render: (p: any) => <span style={{ fontSize: "var(--fs-caption)" }}><span className="mono">{p.remotes.slice(0, 6).join(", ")}{p.remote_count > 6 ? ` +${p.remote_count - 6}` : ""}</span>
           {p.names.length > 0 && <div className="muted">{p.names.slice(0, 6).join(", ")}</div>}</span> },
       ]} />}
       {tab === "Protocols" && <DataGrid id="cap-protos" rows={r.protocols} search empty="Nothing of this kind was captured." cols={[
@@ -149,7 +149,7 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
       {tab === "DNS" && <DataGrid id="cap-dns" rows={r.dns} search empty="Nothing of this kind was captured." cols={[
         { key: "name", label: "Name", addr: "host" },
         { key: "type", label: "Type", render: (d: any) => <>{d.type}{d.app !== "DNS" ? <small className="muted"> · {d.app}</small> : null}</> },
-        { key: "answers", label: "Answers", mono: true, value: (d: any) => (d.rcode === 3 ? "Does not exist" : d.answers.join(", ")), render: (d: any) => d.rcode === 3 ? <Chip sm tone="warn">Does not exist</Chip> : <span style={{ fontSize: 12 }}>{d.answers.join(", ") || "—"}</span> },
+        { key: "answers", label: "Answers", mono: true, value: (d: any) => (d.rcode === 3 ? "Does not exist" : d.answers.join(", ")), render: (d: any) => d.rcode === 3 ? <Chip sm tone="warn">Does not exist</Chip> : <span style={{ fontSize: "var(--fs-caption)" }}>{d.answers.join(", ") || "—"}</span> },
         { key: "server", label: "Server", addr: "ip" }, { key: "client", label: "Asked by", addr: "ip" },
       ]} />}
       {tab === "DHCP" && <DataGrid id="cap-dhcp" rows={r.dhcp} search empty="Nothing of this kind was captured." cols={[
@@ -159,7 +159,7 @@ export function CaptureView({ r, jobId }: { r: any; jobId: string }) {
         { key: "router", label: "Router", addr: "ip" }, { key: "hostname", label: "Host name" },
       ]} />}
       {tab === "Clear-text logins" && <>
-        <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Passwords are masked: you see the first character and the length. Move these services to an encrypted version (HTTPS, SFTP, IMAPS, SNMPv3, SSH).</p>
+        <p className="muted" style={{ margin: 0, fontSize: "var(--fs-caption)" }}>Passwords are masked: you see the first character and the length. Move these services to an encrypted version (HTTPS, SFTP, IMAPS, SNMPv3, SSH).</p>
         <DataGrid id="cap-creds" rows={creds} search empty="No logins or secrets were sent in clear text." cols={[
           { key: "protocol", label: "Protocol", render: (c: any) => <b style={{ fontWeight: 600 }}>{c.protocol}</b> },
           { key: "what", label: "What was sent" },

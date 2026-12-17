@@ -64,8 +64,8 @@ function SignalOverTime({ aps, duration }: { aps: any[]; duration: number }) {
         <line className="axis" x1={x0} x2={x1} y1={H} y2={H} />
         <text x={x0} y={H + 13}>0 s</text><text x={x1} y={H + 13} textAnchor="end">{Math.round(T)} s</text>
       </svg>
-      <div className="row wrap" style={{ gap: 12, fontSize: 12 }}>
-        {top.map((a, i) => <span key={a.bssid} className="row" style={{ gap: 6 }}><span className="key" style={{ background: a.mine ? "var(--accent)" : color(i) }} />{a.ssid || "Hidden"} <span className="muted mono">{a.bssid.slice(-5)}</span></span>)}
+      <div className="row wrap" style={{ gap: 12, fontSize: "var(--fs-caption)" }}>
+        {top.map((a, i) => <span key={a.bssid} className="row" style={{ gap: 8 }}><span className="key" style={{ background: a.mine ? "var(--accent)" : color(i) }} />{a.ssid || "Hidden"} <span className="muted mono">{a.bssid.slice(-5)}</span></span>)}
       </div>
     </div>
   );
@@ -82,7 +82,7 @@ export function WifiView({ r }: { r: any }) {
         {me && <div><b>{me.ssid}</b><small>you: ch {me.channel} · {me.signal} · {me.rx_mbps ? `${me.rx_mbps} Mbps` : me.radio}</small></div>}
         {Object.entries(r.recommend).map(([b, c]: any) => <div key={b}><b>Channel {c}</b><small>quietest on {b}</small></div>)}
       </div>
-      {r.live && <div className="muted" style={{ fontSize: 12 }}>Still watching. These charts update every few scans.</div>}
+      {r.live && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Still watching. These charts update every few scans.</div>}
       <div className="grid g2" style={{ gap: 16 }}>
         {r.channels["2.4 GHz"] && <div><div className="label">2.4 GHz channels (1, 6 and 11 do not overlap)</div><Channels24 aps={r.aps} /></div>}
         {r.channels["5 GHz"] && <div><div className="label">5 GHz channels</div><Channels5 aps={r.aps} band="5 GHz" /></div>}
@@ -146,12 +146,12 @@ function PasswordDialog({ net, onClose, onDone }: { net: any; onClose: () => voi
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <form className="modal card" role="dialog" aria-modal="true" aria-labelledby="wifi-pw-title" ref={ref as any} tabIndex={-1} style={{ width: "min(440px, 100%)" }} onSubmit={go}>
-        <h2 id="wifi-pw-title" style={{ margin: 0, fontSize: 18 }}>Connect to {net.ssid}</h2>
+        <h2 id="wifi-pw-title" style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>Connect to {net.ssid}</h2>
         <div className="muted">{net.auth}{net.encryption ? ` · ${net.encryption}` : ""}. Windows saves the network for your account, so next time Connect needs no password.</div>
         <label className="field"><span>Password</span>
           <span className="pw">
             <input className="input" type={show ? "text" : "password"} value={pw} autoComplete="off" onChange={(e) => setPw(e.target.value)} required minLength={8} maxLength={64} />
-            <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={15} /></button>
+            <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={16} /></button>
           </span>
         </label>
         {err && <div className="banner bad" role="alert">{err}</div>}
@@ -227,12 +227,12 @@ export function WifiPanel() {
   return (
     <section className="card" aria-label="This PC's Wi-Fi">
       <div className="card-head"><h2>This PC's Wi-Fi</h2>
-        <button type="button" className="iconbtn sm" title="Refresh" aria-label="Refresh" onClick={reload}><Icon name="refresh" size={15} /></button></div>
+        <button type="button" className="iconbtn sm" title="Refresh" aria-label="Refresh" onClick={reload}><Icon name="refresh" size={16} /></button></div>
       {err ? <div className="muted">{err}</div> : !st ? <div className="muted">Reading Wi-Fi…</div>
         : !st.interfaces.length ? <div className="muted">No Wi-Fi adapter found.</div>
         : st.interfaces.map((i) => (
           <div key={i.name} className="linkrow">
-            <Icon name="wifi" size={18} />
+            <Icon name="wifi" size={16} />
             <span className="grow" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
               <b>{isUp(i) ? i.ssid : "Not connected"}</b>
               <small className="muted">{i.name}{isUp(i) ? ` · ${i.band || i.radio || ""}${i.channel ? ` · channel ${i.channel}` : ""}${i.rx_mbps ? ` · ${i.rx_mbps} Mbps` : ""}` : ` · ${st.profiles.length} saved networks. Scan, then press Connect on one.`}</small>

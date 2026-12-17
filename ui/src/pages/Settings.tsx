@@ -45,7 +45,7 @@ export default function Settings({ arg }: { arg?: string }) {
           <div className="row wrap" style={{ gap: 8 }}>
             {favorites.ids.length > 0 ? favorites.ids.map((id) => <Chip key={id} icon="star">{tools.find((t) => t.id === id)?.name || id}</Chip>) : <span className="muted">No favorites yet.</span>}
           </div>
-          <div className="row wrap" style={{ gap: 8, marginTop: 14 }}>
+          <div className="row wrap" style={{ gap: 8, marginTop: 16 }}>
             <Btn icon="refresh" onClick={() => { layout.reset(); toast("Sidebar order reset"); }}>Reset order</Btn>
             <Btn icon="keyboard" onClick={openShortcuts}>Keyboard shortcuts</Btn>
           </div>
@@ -58,7 +58,7 @@ export default function Settings({ arg }: { arg?: string }) {
       </div>}
       {tab === "appearance" && <div className="grid g2">
         <section className="card" style={{ gridColumn: "1 / -1" }}>
-          <div className="card-head"><h2>Theme</h2>{prefs.followSystem && <span className="muted" style={{ fontSize: 13 }}>Windows is in {systemDark ? "dark" : "light"} mode</span>}</div>
+          <div className="card-head"><h2>Theme</h2>{prefs.followSystem && <span className="muted" style={{ fontSize: "var(--fs-body)" }}>Windows is in {systemDark ? "dark" : "light"} mode</span>}</div>
           {([["Dark", true], ["Light", false]] as const).map(([label, isDark]) => <div key={label}>
           <div className="theme-group" id={`theme-group-${label}`}>{label}</div>
           <div className="themes" role="radiogroup" aria-labelledby={`theme-group-${label}`}>
@@ -69,10 +69,10 @@ export default function Settings({ arg }: { arg?: string }) {
                 <button key={t.id} type="button" role="radio" aria-checked={on} className={`theme-card ${on ? "on" : ""}`}
                   onClick={() => update(prefs.followSystem ? (t.dark ? { darkTheme: t.id } : { lightTheme: t.id }) : { theme: t.id })}>
                   <span className="theme-prev" aria-hidden="true" style={{ background: w.bg, borderColor: w.border }}>
-                    <span style={{ width: "30%", background: w.panel, borderRight: `1px solid ${w.border}`, padding: "10px 8px", display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span style={{ width: "30%", background: w.panel, borderRight: `1px solid ${w.border}`, padding: "12px 8px", display: "flex", flexDirection: "column", gap: 8 }}>
                       <i style={{ width: "70%", background: w.accent }} /><i style={{ width: "85%", background: w.surface2 }} /><i style={{ width: "60%", background: w.surface2 }} />
                     </span>
-                    <span style={{ flex: 1, padding: 10, display: "flex", flexDirection: "column", gap: 8 }}>
+                    <span style={{ flex: 1, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
                       <i style={{ width: "50%", height: 8, background: w.text, opacity: 0.85 }} />
                       <span style={{ flex: 1, borderRadius: 6, background: w.surface, border: `1px solid ${w.border}` }} />
                       <i style={{ width: "40%", height: 14, borderRadius: 4, background: w.btn }} />
@@ -80,7 +80,7 @@ export default function Settings({ arg }: { arg?: string }) {
                   </span>
                   <span className="row" style={{ gap: 8 }}>
                     <span style={{ minWidth: 0 }}><b style={{ display: "block" }}>{t.name}</b><small className="muted">{t.sub}</small></span>
-                    {on && <span style={{ marginLeft: "auto", color: "var(--accent)" }}><Icon name="check" size={18} /></span>}
+                    {on && <span style={{ marginLeft: "auto", color: "var(--accent)" }}><Icon name="check" size={16} /></span>}
                   </span>
                 </button>
               );
@@ -122,7 +122,7 @@ export default function Settings({ arg }: { arg?: string }) {
               <dt>Privileges</dt><dd><span className="row">{yes(status.admin, "Administrator", "Standard user")}{!status.admin && /windows/i.test(status.platform || "") && <RestartAdmin />}</span></dd>
               <dt>Package manager</dt><dd>{status.winget ? <Chip tone="ok" icon="check">winget available</Chip>
                 : status.winget === false ? <span className="row wrap"><Chip tone="warn">winget missing</Chip><a className="btn sm" href="https://apps.microsoft.com/detail/9nblggh4nns1" target="_blank" rel="noreferrer"
-                  title="App Installer from Microsoft Store includes winget"><Icon name="external" size={15} />Get App Installer</a></span> : "—"}</dd>
+                  title="App Installer from Microsoft Store includes winget"><Icon name="external" size={16} />Get App Installer</a></span> : "—"}</dd>
               <dt>Vendor lists</dt><dd>{status.oui && status.bt_names ? <Chip tone="ok" icon="check">Downloaded</Chip> : <Btn sm icon="install" onClick={async () => { const r = await post("/api/jobs", { tool: "mac_vendor", params: { update: true } }); go(`jobs/${r.id}`); }}>Download now</Btn>}</dd>
               <dt>Interfaces</dt><dd>{(status.interfaces || []).map((i: any) => <div key={i.name + i.ip}>{i.name} <span className="mono muted">{i.ip}{i.subnet ? ` (${i.subnet})` : ""}</span></div>)}</dd>
             </dl>
@@ -144,7 +144,7 @@ export default function Settings({ arg }: { arg?: string }) {
         <section className="card">
           <div className="card-head"><h2>Where data is kept</h2></div>
           <p className="dim" style={{ marginTop: 0 }}>Everything stays on this PC: devices, run history, captures and alerts are in the data folder.</p>
-          <div className="mono" style={{ fontSize: 12, wordBreak: "break-all" }}>{status?.data_dir || "—"}</div>
+          <div className="mono" style={{ fontSize: "var(--fs-caption)", wordBreak: "break-all" }}>{status?.data_dir || "—"}</div>
         </section>
         <section className="card">
           <div className="card-head"><h2>Backups and undo</h2></div>
@@ -154,7 +154,7 @@ export default function Settings({ arg }: { arg?: string }) {
         <FirewallBlocksCard />
         <section className="card">
           <div className="card-head"><h2>Online lookups</h2></div>
-          <ul className="dim" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
+          <ul className="dim" style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7 }}>
             <li>Owner lookups (Traceroute, Host dossier, DNS leak test, Connections) ask Team Cymru's public DNS service, for public addresses only.</li>
             <li>CVE checks in the Host dossier ask the NIST NVD service, only when you tick that option.</li>
             <li>The DNS tools query the public resolvers they list.</li>
@@ -230,7 +230,7 @@ function Integrations({ toast }: { toast: (m: string, t?: "ok" | "bad") => void 
               <span role="cell"><input className="input mono" type="password" autoComplete="off" aria-label={`${k.label} key`}
                 placeholder={k.set ? "•••••••• saved; type to replace" : "Paste key"}
                 value={values[k.name] ?? ""} onChange={(e) => setValues((v) => ({ ...v, [k.name]: e.target.value }))} /></span>
-              <span role="cell" className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+              <span role="cell" className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
                 {k.set && <Btn sm disabled={busy === `t-${k.name}`} onClick={() => test(k)}>{busy === `t-${k.name}` ? "Testing…" : "Test"}</Btn>}
                 {k.set && <Btn sm icon="trash" disabled={busy === k.name} onClick={() => remove(k)} title={`Remove the ${k.label} key`}>Remove</Btn>}
               </span>
@@ -263,16 +263,16 @@ function SnmpProfiles() {
   return (
     <section className="card" style={{ gridColumn: "1 / -1" }}>
       <div className="card-head"><h2>Saved SNMP credentials</h2>
-        <span className="muted" style={{ fontSize: 13 }}>{d?.encrypted ? "Encrypted for your Windows account" : "Stored on this PC"}</span></div>
+        <span className="muted" style={{ fontSize: "var(--fs-body)" }}>{d?.encrypted ? "Encrypted for your Windows account" : "Stored on this PC"}</span></div>
       {!d || d.profiles.length === 0 ? (
         <div className="dim">None yet. In <button className="linkbtn" onClick={() => go("tools/snmp_walk")}>SNMP walk</button>, fill in a community or v3 user and use "Save these credentials as".</div>
       ) : (
         <div className="col" style={{ gap: 8 }}>
           {d.profiles.map((p) => (
-            <div key={p.name} className="row" style={{ gap: 10 }}>
+            <div key={p.name} className="row" style={{ gap: 12 }}>
               <b style={{ flex: 1 }}>{p.name}</b>
               <Chip sm>{p.version}</Chip>
-              {p.user && <span className="mono muted" style={{ fontSize: 12.5 }}>{p.user}</span>}
+              {p.user && <span className="mono muted" style={{ fontSize: "var(--fs-caption)" }}>{p.user}</span>}
               <Btn sm icon="trash" onClick={() => remove(p.name)}>Remove</Btn>
             </div>
           ))}

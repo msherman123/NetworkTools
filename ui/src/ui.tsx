@@ -2,12 +2,12 @@ import { Component, ErrorInfo, ReactNode, RefObject, useEffect, useRef, useState
 import { Icon } from "./icons";
 import { ctxMenu, MenuSpec } from "./menu";
 
-export type Tone = "neutral" | "accent" | "ok" | "warn" | "bad";
+export type Tone = "neutral" | "info" | "accent" | "ok" | "warn" | "bad";
 
 export function Tile({ icon, size = 32, tone = "neutral" }: { icon: string; size?: number; tone?: Tone }) {
   return (
     <span className={`tile ${tone}`} style={{ width: size, height: size, borderRadius: size >= 40 ? 12 : 8 }}>
-      <Icon name={icon} size={Math.round(size * 0.5)} />
+      <Icon name={icon} size={size >= 40 ? 20 : 16} />
     </span>
   );
 }
@@ -21,7 +21,7 @@ export function Btn({ children, kind = "secondary", icon, onClick, disabled, sm,
   disabled?: boolean; sm?: boolean; title?: string; type?: "button" | "submit" }) {
   return (
     <button type={type} className={`btn ${kind === "secondary" ? "" : kind} ${sm ? "sm" : ""}`} onClick={onClick} disabled={disabled} title={title}>
-      {icon && <Icon name={icon} size={15} />}{children}
+      {icon && <Icon name={icon} size={16} />}{children}
     </button>
   );
 }
@@ -33,7 +33,7 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
     <span className="infotip" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
       <button type="button" className="iconbtn xs" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}
         onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
-        <Icon name="info" size={15} />
+        <Icon name="info" size={16} />
       </button>
       {open && <span className="popover infotip-pop" role="tooltip">{children}</span>}
     </span>
@@ -66,8 +66,8 @@ export function Collapsible({ title, hint, badge, icon, actions, children, defau
     <section className={`collapse ${variant} ${open ? "is-open" : ""}`} id={id}>
       <div className="collapse-head">
         <button type="button" className="collapse-btn" aria-expanded={open} aria-controls={bodyId} onClick={toggle}>
-          <span className={`chev ${open ? "open" : ""}`} aria-hidden="true"><Icon name="chev" size={14} /></span>
-          {icon && <Icon name={icon} size={15} />}
+          <span className={`chev ${open ? "open" : ""}`} aria-hidden="true"><Icon name="chev" size={16} /></span>
+          {icon && <Icon name={icon} size={16} />}
           <span className="collapse-title">{title}</span>
           {badge}
           {hint && <span className="collapse-hint">{hint}</span>}
@@ -188,7 +188,7 @@ export function Tabs({ items, value, onChange, label, reorderKey, onMove, onRese
   const strip = (
     <div className={`tabs ${reorderKey || onMove ? "" : className}`} role="tablist" aria-label={label}>
       {shown.map((t, i) => {
-        const inner = <>{t.icon && <Icon name={t.icon} size={15} />}{t.label}{t.count !== undefined && <span className="muted">{t.count}</span>}
+        const inner = <>{t.icon && <Icon name={t.icon} size={16} />}{t.label}{t.count !== undefined && <span className="muted">{t.count}</span>}
           {t.dot && <span className="tooldot" title={t.dot} />}</>;
         const cls = [t.id === value ? "on" : "", drag === t.id ? "dragging" : "", over?.id === t.id && drag !== t.id ? (over.after ? "drop-after" : "drop-before") : ""].filter(Boolean).join(" ");
         const common = { key: t.id, role: "tab", "aria-selected": t.id === value, className: cls || undefined,
@@ -204,7 +204,7 @@ export function Tabs({ items, value, onChange, label, reorderKey, onMove, onRese
       {strip}
       {isCustom && reset && (
         <button type="button" className="iconbtn sm tabreset" onClick={reset} title="Reset tab order" aria-label={label ? `Reset ${label} tab order` : "Reset tab order"}>
-          <Icon name="refresh" size={14} />
+          <Icon name="refresh" size={16} />
         </button>
       )}
     </div>
@@ -220,7 +220,7 @@ export function PageHead({ title, sub, children, icon, tabs, badges, eyebrow, co
     <div className={`pagehead-wrap${compact ? " compact" : ""}`}>
       <div className="pagehead">
         {icon && <Tile icon={icon} size={compact ? 36 : 40} tone="accent" />}
-        <div className="ph-text">{eyebrow && <div className="ph-eyebrow">{eyebrow}</div>}<div className="row wrap" style={{ gap: 10 }}><h1>{title}</h1>{badges}</div>{sub && <p>{sub}</p>}</div>
+        <div className="ph-text">{eyebrow && <div className="ph-eyebrow">{eyebrow}</div>}<div className="row wrap" style={{ gap: 12 }}><h1>{title}</h1>{badges}</div>{sub && <p>{sub}</p>}</div>
         <div className="actions">{children}</div>
       </div>
       {tabs}
@@ -243,7 +243,7 @@ export function TimeRange() {
   const [v, set] = useTimeRange();
   return (
     <label className="timerange" title="Time range for every chart">
-      <Icon name="history" size={15} />
+      <Icon name="history" size={16} />
       <select value={v} onChange={(e) => set(e.target.value)} aria-label="Time range">
         {RANGES.map((r) => <option key={r.value} value={r.value}>Last {r.label}</option>)}
       </select>
@@ -266,7 +266,7 @@ export function Segmented({ items, value, onChange }: { items: { value: string; 
 export function FilterChip({ label, on, icon, count, onClick }: { label: string; on?: boolean; icon?: string; count?: number; onClick?: () => void }) {
   return (
     <button type="button" className={`fchip ${on ? "on" : ""}`} onClick={onClick} aria-pressed={!!on}>
-      {icon && <Icon name={icon} size={14} />}{label}{count !== undefined && <span className={on ? "" : "muted"}>{count}</span>}
+      {icon && <Icon name={icon} size={16} />}{label}{count !== undefined && <span className={on ? "" : "muted"}>{count}</span>}
     </button>
   );
 }
@@ -329,7 +329,7 @@ export function Empty({ icon, title, children }: { icon: string; title: string; 
 export function Search({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
     <label className="filter">
-      <Icon name="search" size={14} />
+      <Icon name="search" size={16} />
       <input type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
     </label>
   );
@@ -417,8 +417,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode; label?: stri
           <Tile icon="alert" tone="warn" size={36} />
           <div className="stack grow">
             <b>{this.props.label || "This page"} could not be shown</b>
-            <span className="muted" style={{ fontSize: 13 }}>Something in the data did not match what the view expected. The rest of NetworkTools still works.</span>
-            <span className="mono muted ellipsis" style={{ fontSize: 12 }} title={details}>{error.message}</span>
+            <span className="muted" style={{ fontSize: "var(--fs-body)" }}>Something in the data did not match what the view expected. The rest of NetworkTools still works.</span>
+            <span className="mono muted ellipsis" style={{ fontSize: "var(--fs-caption)" }} title={details}>{error.message}</span>
           </div>
           <div className="row" style={{ gap: 8 }}>
             <Btn sm icon="copy" onClick={() => navigator.clipboard?.writeText(details)}>Copy details</Btn>

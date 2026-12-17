@@ -134,7 +134,7 @@ function SectionMenu({ section, current }: { section: Section; current: string }
           <div className="secmenu-head">{g}</div>
           {list.map((t) => (
             <a key={t.id} href={`#/tools/${t.id}`} className={t.id === current ? "on" : ""} aria-current={t.id === current ? "page" : undefined}>
-              <Icon name={t.icon} size={15} /><span className="ellipsis">{t.name}</span>{!t.ready && <span className="tooldot" title="Needs setup" />}
+              <Icon name={t.icon} size={16} /><span className="ellipsis">{t.name}</span>{!t.ready && <span className="tooldot" title="Needs setup" />}
             </a>
           ))}
         </div>
@@ -159,8 +159,8 @@ function Catalog() {
         if (!list.length) return null;
         return (
           <section key={s.id} className="catsec">
-            <div className="row" style={{ gap: 10 }}>
-              <Icon name={s.icon} size={17} /><h2 className="catsec-title">{s.hidden ? s.name : <a href={`#/section/${s.id}`}>{s.name}</a>}</h2>
+            <div className="row" style={{ gap: 12 }}>
+              <Icon name={s.icon} size={16} /><h2 className="catsec-title">{s.hidden ? s.name : <a href={`#/section/${s.id}`}>{s.name}</a>}</h2>
               <span className="muted">{list.length} {list.length === 1 ? "tool" : "tools"}</span>
             </div>
             <ToolCards list={list} />
@@ -328,7 +328,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
         {canFold ? (
           <button type="button" className="settings-toggle" aria-expanded="true" title="Fold the settings away" onClick={() => setCollapsed(true)}>
             <Icon name="settings" size={16} /><h2>Settings</h2>
-            <span className="chev up" aria-hidden="true"><Icon name="chev" size={15} /></span>
+            <span className="chev up" aria-hidden="true"><Icon name="chev" size={16} /></span>
           </button>
         ) : <span className="row" style={{ gap: 8 }}><Icon name="settings" size={16} /><h2>Settings</h2></span>}
       </div>
@@ -343,7 +343,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
             <div className="settings-grid">{advanced.map(fieldEl)}</div>
           </Collapsible>
         )}
-        {tool.admin_note && <div className="muted" style={{ fontSize: 12 }}>{tool.admin_note}</div>}
+        {tool.admin_note && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{tool.admin_note}</div>}
         <span className="row" style={{ gap: 8 }}>
           <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>
           {canFold && <Btn type="button" kind="ghost" onClick={() => setCollapsed(true)}>Hide settings</Btn>}
@@ -399,7 +399,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
         <button type="button" className="settings-toggle grow" aria-expanded="false" title="Show the settings" onClick={() => setCollapsed(false)}>
           <Icon name="settings" size={16} />
           <span className="ellipsis"><b>Settings</b> <span className="muted">{summary}</span></span>
-          <span className="chev" aria-hidden="true"><Icon name="chev" size={15} /></span>
+          <span className="chev" aria-hidden="true"><Icon name="chev" size={16} /></span>
         </button>
         <Btn sm icon="edit" onClick={() => setCollapsed(false)}>Edit settings</Btn>
       </div>
@@ -448,7 +448,7 @@ export function ToolNote({ toolId, text }: { toolId: string; text: string }) {
   };
   if (hidden) return (
     <button ref={showRef} type="button" className="linkbtn toolnote-show" onClick={() => set(false)} title="Show this note again">
-      <Icon name="info" size={14} /> {title}
+      <Icon name="info" size={16} /> {title}
     </button>
   );
   return (
@@ -457,7 +457,7 @@ export function ToolNote({ toolId, text }: { toolId: string; text: string }) {
       <Icon name="info" size={16} />
       <span className="grow">{q ? <><b>{title}</b> {body}</> : body}</span>
       <button type="button" className="iconbtn sm toolnote-x" title="Close this note (Esc)" aria-label={`Close note: ${title}`} onClick={() => set(true)}>
-        <Icon name="x" size={14} />
+        <Icon name="x" size={16} />
       </button>
     </div>
   );
@@ -483,11 +483,11 @@ export function FieldInput({ f, value, set }: { f: ToolField; value: any; set: (
       ) : f.type === "password" ? (
         <span className="pw">
           <input className="input" type={show ? "text" : "password"} value={value} autoComplete="off" onChange={(e) => set(e.target.value)} />
-          <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={15} /></button>
+          <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={16} /></button>
         </span>
       ) : f.type === "multiline" ? (
         <textarea className="input mono" rows={3} value={value} required={f.required} placeholder={f.placeholder}
-          spellCheck={false} onChange={(e) => set(e.target.value)} style={{ resize: "vertical", fontSize: 12.5 }} />
+          spellCheck={false} onChange={(e) => set(e.target.value)} style={{ resize: "vertical", fontSize: "var(--fs-caption)" }} />
       ) : (
         <input className="input" type={f.type === "int" ? "number" : "text"} value={value} required={f.required}
           placeholder={f.placeholder} onChange={(e) => set(e.target.value)} />
