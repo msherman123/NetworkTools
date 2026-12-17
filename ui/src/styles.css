@@ -1202,3 +1202,5 @@ tr[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 @media (max-width: 1000px) { .ovb-console { grid-template-columns: minmax(0, 1fr); } .ovb-pulse { border-right: 0; border-bottom: 1px solid var(--border); } }
 .ovb-nearby .nm-legend { position: static; padding: 0; border: 0; background: none; color: var(--text3); }
 .ovb-nearby-sep { width: 1px; height: 16px; background: var(--border); margin: 0 6px; }
+.ovb-qc-pin { display: inline-flex; width: 18px; justify-content: center; color: var(--accent); flex: none; }
+.ovb-qc-pin.muted { color: var(--text3); }

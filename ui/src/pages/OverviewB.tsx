@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { ago, api, clock, dedupeJobs, Device, Job, patch, post } from "../api";
 import { Icon } from "../icons";
 import { IslandMap } from "../islandmap";
-import { ctxMenu, MenuSpec } from "../menu";
+import { ctxMenu, MenuEntry, MenuSpec } from "../menu";
+import { forgetHost, pinHost, unpinHost, useQuick } from "../quick";
 import { findGateway, LayoutToggle, MapLegend, NetworkMap } from "../netmap";
 import { statusChip } from "../jobview";
 import { Btn, Chip, deviceName, realName, Tile } from "../ui";
@@ -67,7 +68,7 @@ export default function OverviewB({ v }: { v: V }) {
         <div className="ovb-stage">
           <div className="ovb-stage-head">
             <div className="seg" role="tablist" aria-label="Show">
-              {([["all", "All"], ["mine", "Mine"], ["new", "New"], ["unlabelled", "Not labelled"]] as const).map(([val, l]) => (
+              {([["all", "All"], ["mine", "Known"], ["new", "New"], ["unlabelled", "Not known yet"]] as const).map(([val, l]) => (
                 <button key={val} role="tab" aria-selected={prefs.filter === val} className={prefs.filter === val ? "on" : ""} onClick={() => setPrefs({ filter: val })}>
                   {l}{val === "new" && newHere.length > 0 && <span className="seg-count">{newHere.length}</span>}
                 </button>
@@ -108,7 +109,7 @@ export default function OverviewB({ v }: { v: V }) {
             <DevicePanel inline d={sel} onClose={() => setSelId(null)} menu={deviceMenu}
               onConnect={() => connect(sel)} onDossier={() => sel.ip && go(`investigate/${encodeURIComponent(sel.ip)}`)}
               onScan={() => sel.ip && runTool("port_scan", { target: sel.ip })}
-              onMine={() => act(() => patch(`/api/devices/${sel.id}`, { owned: !sel.owned }), sel.owned ? "Label removed" : "Labelled as mine")} />
+              onMine={() => act(() => patch(`/api/devices/${sel.id}`, { owned: !sel.owned }), sel.owned ? "No longer marked as known" : "Marked as known")} />
           ) : (
             <>
               <div className="ovb-rail-head"><h2>Needs a look</h2>{attention.length > 0 && <Chip sm tone="warn">{attention.length}</Chip>}</div>
@@ -128,7 +129,7 @@ export default function OverviewB({ v }: { v: V }) {
               </div>
               {newHere.length > 0 && (
                 <Btn sm icon="shield" onClick={() => Promise.all(newHere.map((d) => patch(`/api/devices/${d.id}`, { owned: true }))).then(() => v.load())}>
-                  Label all {newHere.length} new as mine
+                  Mark all {newHere.length} new as known
                 </Btn>
               )}
               <QuickConnect devices={here} menu={deviceMenu} go={go} act={act} />
@@ -287,26 +288,46 @@ function Spark({ values }: { values: (number | null)[] }) {
   return <svg className="ovb-spark" viewBox="0 0 64 18" preserveAspectRatio="none" aria-hidden="true"><path d={d} /></svg>;
 }
 
-/** Right pane, under what needs a look: your devices with one-click connections. */
+/** Right pane, under what needs a look: pinned hosts first, then the hosts you connected to most recently, six in all, no
+ * duplicates. Right-click a row for the device menu plus pin, unpin and remove from recent. */
+const when = (ts: number) => { const a = ago(ts); return a === "now" ? "just now" : /(min|h)$/.test(a) ? `${a} ago` : new Date(ts * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
+const KIND_LABEL: Record<string, string> = { ssh: "SSH", web: "Web", rdp: "RDP", smb: "Files", telnet: "Telnet" };
 function QuickConnect({ devices, menu, go, act }: { devices: Device[]; menu: (d: Device) => MenuSpec; go: (p: string) => void; act: (fn: () => Promise<any>, ok: string) => void }) {
-  const mine = devices.filter((d) => d.owned && d.ip).slice(0, 6);
+  const q = useQuick();
+  const byIp = new Map(devices.filter((d) => d.ip).map((d) => [d.ip!.toLowerCase(), d]));
+  const rowMenu = (host: string, pinned: boolean, d?: Device): MenuSpec => {
+    const extra: MenuEntry[] = [
+      pinned ? { icon: "pin", label: "Unpin", onClick: () => act(() => unpinHost(host), "Unpinned") }
+        : { icon: "pin", label: "Pin to Quick connect", onClick: () => act(() => pinHost(host), "Pinned") },
+      { icon: "x", label: "Remove from recent", onClick: () => act(() => forgetHost(host), "Removed from recent") },
+    ];
+    if (d) { const m = menu(d); return { ...m, items: [...extra, "-", ...m.items] }; }
+    return { label: `Actions for ${host}`, head: host, width: 240, items: [
+      { icon: "connect", label: "Connect", onClick: () => go(`connect/${encodeURIComponent(host)}`) },
+      { icon: "investigate", label: "Host dossier", onClick: () => go(`investigate/${encodeURIComponent(host)}`) }, "-", ...extra] };
+  };
   return (
     <div className="ovb-qc">
       <div className="ovb-rail-head" style={{ marginTop: 6 }}><h2>Quick connect</h2><a href="#/connect" style={{ fontSize: 13 }}>Connect</a></div>
-      {mine.length === 0 && <div className="muted" style={{ fontSize: 12.5 }}>Label devices as mine and they show here, one click from SSH or their web page.</div>}
-      {mine.map((d) => {
-        const ports = openPorts(d).map((p) => p.port);
-        const web = webPort(d);
-        const ip = d.ip!;
+      {q.slots.length === 0 && <div className="muted" style={{ fontSize: 12.5 }}>Hosts you connect to show here. Right-click any device and choose Pin to Quick connect to keep it here.</div>}
+      {q.slots.map(({ host, pinned, last }) => {
+        const d = byIp.get(host);
+        const ports = d ? openPorts(d).map((p) => p.port) : [];
+        const web = d ? webPort(d) : null;
+        const kind = last?.kind || (ports.includes(22) ? "ssh" : "");
+        const name = d ? realName(d) : "";
+        const reopenWeb = kind === "web" && last ? { port: last.port || 443, scheme: last.port === 80 ? "http" : "https" } : null;
+        const webTarget = web || reopenWeb;
         return (
-          <div key={d.id} className="ovb-qc-row" {...ctxMenu(() => menu(d))}>
+          <div key={host} className="ovb-qc-row" {...ctxMenu(() => rowMenu(host, pinned, d))}>
+            {pinned ? <span className="ovb-qc-pin" title="Pinned"><Icon name="pin" size={13} /></span> : <span className="ovb-qc-pin muted" title={last ? `Connected ${ago(last.ts)} ago` : ""}><Icon name="history" size={13} /></span>}
             <span className="grow" style={{ minWidth: 0 }}>
-              <b className="ellipsis" style={{ display: "block" }}>{realName(d) || ip}</b>
-              <span className="mono muted" style={{ fontSize: 11.5 }}>{ip}</span>
+              <b className="ellipsis" style={{ display: "block" }}>{name || host}</b>
+              <span className="muted ellipsis" style={{ display: "block", fontSize: 11.5 }}>{name && <span className="mono">{host} · </span>}{last ? `${KIND_LABEL[last.kind] || last.kind} ${when(last.ts)}` : "Pinned"}</span>
             </span>
-            {web && <button type="button" className="ovb-qc-btn" title={`Open ${web.scheme}://${ip}:${web.port}`}
-              onClick={() => act(() => post("/api/connect", { kind: "web", host: ip, port: web.port, scheme: web.scheme }), "Opened the web UI in your browser")}>Web</button>}
-            <button type="button" className="ovb-qc-btn" title={ports.includes(22) ? "SSH" : "Open in Connect"} onClick={() => go(`connect/${encodeURIComponent(ip)}`)}>{ports.includes(22) ? "SSH" : "Connect"}</button>
+            {webTarget && <button type="button" className="ovb-qc-btn" title={`Open ${webTarget.scheme}://${host}:${webTarget.port}`}
+              onClick={() => act(() => post("/api/connect", { kind: "web", host, port: webTarget.port, scheme: webTarget.scheme }), "Opened the web UI in your browser")}>Web</button>}
+            {kind !== "web" && <button type="button" className="ovb-qc-btn" title="Open in Connect" onClick={() => go(`connect/${encodeURIComponent(host)}`)}>{KIND_LABEL[kind] || "Connect"}</button>}
           </div>
         );
       })}

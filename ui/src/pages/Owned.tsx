@@ -58,8 +58,8 @@ export default function Owned() {
         </section>
 
         <section className="card">
-          <div className="card-head"><h2>Devices labelled as mine</h2><a href="#/devices">Label more on Devices</a></div>
-          {data.owned_devices.length === 0 && <div className="muted">No devices labelled yet. Open a device on the Devices page and choose “Label as mine”.</div>}
+          <div className="card-head"><h2>Known devices</h2><a href="#/devices">Mark more on Devices</a></div>
+          {data.owned_devices.length === 0 && <div className="muted">No known devices yet. Right-click a device on the Devices page and choose “Mark as known”.</div>}
           {data.owned_devices.map((d) => (
             <div key={d.id} className="row" style={{ padding: "10px 0", borderTop: "1px solid var(--border)", gap: 12 }}>
               <Tile icon={deviceIcon(d)} size={30} tone="accent" />

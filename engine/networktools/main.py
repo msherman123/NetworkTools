@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
+from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, quickconnect, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
 from . import addons, programs, progpaths, pulse
 from .db import Database
 from .plugins import base as plugin_base
@@ -571,6 +571,11 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
 
     @app.post("/api/connect")
     async def connect(body: ConnectIn) -> dict[str, str]:
+        out = await _connect(body)
+        quickconnect.record(state.db, body.host, "ssh" if body.kind == "ssh_window" else body.kind, body.port, body.user or "")
+        return out
+
+    async def _connect(body: ConnectIn) -> dict[str, str]:
         if body.kind == "web":
             url = await _blocking(winactions.open_web, body.host, body.port or (443 if body.scheme == "https" else 80), body.scheme)
             return {"opened": url}
@@ -645,6 +650,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         finally:
             p["password"] = p["passphrase"] = ""  # don't keep the secrets around once the sign-in is done
         out = sess.info()
+        quickconnect.record(state.db, body.host, "ssh", body.port, body.username)
         if body.save_password and body.auth == "password" and password:
             out["saved_note"] = _save_password("ssh", body.host, body.port, body.username, password)
         return out
@@ -756,7 +762,30 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             sess = await loop.run_in_executor(None, state.ssh.open_telnet, body.model_dump(), loop)
         except telnetterm.TelnetError as e:
             raise HTTPException(400, str(e)) from None
+        quickconnect.record(state.db, body.host, "telnet", body.port)
         return sess.info()
+
+    # ---- Quick connect on the Overview: pins and recent connections ---------------------------------
+    @app.get("/api/quick")
+    def quick_get() -> dict[str, Any]:
+        st = quickconnect.state(state.db)
+        return st | {"slots": quickconnect.slots(st["pins"], st["recent"])}
+
+    @app.put("/api/quick/pins/{host}")
+    def quick_pin(host: str) -> dict[str, Any]:
+        try:
+            return {"pins": quickconnect.pin(state.db, host)}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.delete("/api/quick/pins/{host}")
+    def quick_unpin(host: str) -> dict[str, Any]:
+        return {"pins": quickconnect.unpin(state.db, host)}
+
+    @app.delete("/api/quick/recent/{host}")
+    def quick_forget(host: str) -> dict[str, bool]:
+        quickconnect.forget(state.db, host)
+        return {"removed": True}
 
     # ---- SFTP / SCP (Utilities > SFTP / SCP) --------------------------------------------------------
     async def _xfer(fn, *args):
