@@ -423,11 +423,12 @@ function ThemeMenu() {
 }
 
 const KEYS: [string, string][] = [
+  ["Alt + Left", "Back to the previous screen, even another tool (the mouse Back button too). Clicking the left pane starts over."],
   ["Ctrl K", "Search, open a tool, or run one on an address"], ["?", "Show this list"],
   ["G then O", "Overview"], ["G then D", "Devices"], ["G then C", "Connections"], ["G then P", "Processes"], ["G then I", "Host dossier"],
   ["G then M", "Monitor"], ["G then N", "Connect"], ["G then T", "All tools"], ["G then H", "Run history"],
   ["G then W", "My networks"], ["G then S", "Settings"], ["Alt + Up / Down", "Move the focused sidebar section"], ["Alt + Left / Right", "Move the focused tab (Alt + Home / End: to the start or end)"],
-  ["Shift + F10", "Right-click menu for the focused row, tab, address or sidebar item (the Menu key works too)"], ["Alt + Left", "Back to the previous screen (the mouse Back button works too; the left pane starts over)"], ["Esc", "Close a menu or dialog, or the open detail"],
+  ["Shift + F10", "Right-click menu for the focused row, tab, address or sidebar item (the Menu key works too)"], ["Esc", "Close a menu or dialog"],
 ];
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {
