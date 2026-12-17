@@ -107,7 +107,15 @@ class LanDiscovery(Tool):
         if params.get("identify", True) and found:
             await ctx.log(f"Identifying device types on {len(found)} devices…")
             sem = asyncio.Semaphore(128)
-            await asyncio.gather(*(identify.identify(ctx.db, ip, sem, names=False) for ip in found))
+            checked = 0
+
+            async def ident(ip: str) -> None:
+                nonlocal checked
+                await identify.identify(ctx.db, ip, sem, names=False)
+                checked += 1
+                await ctx.progress(checked, len(found), "Identifying device types")
+
+            await asyncio.gather(*(ident(ip) for ip in found))
         if not oui.available():
             await ctx.log("Tip: run MAC vendor lookup once to download the vendor list, then vendors appear here.")
         return f"{len(found)} devices found on {net}"
