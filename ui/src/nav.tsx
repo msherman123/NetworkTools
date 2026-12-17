@@ -126,7 +126,7 @@ export function useBackLayer(open: boolean, label: string, close: () => void) {
 export function BackButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" className="backbtn" onClick={onClick} title="Back (Esc, Alt+Left or the mouse Back button)">
-      <Icon name="back" size={15} /><span>{label}</span>
+      <Icon name="back" size={16} /><span>{label}</span>
     </button>
   );
 }

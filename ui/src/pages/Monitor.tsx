@@ -65,10 +65,10 @@ function History({ target }: { target: Target }) {
         <line className="axis" x1={0} x2={W} y1={H} y2={H} />
         <text x={0} y={H + 14}>{fmt(h.start)}</text><text x={W} y={H + 14} textAnchor="end">now</text>
       </svg>
-      <div className="row muted" style={{ gap: 16, fontSize: 12 }}>
-        <span className="row" style={{ gap: 6 }}><span className="key avg" />Average latency</span>
-        <span className="row" style={{ gap: 6 }}><span className="key band" />Min to max</span>
-        <span className="row" style={{ gap: 6 }}><span className="key loss" />Failed checks</span>
+      <div className="row muted" style={{ gap: 16, fontSize: "var(--fs-caption)" }}>
+        <span className="row" style={{ gap: 8 }}><span className="key avg" />Average latency</span>
+        <span className="row" style={{ gap: 8 }}><span className="key band" />Min to max</span>
+        <span className="row" style={{ gap: 8 }}><span className="key loss" />Failed checks</span>
       </div>
     </div>
   );
@@ -125,7 +125,7 @@ export function AlertStrip({ source }: { source?: string }) {
     <a className={`alertstrip ${a.level === "bad" ? "bad" : a.level === "ok" ? "ok" : "warn"}`} href="#/monitor/alerts">
       <Icon name={a.level === "ok" ? "check" : "alert"} size={16} />
       <span className="grow ellipsis"><b>{a.title}</b> <span className="muted">{ago(a.ts)}</span></span>
-      <span className="nowrap">{alerts.length === 1 ? "1 alert" : `${alerts.length} alerts`}<Icon name="chev" size={14} /></span>
+      <span className="nowrap">{alerts.length === 1 ? "1 alert" : `${alerts.length} alerts`}<Icon name="chev" size={16} /></span>
     </a>
   );
 }
@@ -150,7 +150,7 @@ export function AlertList({ source, compact }: { source?: string; compact?: bool
       {alerts.slice(0, compact ? 8 : 300).map((a) => (
         <div key={a.id} className="list-row">
           <span className={`tile ${a.level === "bad" ? "bad" : a.level === "ok" ? "ok" : "warn"}`} style={{ width: 30, height: 30, borderRadius: 8 }}>
-            <Icon name={a.level === "ok" ? "check" : "alert"} size={15} /></span>
+            <Icon name={a.level === "ok" ? "check" : "alert"} size={16} /></span>
           <span className="grow"><b style={{ fontWeight: 600 }}>{a.title}</b>{!a.seen && <> <Chip sm tone="accent">new</Chip></>}<br /><small className="muted">{a.detail}</small></span>
           <span className="muted nowrap" title={new Date(a.ts * 1000).toLocaleString()}>{ago(a.ts)}</span>
         </div>
@@ -200,7 +200,7 @@ export default function Monitor({ arg }: { arg?: string }) {
               {adding && <div style={{ marginBottom: 16 }}><AddForm onAdded={() => { load(); }} /></div>}
               {targets && targets.length === 0 && !adding && (
                 <Empty icon="pulse" title="Nothing monitored yet">Add a device to ping it or check a port on a schedule, see its history and get an alert when it drops.
-                  <div className="row" style={{ justifyContent: "center", marginTop: 14 }}><Btn icon="plus" onClick={() => setAdding(true)}>Add device</Btn></div></Empty>
+                  <div className="row" style={{ justifyContent: "center", marginTop: 16 }}><Btn icon="plus" onClick={() => setAdding(true)}>Add device</Btn></div></Empty>
               )}
               {targets && targets.length > 0 && (
                 <DataGrid<Target> id="monitor-targets" rows={targets} rowKey={(t) => t.id} selected={(t) => selected?.id === t.id} onRowClick={(t) => setSel(t.id)}
@@ -226,9 +226,9 @@ export default function Monitor({ arg }: { arg?: string }) {
                   { key: "spark", label: "Last hour", value: () => "", render: (t) => <Spark values={t.spark} /> },
                   { key: "acts", label: "", value: () => "", render: (t) => (
                     <span className="nowrap" onClick={(e) => e.stopPropagation()}>
-                      <button className="iconbtn sm" title="Check now" aria-label={`Check ${t.host} now`} onClick={() => post(`/api/monitor/${t.id}/check`, {}).then(() => setTimeout(load, 1500))}><Icon name="refresh" size={14} /></button>
-                      <button className="iconbtn sm" title={t.enabled ? "Pause" : "Resume"} aria-label={t.enabled ? `Pause ${t.host}` : `Resume ${t.host}`} onClick={() => patch(`/api/monitor/${t.id}`, { enabled: !t.enabled }).then(load)}><Icon name={t.enabled ? "stop" : "play"} size={14} /></button>
-                      <button className="iconbtn sm" title="Remove" aria-label={`Remove ${t.host}`} onClick={() => setRemoving(t)}><Icon name="trash" size={14} /></button>
+                      <button className="iconbtn sm" title="Check now" aria-label={`Check ${t.host} now`} onClick={() => post(`/api/monitor/${t.id}/check`, {}).then(() => setTimeout(load, 1500))}><Icon name="refresh" size={16} /></button>
+                      <button className="iconbtn sm" title={t.enabled ? "Pause" : "Resume"} aria-label={t.enabled ? `Pause ${t.host}` : `Resume ${t.host}`} onClick={() => patch(`/api/monitor/${t.id}`, { enabled: !t.enabled }).then(load)}><Icon name={t.enabled ? "stop" : "play"} size={16} /></button>
+                      <button className="iconbtn sm" title="Remove" aria-label={`Remove ${t.host}`} onClick={() => setRemoving(t)}><Icon name="trash" size={16} /></button>
                     </span>) },
                 ]} />
               )}

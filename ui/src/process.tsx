@@ -43,7 +43,7 @@ export function ProcessDetails({ pid, onPick }: { pid: number | null; onPick?: (
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <dl className="kv">
-        <dt>Path</dt><dd className="mono" style={{ fontSize: 12 }}>{info.exe || "—"}</dd>
+        <dt>Path</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)" }}>{info.exe || "—"}</dd>
         <dt>User</dt><dd>{info.user || <span className="muted">Hidden (another user or a service)</span>}</dd>
         <dt>Parent</dt><dd>{info.parent && onPick && info.parent_pid
           ? <button type="button" className="linkbtn" onClick={() => onPick(info.parent_pid!)}>{info.parent}</button> : info.parent || "—"}</dd>
@@ -54,7 +54,7 @@ export function ProcessDetails({ pid, onPick }: { pid: number | null; onPick?: (
           ? info.children.map((c, i) => <span key={c.pid}>{i > 0 && ", "}<button type="button" className="linkbtn" onClick={() => onPick(c.pid)}>{c.name} ({c.pid})</button></span>)
           : info.children.map((c) => `${c.name} (${c.pid})`).join(", ")}</dd></>}
         {info.services.length > 0 && <><dt>Services</dt><dd>{info.services.map((s) => `${s.display_name} (${s.name})`).join(", ")}</dd></>}
-        {info.cmdline_text && <><dt>Command</dt><dd className="mono" style={{ fontSize: 12 }}>{info.cmdline_text}</dd></>}
+        {info.cmdline_text && <><dt>Command</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)" }}>{info.cmdline_text}</dd></>}
       </dl>
       <div className="row wrap" style={{ gap: 8 }}>
         <Btn sm kind="ghost" icon="refresh" onClick={reload}>Refresh</Btn>
@@ -114,7 +114,7 @@ export function ProcessActionDialog({ pid, action, onClose, onDone }: { pid: num
           <span className={`tile ${action === "restart" ? "warn" : "bad"}`} style={{ width: 40, height: 40, borderRadius: 12 }}>
             <Icon name={action === "restart" ? "refresh" : "stop"} size={20} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="pa-title" style={{ margin: 0, fontSize: 18 }}>{verb}{info ? `: ${info.name}` : ""}</h2>
+            <h2 id="pa-title" style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>{verb}{info ? `: ${info.name}` : ""}</h2>
             <div className="muted">PID {pid}{info?.user ? ` · ${info.user}` : ""}</div>
           </div>
           <button className="iconbtn" aria-label="Close" onClick={onClose} disabled={busy}><Icon name="x" size={16} /></button>
@@ -125,7 +125,7 @@ export function ProcessActionDialog({ pid, action, onClose, onDone }: { pid: num
         {info && !result && (
           <>
             <dl className="kv">
-              <dt>Program</dt><dd className="mono" style={{ fontSize: 12 }}>{info.exe || "Unknown (Windows did not say)"}</dd>
+              <dt>Program</dt><dd className="mono" style={{ fontSize: "var(--fs-caption)" }}>{info.exe || "Unknown (Windows did not say)"}</dd>
               <dt>Service</dt><dd>{info.is_service ? info.services.map((s) => `${s.display_name} (${s.name})`).join(", ") : "No, a normal program"}</dd>
               <dt>Admin</dt><dd>{info.needs_admin ? <Chip tone="warn" icon="lock">Required, and NetworkTools is not running as admin</Chip>
                 : info.admin ? "NetworkTools is running as admin" : "Not required"}</dd>
@@ -135,15 +135,15 @@ export function ProcessActionDialog({ pid, action, onClose, onDone }: { pid: num
               <ol className="steps mono">{steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
             </div>
             {info.warnings.length > 0 && (
-              <div className="banner warn" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
-                {info.warnings.map((w, i) => <div key={i} className="row" style={{ gap: 8, alignItems: "flex-start" }}><Icon name="alert" size={14} />{w}</div>)}
+              <div className="banner warn" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+                {info.warnings.map((w, i) => <div key={i} className="row" style={{ gap: 8, alignItems: "flex-start" }}><Icon name="alert" size={16} />{w}</div>)}
               </div>
             )}
             {!info.is_service && info.children.length > 0 && (
               <label className="check"><input type="checkbox" checked={tree} onChange={(e) => setTree(e.target.checked)} />
                 <span>End child processes too ({info.children.length})</span></label>
             )}
-            <div className="muted" style={{ fontSize: 12 }}>Unsaved work in this program will be lost. This cannot be undone.</div>
+            <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Unsaved work in this program will be lost. This cannot be undone.</div>
             <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
               <Btn onClick={onClose} disabled={busy}>Cancel</Btn>
               <Btn kind={action === "restart" ? "primary" : "dangerfill"} icon={action === "restart" ? "refresh" : "stop"} disabled={busy || !!blocked} onClick={go}>
@@ -209,7 +209,7 @@ export function StartAgainDialog({ item, onClose, onDone }: { item: Ended; onClo
         <div className="row" style={{ gap: 12 }}>
           <span className="tile accent" style={{ width: 40, height: 40, borderRadius: 12 }}><Icon name="play" size={20} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="sa-title" style={{ margin: 0, fontSize: 18 }}>Start again: {item.name}</h2>
+            <h2 id="sa-title" style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>Start again: {item.name}</h2>
             <div className="muted">Was PID {item.pid} · ended {new Date(item.ended * 1000).toLocaleTimeString()}</div>
           </div>
           <button className="iconbtn" aria-label="Close" onClick={onClose} disabled={busy}><Icon name="x" size={16} /></button>
@@ -220,9 +220,9 @@ export function StartAgainDialog({ item, onClose, onDone }: { item: Ended; onClo
               <div className="label">What will happen</div>
               <ol className="steps mono">{item.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
             </div>
-            {!item.services.length && item.cwd && <div className="muted" style={{ fontSize: 12 }}>Starts in <span className="mono">{item.cwd}</span>, as it did before.</div>}
-            {item.services.length > 0 && <div className="muted" style={{ fontSize: 12 }}>Starting a service needs administrator rights.</div>}
-            {item.note && <div className="banner warn"><Icon name="alert" size={14} /><span className="grow">{item.note}</span></div>}
+            {!item.services.length && item.cwd && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Starts in <span className="mono">{item.cwd}</span>, as it did before.</div>}
+            {item.services.length > 0 && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Starting a service needs administrator rights.</div>}
+            {item.note && <div className="banner warn"><Icon name="alert" size={16} /><span className="grow">{item.note}</span></div>}
             <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
               <Btn onClick={onClose} disabled={busy}>Cancel</Btn>
               <Btn kind="primary" icon="play" disabled={busy} onClick={go}>{busy ? "Starting…" : item.services.length ? "Start service" : "Start"}</Btn>

@@ -587,5 +587,6 @@ def listing() -> dict[str, Any]:
             "internet": sum(1 for r in rows if r["internet"]),
             "mine": sum(1 for r in rows if r["mine"]),
             "memory_mb": round(sum(r["memory_mb"] or 0 for r in rows)),
+            "ram_mb": round(psutil.virtual_memory().total / 1048576),  # for colouring high memory use
         },
     }

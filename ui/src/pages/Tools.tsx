@@ -1,9 +1,10 @@
 import { ClearHistoryButton } from "../manage";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ago, api, dedupeJobs, Job, onEvent, post, Tool, ToolField } from "../api";
+import { ago, api, dedupeJobs, Job, onEvent, Tool, ToolField } from "../api";
 import { Section, useApp } from "../App";
 import { Icon } from "../icons";
 import { JobView, ResultsToolbar, statusChip } from "../jobview";
+import { RunButton, startJob, useLive } from "../jobs";
 import { noteRecentTool, Skeleton } from "../shell";
 import { FolderInput, LiveSelect } from "../recover";
 import { BluetoothPanel } from "../bluetooth";
@@ -134,7 +135,7 @@ function SectionMenu({ section, current }: { section: Section; current: string }
           <div className="secmenu-head">{g}</div>
           {list.map((t) => (
             <a key={t.id} href={`#/tools/${t.id}`} className={t.id === current ? "on" : ""} aria-current={t.id === current ? "page" : undefined}>
-              <Icon name={t.icon} size={15} /><span className="ellipsis">{t.name}</span>{!t.ready && <span className="tooldot" title="Needs setup" />}
+              <Icon name={t.icon} size={16} /><span className="ellipsis">{t.name}</span>{!t.ready && <span className="tooldot" title="Needs setup" />}
             </a>
           ))}
         </div>
@@ -159,8 +160,8 @@ function Catalog() {
         if (!list.length) return null;
         return (
           <section key={s.id} className="catsec">
-            <div className="row" style={{ gap: 10 }}>
-              <Icon name={s.icon} size={17} /><h2 className="catsec-title">{s.hidden ? s.name : <a href={`#/section/${s.id}`}>{s.name}</a>}</h2>
+            <div className="row" style={{ gap: 12 }}>
+              <Icon name={s.icon} size={16} /><h2 className="catsec-title">{s.hidden ? s.name : <a href={`#/section/${s.id}`}>{s.name}</a>}</h2>
               <span className="muted">{list.length} {list.length === 1 ? "tool" : "tools"}</span>
             </div>
             <ToolCards list={list} />
@@ -206,6 +207,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   }, [values]); // eslint-disable-line react-hooks/exhaustive-deps
   const [runs, setRuns] = useState<Job[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
+  const liveRun = useLive(jobId);
   const [busy, setBusy] = useState(false);
   const [adv, setAdv] = useState(false);
   const [autorun, setAutorun] = useState(0);
@@ -275,7 +277,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
       localStorage.setItem(`nt-params-${tool.id}`, JSON.stringify(Object.fromEntries(Object.entries(params).filter(([k]) =>
         tool.fields.find((f) => f.name === k)?.type !== "password"))));
       if (override) fillFrom({ params: override } as Job);
-      const r = await post("/api/jobs", { tool: tool.id, params });
+      const r = await startJob(tool.id, params);
       setJobId(r.id);
       setCollapsed(true); // results get the room; Edit settings brings the form back
       if (tool.id === "mac_vendor" || tool.id === "install_component") setTimeout(refreshStatus, 1500);
@@ -292,6 +294,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   const changed = advanced.filter((f) => f.type !== "password" && values[f.name] !== (f.default ?? (f.type === "bool" ? false : ""))).length;
   const fieldEl = (f: ToolField) => <FieldInput key={f.name} f={f} value={values[f.name]} set={(v) => setValues((s) => ({ ...s, [f.name]: v }))} />;
   const job = runs.find((j) => j.id === jobId);
+  const sameSettings = !!liveRun && Object.entries(liveRun.job.params || {}).every(([k, v]) => String(values[k] ?? "") === String(v ?? ""));
   const summary = basic.filter((f) => f.type !== "password").map((f) => {
     const v = values[f.name];
     if (f.type === "bool") return v ? f.label : null;
@@ -303,16 +306,11 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
 
   const inSection = !!section && !section.hidden;
   const tagline = tool.tagline || tool.description;
-  // One header for every tool page: the tool's own title and one-line purpose, with a link back to its
-  // section above the title (where the section's name and description used to take a second header),
-  // the section's tool tabs underneath and the page actions on the right.
-  const back = inSection && (
-    <a className="ph-back" href={`#/section/${section!.id}`} title={`Back to ${section!.name}: ${section!.description}`}>
-      <Icon name="back" size={13} />{section!.name}
-    </a>
-  );
+  // One header for every tool page: the tool's own title and one-line purpose, the section's tool tabs
+  // underneath and the page actions on the right. The way back to the section is the breadcrumb in the top
+  // bar (Tools / Section / Tool), so the page no longer repeats it as a "< Section" link.
   const head = (
-    <PageHead compact={inSection} eyebrow={back} title={tool.name} sub={tagline} icon={tool.icon} badges={info}
+    <PageHead compact={inSection} title={tool.name} sub={tagline} icon={tool.icon} badges={info}
       tabs={inSection && section!.layout === "tabs" ? <SectionNavTabs section={section!} current={tool.id} /> : undefined}>
       <FavStar tool={tool} />
       {inSection && <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>}
@@ -328,7 +326,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
         {canFold ? (
           <button type="button" className="settings-toggle" aria-expanded="true" title="Fold the settings away" onClick={() => setCollapsed(true)}>
             <Icon name="settings" size={16} /><h2>Settings</h2>
-            <span className="chev up" aria-hidden="true"><Icon name="chev" size={15} /></span>
+            <span className="chev up" aria-hidden="true"><Icon name="chev" size={16} /></span>
           </button>
         ) : <span className="row" style={{ gap: 8 }}><Icon name="settings" size={16} /><h2>Settings</h2></span>}
       </div>
@@ -343,9 +341,13 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
             <div className="settings-grid">{advanced.map(fieldEl)}</div>
           </Collapsible>
         )}
-        {tool.admin_note && <div className="muted" style={{ fontSize: 12 }}>{tool.admin_note}</div>}
+        {tool.admin_note && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{tool.admin_note}</div>}
         <span className="row" style={{ gap: 8 }}>
-          <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>
+          {/* while the shown run is going and the settings still match it, Run shows that run's progress;
+              change a setting and it is a plain Run button again, for a second run alongside */}
+          {liveRun && sameSettings
+            ? <RunButton live={liveRun} run={() => {}} label={tool.run_label || "Run"} name={tool.name} stoppable={tool.stoppable} />
+            : <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>}
           {canFold && <Btn type="button" kind="ghost" onClick={() => setCollapsed(true)}>Hide settings</Btn>}
         </span>
       </form>
@@ -363,11 +365,11 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   );
 
   const results = (
-    <section className="card" style={{ minHeight: 360, minWidth: 0 }}>
+    <section className="card" style={{ minHeight: jobId ? undefined : 240, minWidth: 0 }}>
       <div className="card-head wrap"><h2>Results</h2>
         <span className="row wrap" style={{ gap: 8, marginLeft: "auto" }}>
           {(runs.length > 1 || !jobId) && picker}
-          {jobId && <ResultsToolbar jobId={jobId} tool={tool} onRunAgain={job && !busy && tool.ready ? () => run(undefined, job.params) : undefined} onClear={clearResults} />}
+          {jobId && <ResultsToolbar jobId={jobId} tool={tool} onRunAgain={job && !busy && tool.ready && !liveRun ? () => run(undefined, job.params) : undefined} onClear={clearResults} />}
         </span>
       </div>
       {jobId ? <JobView jobId={jobId} /> : tool.ready
@@ -399,7 +401,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
         <button type="button" className="settings-toggle grow" aria-expanded="false" title="Show the settings" onClick={() => setCollapsed(false)}>
           <Icon name="settings" size={16} />
           <span className="ellipsis"><b>Settings</b> <span className="muted">{summary}</span></span>
-          <span className="chev" aria-hidden="true"><Icon name="chev" size={15} /></span>
+          <span className="chev" aria-hidden="true"><Icon name="chev" size={16} /></span>
         </button>
         <Btn sm icon="edit" onClick={() => setCollapsed(false)}>Edit settings</Btn>
       </div>
@@ -448,7 +450,7 @@ export function ToolNote({ toolId, text }: { toolId: string; text: string }) {
   };
   if (hidden) return (
     <button ref={showRef} type="button" className="linkbtn toolnote-show" onClick={() => set(false)} title="Show this note again">
-      <Icon name="info" size={14} /> {title}
+      <Icon name="info" size={16} /> {title}
     </button>
   );
   return (
@@ -457,7 +459,7 @@ export function ToolNote({ toolId, text }: { toolId: string; text: string }) {
       <Icon name="info" size={16} />
       <span className="grow">{q ? <><b>{title}</b> {body}</> : body}</span>
       <button type="button" className="iconbtn sm toolnote-x" title="Close this note (Esc)" aria-label={`Close note: ${title}`} onClick={() => set(true)}>
-        <Icon name="x" size={14} />
+        <Icon name="x" size={16} />
       </button>
     </div>
   );
@@ -483,11 +485,11 @@ export function FieldInput({ f, value, set }: { f: ToolField; value: any; set: (
       ) : f.type === "password" ? (
         <span className="pw">
           <input className="input" type={show ? "text" : "password"} value={value} autoComplete="off" onChange={(e) => set(e.target.value)} />
-          <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={15} /></button>
+          <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={16} /></button>
         </span>
       ) : f.type === "multiline" ? (
         <textarea className="input mono" rows={3} value={value} required={f.required} placeholder={f.placeholder}
-          spellCheck={false} onChange={(e) => set(e.target.value)} style={{ resize: "vertical", fontSize: 12.5 }} />
+          spellCheck={false} onChange={(e) => set(e.target.value)} style={{ resize: "vertical", fontSize: "var(--fs-caption)" }} />
       ) : (
         <input className="input" type={f.type === "int" ? "number" : "text"} value={value} required={f.required}
           placeholder={f.placeholder} onChange={(e) => set(e.target.value)} />
