@@ -78,7 +78,7 @@ export function Topbar({ crumbs, running, alerts }: { crumbs: Crumb[]; running: 
             </span>
           ) : null}
           {network.options.length ? (
-            <select value={network.value} onChange={(e) => { if (e.target.value === "__manage") go("owned"); else network.set(e.target.value); }} aria-label="Active network">
+            <select value={network.value} onChange={(e) => { if (e.target.value === "__manage") go("settings/networks"); else network.set(e.target.value); }} aria-label="Active network">
               {network.options.map((o) => <option key={o.value} value={o.value}>{o.value} · {o.label}</option>)}
               <option value="__manage">Manage networks…</option>
             </select>
@@ -146,14 +146,14 @@ export function StatusBar({ running, alerts, devices, fresh, jobs }: { running: 
         </button>
       )}
       {network.value && (
-        <button type="button" className="sb-item" onClick={() => go("owned")} title={`Active network: ${network.value}${netLabel ? ` · ${netLabel}` : ""}${iface ? `\nInterface: ${iface.name} · ${iface.ip}` : ""}\nRight-click to switch`}
+        <button type="button" className="sb-item" onClick={() => go("settings/networks")} title={`Active network: ${network.value}${netLabel ? ` · ${netLabel}` : ""}${iface ? `\nInterface: ${iface.name} · ${iface.ip}` : ""}\nRight-click to switch`}
           {...ctxMenu(() => ({ label: "Active network", width: 260, items: [
             { heading: "Active network" },
             ...network.options.map((o) => ({ label: `${o.value} · ${o.label}`, checked: o.value === network.value, onClick: () => network.set(o.value) })),
             "-",
             { icon: "copy", label: "Copy network", onClick: () => copy(network.value, "Network") },
             ...(iface?.ip ? [{ icon: "copy", label: `Copy this PC's address (${iface.ip})`, onClick: () => copy(iface.ip, "Address") }] : []),
-            { icon: "shield", label: "Manage networks", onClick: () => go("owned") },
+            { icon: "shield", label: "Manage networks", onClick: () => go("settings/networks") },
           ] }))}>
           <Icon name="lan" size={13} /><span className="mono">{network.value}</span>
           {iface && <span className="sb-dim">{iface.name}{iface.ip ? ` · ${iface.ip}` : ""}</span>}
@@ -397,7 +397,7 @@ const KEYS: [string, string][] = [
   ["Ctrl K", "Search, open a tool, or run one on an address"], ["?", "Show this list"],
   ["G then O", "Overview"], ["G then D", "Devices"], ["G then C", "Connections"], ["G then P", "Processes"], ["G then I", "Host dossier"],
   ["G then M", "Monitor"], ["G then N", "Connect"], ["G then T", "All tools"], ["G then H", "Run history"],
-  ["G then W", "My networks"], ["G then S", "Settings"], ["Alt + Up / Down", "Move the focused sidebar section"], ["Alt + Left / Right", "Move the focused tab (Alt + Home / End: to the start or end)"],
+  ["G then W", "Networks (in Settings)"], ["G then S", "Settings"], ["Alt + Up / Down", "Move the focused sidebar section"], ["Alt + Left / Right", "Move the focused tab (Alt + Home / End: to the start or end)"],
   ["Shift + F10", "Right-click menu for the focused row, tab, address or sidebar item (the Menu key works too)"], ["Esc", "Close a menu or dialog"],
 ];
 

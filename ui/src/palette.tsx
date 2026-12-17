@@ -101,7 +101,10 @@ export function Palette({ initial, onClose }: { initial: string; onClose: () => 
     }));
 
     // Places
-    [...MAIN_NAV, ["tools", "All tools", "tools"] as [string, string, string], ...FOOT_NAV].filter(([, label]) => !needle || label.toLowerCase().includes(needle))
+    [...MAIN_NAV, ["tools", "All tools", "tools"] as [string, string, string], ...FOOT_NAV,
+      ["settings/networks", "Networks (saved networks, known devices)", "subnet"] as [string, string, string],
+      ["settings/appearance", "Theme and appearance", "palette"] as [string, string, string],
+      ["settings/addons", "Add-ons", "install"] as [string, string, string]].filter(([, label]) => !needle || label.toLowerCase().includes(needle))
       .forEach(([id, label, icon]) => out.push({ key: `go-${id}`, group: "Go to", icon, title: label, run: close(() => go(id)) }));
     if (!needle || "network watch".includes(needle) || "watch".includes(needle)) {
       if (needle) out.push({ key: "go-watch", group: "Go to", icon: "broadcast", title: "Network watch", sub: "Monitor tab", run: close(() => go("monitor/watch")) });
