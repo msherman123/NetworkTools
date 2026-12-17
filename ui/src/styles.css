@@ -1481,3 +1481,50 @@ button.nm-group.link:hover, button.nm-group.link:focus-visible { color: var(--ac
 .spark-mini { flex: none; display: block; }
 .li .li-side { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
 .conn-why { display: flex; gap: var(--sp-3); align-items: flex-start; }
+
+/* ---- Connect: session manager (saved sessions tree | open session tabs) ---- */
+.cx { display: grid; grid-template-columns: minmax(260px, 300px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.cx > * { min-width: 0; }
+.cx-tree { padding: var(--sp-3); position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--sp-2); max-height: calc(100vh - 210px); }
+.cx-tree .filter { width: 100%; }
+.cx-scroll { overflow: auto; margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); }
+.cx-sec + .cx-sec { margin-top: var(--sp-2); }
+.cx-sechead { display: flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 var(--sp-2); border-radius: 6px; cursor: pointer; user-select: none;
+  font-size: var(--fs-caption); font-weight: 600; color: var(--text2); text-transform: uppercase; letter-spacing: .04em; }
+.cx-sechead:hover { background: var(--raised); }
+.cx-sechead[aria-expanded=true] > svg:first-child, .cx-folder[aria-expanded=true] > svg:first-child { transform: rotate(90deg); }
+.cx-sechead > svg:first-child, .cx-folder > svg:first-child { transition: transform .12s; color: var(--text3); flex: none; }
+.cx-sechead .grow, .cx-row .grow { flex: 1; min-width: 0; }
+.cx-count { color: var(--text3); font-size: var(--fs-caption); font-weight: 500; font-variant-numeric: tabular-nums; }
+.cx-hbtn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--text2); cursor: pointer; }
+.cx-hbtn:hover { background: var(--surface2); color: var(--text); }
+.cx-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: var(--sp-1) var(--sp-2); border-radius: 6px; cursor: pointer; color: var(--text); outline: none; }
+.cx-row > svg { flex: none; color: var(--text2); }
+.cx-row:hover { background: var(--raised); }
+.cx-row:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.cx-row.on { background: var(--sel); }
+.cx-row.on > svg { color: var(--accent); }
+.cx-folder { min-height: 32px; }
+.cx-folder .cx-name { font-weight: 600; }
+.cx-row.drop, .cx-sechead.drop { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.cx-kids { padding-left: var(--sp-4); }
+.cx-name { display: flex; align-items: center; gap: var(--sp-1); font-weight: 500; }
+.cx-name > svg { color: var(--text3); flex: none; }
+.cx-sub { display: block; color: var(--text3); font-size: var(--fs-caption); }
+.cx-live { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+.cx-hint { padding: var(--sp-2); color: var(--text3); font-size: var(--fs-caption); }
+.cx-go { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 0; border-radius: 6px; background: var(--btn); color: var(--btn-text); cursor: pointer; opacity: 0; flex: none; }
+.cx-row:hover .cx-go, .cx-row:focus-within .cx-go, .cx-row.on .cx-go { opacity: 1; }
+.cx-inline { height: 26px; padding: 0 var(--sp-2); width: 100%; }
+.cx-work { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.cx-tabs { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 0 var(--sp-2); }
+.cx-tabs button { max-width: 260px; }
+.cx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+.cx-dot.off { background: var(--text3); }
+.cx-termbar { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; }
+.cx-termbar .grow { flex: 1; min-width: 0; }
+.cx-terms { background: var(--term); border-radius: 10px; padding: var(--sp-2); }
+.cx-term { height: calc(100vh - 290px); min-height: 320px; }
+.cx-formhead { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); flex-wrap: wrap; }
+.cx-savebox { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-3); padding: var(--sp-4); border-radius: 10px; background: var(--surface2); }
+@media (max-width: 1100px) { .cx { grid-template-columns: 1fr; } .cx-tree { position: static; max-height: 360px; } }

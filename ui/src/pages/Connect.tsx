@@ -2,90 +2,55 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { api, del, Device, post, wsUrl } from "../api";
+import { api, del, Device, post, put, wsUrl } from "../api";
 import { useApp } from "../App";
 import { Icon } from "../icons";
+import { ctxMenu, MenuSpec } from "../menu";
+import { refreshQuick, useQuick } from "../quick";
 import { SerialPanel } from "../serial";
-import { Btn, Chip, deviceIcon, deviceName, PageHead, Search, Segmented, Tabs, Tile } from "../ui";
+import { addr, Conn, DEFAULT_PORT, fromRecent, Proto, PROTO_ICON, PROTO_LABEL, Saved, SavedState, SessionTree } from "../sessiontree";
+import { Btn, Chip, deviceName, PageHead, Segmented, Tile } from "../ui";
 
-type Proto = "ssh" | "rdp" | "web" | "smb" | "telnet" | "serial";
 interface Key { id: string; name: string; source: string; type: string; fingerprint: string; public: string }
 interface Algos { ciphers: string[]; macs: string[]; kex: string[]; presets: Record<string, { label: string }>; key_types: Record<string, string> }
-interface Favorite { id: string; label: string; proto: Proto; host: string; port: number; user: string; auth?: string; key_id?: string;
-  encryption?: string; scheme?: string; window?: boolean; telnet_mode?: string; newline?: string }
-interface Sess { id: string; title: string; detail: string; closed?: boolean; kind?: string }
+/** An open terminal tab. conn is how it was opened, so the tab can reconnect or be duplicated. */
+interface Sess { id: string; title: string; detail: string; closed?: boolean; kind?: string; conn?: Conn; savedId?: string }
 interface SavedCred { id: string; proto: "ssh" | "smb"; host: string; port: number; user: string }
 interface Creds { store: string; secure: boolean; saved: SavedCred[] }
-
-const DEFAULT_PORT: Record<Proto, number> = { ssh: 22, rdp: 3389, web: 443, smb: 445, telnet: 23, serial: 0 };
+interface Secrets { password: string; passphrase: string; savePw: boolean; remember: boolean }
+const NO_SECRETS: Secrets = { password: "", passphrase: "", savePw: false, remember: false };
+const NEW = "new"; // the "New connection" tab
 
 // ---- terminal sessions live outside the page, so they survive moving around the app ----
 let sessions: Sess[] = [];
-let active: string | null = null;
+let active: string = NEW;
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
 const terms = new Map<string, Terminal>(); // live xterm instances, so "Clear screen" can reach them
+const setActive = (id: string) => { active = id; notify(); };
 /** Drop the tabs of sessions that have already ended. Live connections are left alone. */
 function clearClosedSessions() {
   sessions = sessions.filter((s) => !s.closed);
-  if (active && !sessions.some((s) => s.id === active)) active = sessions[sessions.length - 1]?.id ?? null;
+  if (active !== NEW && !sessions.some((s) => s.id === active)) active = sessions[sessions.length - 1]?.id ?? NEW;
   notify();
 }
-export function addSession(s: Sess) { sessions = [...sessions.filter((x) => x.id !== s.id), s]; active = s.id; notify(); }
+/** Add a tab (or replace one, when reconnecting) and show it. */
+export function addSession(s: Sess, replace?: string) {
+  const i = replace ? sessions.findIndex((x) => x.id === replace) : -1;
+  sessions = i >= 0 ? sessions.map((x, j) => (j === i ? s : x)) : [...sessions.filter((x) => x.id !== s.id), s];
+  active = s.id; notify();
+}
+async function closeSession(id: string) {
+  await del(`/api/ssh/sessions/${id}`).catch(() => {});
+  const i = sessions.findIndex((s) => s.id === id);
+  sessions = sessions.filter((s) => s.id !== id);
+  if (active === id) active = sessions[Math.min(i, sessions.length - 1)]?.id ?? NEW;
+  notify();
+}
 function useSessions() {
   const [, set] = useState(0);
   useEffect(() => { const f = () => set((n) => n + 1); subs.add(f); return () => { subs.delete(f); }; }, []);
   return { sessions, active };
-}
-
-export function TerminalHost({ visible }: { visible: boolean }) {
-  const { sessions: list, active: on } = useSessions();
-  const { toast } = useApp();
-  const [keys, setKeys] = useState<Key[]>([]);
-  useEffect(() => { if (visible && list.length) api<Key[]>("/api/keys").then(setKeys).catch(() => {}); }, [visible, list.length]);
-  if (!list.length) return null;
-  const close = async (id: string) => {
-    await del(`/api/ssh/sessions/${id}`).catch(() => {});
-    sessions = sessions.filter((s) => s.id !== id);
-    if (active === id) active = sessions[sessions.length - 1]?.id ?? null;
-    notify();
-  };
-  const cur = list.find((s) => s.id === on);
-  return (
-    <div style={{ display: visible ? "block" : "none" }}>
-      <section className="card" style={{ padding: 0, overflow: "hidden" }}>
-        <div className="row" style={{ padding: "0 8px 0 0", borderBottom: "1px solid var(--border)" }}>
-          <div className="tabs" role="tablist" style={{ flex: 1, borderBottom: 0 }}>
-            {list.map((s) => (
-              <button key={s.id} role="tab" aria-selected={s.id === on} className={s.id === on ? "on" : ""} onClick={() => { active = s.id; notify(); }}>
-                <Icon name="terminal" size={16} />{s.title}{s.closed && <Chip tone="bad">closed</Chip>}
-                <span className="x" role="button" aria-label={`Close ${s.title}`} onClick={(e) => { e.stopPropagation(); close(s.id); }}>✕</span>
-              </button>
-            ))}
-          </div>
-          {cur && <span className="muted mono ellipsis" style={{ fontSize: "var(--fs-caption)", maxWidth: 360 }} title={cur.kind === "serial" ? "Line settings" : cur.kind === "telnet" ? "Telnet sends everything, passwords included, as plain text" : "Encryption in use"}>{cur.detail}</span>}
-          {cur && <Btn sm kind="ghost" icon="x" title="Clear this terminal's screen and scrollback. The connection stays open."
-            onClick={() => { const t = terms.get(cur.id); t?.clear(); t?.focus(); }}>Clear screen</Btn>}
-          {(cur?.kind === "serial" || cur?.kind === "telnet") && !cur.closed && <Btn sm title={cur.kind === "telnet" ? "Send a Telnet break (IAC BRK): console servers pass it to the device as a serial break" : "Send a serial break (ROMMON, password recovery, SysRq)"}
-            onClick={() => post(`/api/ssh/sessions/${cur.id}/break`, {}).then(() => toast("Break sent")).catch((e) => toast(e.message, "bad"))}>Send break</Btn>}
-          {cur && (!cur.kind || cur.kind === "ssh") && keys.length > 0 && (
-            <select className="input" style={{ width: 210, height: 30 }} value="" aria-label="Install a key on this device"
-              onChange={async (e) => {
-                if (!e.target.value) return;
-                try { const r = await post(`/api/ssh/sessions/${cur.id}/install_key`, { key_id: e.target.value }); toast(r.message); }
-                catch (err: any) { toast(err.message, "bad"); }
-              }}>
-              <option value="">Install my key here…</option>
-              {keys.map((k) => <option key={k.id} value={k.id}>{k.name} ({k.type})</option>)}
-            </select>
-          )}
-        </div>
-        <div style={{ padding: 8, background: "var(--term)" }}>
-          {list.map((s) => <TermView key={s.id} sess={s} shown={visible && s.id === on} />)}
-        </div>
-      </section>
-    </div>
-  );
 }
 
 function TermView({ sess, shown }: { sess: Sess; shown: boolean }) {
@@ -116,7 +81,7 @@ function TermView({ sess, shown }: { sess: Sess; shown: boolean }) {
 
   useEffect(() => { if (shown) setTimeout(() => { try { termRef.current?.fit.fit(); } catch { /* */ } termRef.current?.term.focus(); }, 30); }, [shown]);
 
-  return <div ref={ref} className="term" style={{ display: shown ? "block" : "none", padding: 0 }} />;
+  return <div ref={ref} className="term cx-term" style={{ display: shown ? "block" : "none", padding: 0 }} />;
 }
 
 const PROTOS: Proto[] = ["ssh", "rdp", "web", "smb", "telnet", "serial"];
@@ -128,7 +93,9 @@ function parseArg(arg?: string): { proto?: Proto; host: string; port?: number } 
 
 // ---- the page ----
 export default function Connect({ arg }: { arg?: string }) {
-  const { toast } = useApp();
+  const { toast, go } = useApp();
+  const { sessions: open, active: on } = useSessions();
+  const quick = useQuick();
   const [proto, setProto] = useState<Proto>("ssh");
   // arg is a host, or proto/host/port from a port-based Connect button (e.g. rdp/192.168.1.20/3389)
   const parsed = parseArg(arg);
@@ -153,36 +120,77 @@ export default function Connect({ arg }: { arg?: string }) {
   const [keys, setKeys] = useState<Key[]>([]);
   const [algos, setAlgos] = useState<Algos | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
-  const [favs, setFavs] = useState<Favorite[]>(() => { try { return JSON.parse(localStorage.getItem("nt-favorites") || "[]"); } catch { return []; } });
+  const [saved, setSaved] = useState<SavedState>({ sessions: [], folders: [] });
+  const [editing, setEditing] = useState<Saved | null>(null);     // the saved session loaded in the form
+  const [saveBox, setSaveBox] = useState<{ name: string; folder: string; newFolder: string } | null>(null);
   const [shares, setShares] = useState<any[] | null>(null);
   const [mounts, setMounts] = useState<any[]>([]);
   const [newKey, setNewKey] = useState<{ name: string; type: string; passphrase: string } | null>(null);
-  const [q, setQ] = useState("");
+  const pwRef = useRef<HTMLInputElement>(null);
 
   const loadKeys = useCallback(() => api<Key[]>("/api/keys").then(setKeys).catch(() => {}), []);
   const loadMounts = useCallback(() => api<any[]>("/api/smb/mounts").then(setMounts).catch(() => {}), []);
   const loadCreds = useCallback(() => api<Creds>("/api/credentials").then(setCreds).catch(() => {}), []);
+  const loadSaved = useCallback(() => api<SavedState>("/api/saved-sessions").then(setSaved).catch(() => {}), []);
   useEffect(() => {
-    loadKeys(); loadMounts(); loadCreds();
+    loadKeys(); loadMounts(); loadCreds(); loadSaved();
     api<Algos>("/api/ssh/algorithms").then(setAlgos).catch(() => {});
     api<Device[]>("/api/devices").then((d) => setDevices(d.filter((x) => x.ip))).catch(() => {});
-  }, [loadKeys, loadMounts]);
+    // Favorites used to live in this browser only. Move them into saved sessions once.
+    let old: any[] = [];
+    try { old = JSON.parse(localStorage.getItem("nt-favorites") || "[]"); } catch { /* */ }
+    if (old.length) post("/api/saved-sessions/import", { sessions: old }).then((r) => {
+      localStorage.removeItem("nt-favorites"); loadSaved();
+      if (r.imported) toast(`Moved ${r.imported} favorite${r.imported === 1 ? "" : "s"} into Saved sessions`);
+    }).catch(() => {});
+  }, [loadKeys, loadMounts, loadCreds, loadSaved]);
   useEffect(() => {
     const p = parseArg(arg);
     if (p.host) setHost(p.host);
     if (p.proto) { setProto(p.proto); setPort(p.port || DEFAULT_PORT[p.proto]); setShares(null); }
   }, [arg]);
-  useEffect(() => { localStorage.setItem("nt-favorites", JSON.stringify(favs)); }, [favs]);
 
-  const pickProto = (p: Proto) => { setProto(p); setPort(p === "web" ? (scheme === "https" ? 443 : 80) : DEFAULT_PORT[p]); setShares(null); };
   const err = (e: any) => toast(e.message, "bad");
+  const act = (fn: () => Promise<any>, ok?: string) => fn().then(() => ok && toast(ok)).catch(err);
+
+  // ---- the form as a Conn, and back ----
+  const formConn = (): Conn => ({ proto, host: host.trim(), port, user: user.trim(), auth, key_id: keyId, encryption,
+    ...(encryption === "custom" ? custom : {}), scheme, window: inWindow, telnet_mode: telnet.mode, newline: telnet.newline,
+    fullscreen: rdp.fullscreen, admin: rdp.admin });
+  const applyConn = (c: Conn) => {
+    setProto(c.proto); setHost(c.host); setPort(c.port || DEFAULT_PORT[c.proto]); setUser(c.user || ""); setAuth(c.auth || "password");
+    setKeyId(c.key_id || ""); setEncryption(c.encryption || "modern");
+    setCustom({ ciphers: c.ciphers || [], macs: c.macs || [], kex: c.kex || [] }); setScheme(c.scheme || "https"); setInWindow(!!c.window);
+    setTelnet({ mode: c.telnet_mode || "telnet", newline: c.newline || "crlf" }); setRdp((r) => ({ ...r, fullscreen: !!c.fullscreen, admin: !!c.admin }));
+    setShares(null); setTrust(null); setPassword(""); setPassphrase(""); setShowPw(false); setSavePw(false); setNewKey(null);
+  };
+  const pickProto = (p: Proto) => { setProto(p); setPort(p === "web" ? (scheme === "https" ? 443 : 80) : DEFAULT_PORT[p]); setShares(null); setTrust(null); };
+
+  // Open from a link: connect/saved:<id> loads a saved session; connect/<host> fills the address,
+  // and the protocol, port and user of the last connection to that host, if there was one.
+  const [argDone, setArgDone] = useState("");
+  useEffect(() => {
+    if (!arg || argDone === arg) return;
+    if (arg.startsWith("saved:")) {
+      const s = saved.sessions.find((x) => x.id === arg.slice(6));
+      if (s) { applyConn(s); setEditing(s); setActive(NEW); setArgDone(arg); }
+      return;
+    }
+    const r = quick.recent.find((x) => x.host === arg.toLowerCase());
+    if (r) applyConn(fromRecent(r)); else { setHost(arg); setShares(null); }
+    setEditing(null); setActive(NEW);
+    if (r || quick.recent.length) setArgDone(arg); // wait for the recent list once before settling on the bare address
+  }, [arg, saved, quick.recent]);
 
   // Which connection a saved password would belong to (SSH with a password in the built-in terminal, or file shares).
-  const credKey = proto === "ssh" && auth === "password" && !inWindow ? { proto: "ssh" as const, port }
-    : proto === "smb" && user.trim() ? { proto: "smb" as const, port: 445 } : null;
-  const saved = credKey && creds?.saved.find((c) => c.proto === credKey.proto && c.port === credKey.port
-    && c.host === host.trim().toLowerCase().replace(/^\[|\]$/g, "") && c.user === user.trim());
-  const useSaved = !!saved && !password;
+  const credFor = (c: Conn) => {
+    const k = c.proto === "ssh" && (c.auth || "password") === "password" && !c.window ? { proto: "ssh" as const, port: c.port }
+      : c.proto === "smb" && c.user.trim() ? { proto: "smb" as const, port: 445 } : null;
+    const s = k && creds?.saved.find((x) => x.proto === k.proto && x.port === k.port
+      && x.host === c.host.trim().toLowerCase().replace(/^\[|\]$/g, "") && x.user === c.user.trim());
+    return { key: k, saved: s || undefined };
+  };
+  const { key: credKey, saved: savedCred } = credFor({ proto, host, port, user, auth, window: inWindow });
   /** Forget the typed secrets as soon as they have done their job. */
   const wipeSecrets = () => { setPassword(""); setPassphrase(""); setShowPw(false); };
   const afterSave = (note?: string) => { if (note) { toast(note, note.startsWith("Connected, but") ? "bad" : undefined); loadCreds(); } };
@@ -191,91 +199,152 @@ export default function Connect({ arg }: { arg?: string }) {
   };
   /** Clear: put every field back to its default and drop the results (share list, host-key prompt, ended terminal tabs). */
   const clearForm = () => {
-    setHost(""); setPort(proto === "web" ? 443 : DEFAULT_PORT[proto]); setUser(""); wipeSecrets(); setSavePw(false);
-    setAuth("password"); setKeyId(""); setEncryption("modern"); setCustom({ ciphers: [], macs: [], kex: [] }); setInWindow(false);
-    setScheme("https"); setTelnet({ mode: "telnet", newline: "crlf" }); setRdp({ fullscreen: false, admin: false, remember: false }); setTrust(null); setShares(null); setNewKey(null);
+    applyConn({ proto, host: "", port: proto === "web" ? 443 : DEFAULT_PORT[proto], user: "" });
+    setRdp({ fullscreen: false, admin: false, remember: false }); setEditing(null); setSaveBox(null);
     clearClosedSessions();
   };
+  const newConnection = () => { clearForm(); setActive(NEW); setTimeout(() => document.querySelector<HTMLInputElement>(".cx-form input[list=nt-hosts]")?.focus(), 30); };
 
-  const connect = async (e?: FormEvent, accept?: { fingerprint: string }) => {
-    e?.preventDefault();
-    if (!host.trim()) { toast("Enter an IP address or host name", "bad"); return; }
-    localStorage.setItem("nt-ssh-user", user);
+  /** Open a connection. Terminals become tabs; Remote Desktop, web pages and SSH windows open outside the app. */
+  const run = async (c: Conn, s: Secrets, opts: { accept?: { fingerprint: string }; savedId?: string; replace?: string; title?: string } = {}) => {
+    if (!c.host) { toast("Enter an IP address or host name", "bad"); return false; }
+    const useSaved = !!credFor(c).saved && !s.password;
+    localStorage.setItem("nt-ssh-user", c.user);
     setBusy(true);
     try {
-      if (proto === "ssh" && !inWindow) {
-        const enc = encryption === "custom" ? { encryption: "custom", ...custom } : { encryption };
-        const r = await post("/api/ssh/sessions", { host: host.trim(), port, username: user, auth, password, key_id: keyId,
-          passphrase, ...enc, trust: accept ? "accept" : "ask", fingerprint: accept?.fingerprint || "",
-          save_password: savePw && auth === "password", use_saved: useSaved });
-        if (r.host_key) { setTrust(r.host_key); return; }
-        setTrust(null);
-        wipeSecrets();
-        afterSave(r.saved_note);
-        addSession({ id: r.id, title: r.title, detail: r.detail });
-        window.scrollTo(0, 0);
-        document.querySelector(".main")?.scrollTo(0, 0);
-      } else if (proto === "ssh") {
-        const r = await post("/api/connect", { kind: "ssh_window", host: host.trim(), port, user, key_id: auth === "key" ? keyId : "",
-          ciphers: encryption === "custom" ? custom.ciphers : [], kex: encryption === "custom" ? custom.kex : [] });
+      if (c.proto === "ssh" && !c.window) {
+        const enc = c.encryption === "custom" ? { encryption: "custom", ciphers: c.ciphers || [], macs: c.macs || [], kex: c.kex || [] } : { encryption: c.encryption || "modern" };
+        const r = await post("/api/ssh/sessions", { host: c.host, port: c.port, username: c.user, auth: c.auth || "password", password: s.password, key_id: c.key_id || "",
+          passphrase: s.passphrase, ...enc, trust: opts.accept ? "accept" : "ask", fingerprint: opts.accept?.fingerprint || "",
+          save_password: s.savePw && (c.auth || "password") === "password", use_saved: useSaved });
+        if (r.host_key) { applyConn(c); setTrust({ ...r.host_key, savedId: opts.savedId, replace: opts.replace }); setActive(NEW); return false; }
+        setTrust(null); wipeSecrets(); afterSave(r.saved_note);
+        addSession({ id: r.id, title: opts.title || r.title, detail: r.detail, conn: c, savedId: opts.savedId }, opts.replace);
+      } else if (c.proto === "ssh") {
+        const r = await post("/api/connect", { kind: "ssh_window", host: c.host, port: c.port, user: c.user, key_id: c.auth === "key" ? c.key_id : "",
+          ciphers: c.encryption === "custom" ? c.ciphers || [] : [], kex: c.encryption === "custom" ? c.kex || [] : [] });
         toast(`Opened a terminal window: ${r.opened}`);
-      } else if (proto === "telnet") {
-        const r = await post("/api/telnet/sessions", { host: host.trim(), port, mode: telnet.mode, newline: telnet.newline });
-        addSession({ id: r.id, title: r.title, detail: r.detail, kind: "telnet" });
-        document.querySelector(".main")?.scrollTo(0, 0);
-      } else if (proto === "rdp") {
-        await post("/api/connect", { kind: "rdp", host: host.trim(), port, user, password, ...rdp });
+      } else if (c.proto === "telnet") {
+        const r = await post("/api/telnet/sessions", { host: c.host, port: c.port, mode: c.telnet_mode || "telnet", newline: c.newline || "crlf" });
+        addSession({ id: r.id, title: opts.title || r.title, detail: r.detail, kind: "telnet", conn: c, savedId: opts.savedId }, opts.replace);
+      } else if (c.proto === "rdp") {
+        await post("/api/connect", { kind: "rdp", host: c.host, port: c.port, user: c.user, password: s.password, fullscreen: !!c.fullscreen, admin: !!c.admin, remember: s.remember });
         wipeSecrets();
-        toast(rdp.remember && password ? "Remote Desktop is opening. The password is saved in Windows Credential Manager." : "Remote Desktop is opening");
-      } else if (proto === "web") {
-        const r = await post("/api/connect", { kind: "web", host: host.trim(), port, scheme });
+        toast(s.remember && s.password ? "Remote Desktop is opening. The password is saved in Windows Credential Manager." : "Remote Desktop is opening");
+      } else if (c.proto === "web") {
+        const r = await post("/api/connect", { kind: "web", host: c.host, port: c.port, scheme: c.scheme || "https" });
         toast(`Opened ${r.opened}`);
-      } else {
-        setShares(await post("/api/smb/shares", { host: host.trim(), user, password, save_password: savePw, use_saved: useSaved }));
+      } else if (c.proto === "smb") {
+        setShares(await post("/api/smb/shares", { host: c.host, user: c.user, password: s.password, save_password: s.savePw, use_saved: useSaved }));
         // Mounting needs the password again. If it was just saved, the saved copy is used, so the field can go now;
         // otherwise it is wiped as soon as a share is mounted.
-        if (savePw && password && user.trim()) { wipeSecrets(); loadCreds(); }
+        if (s.savePw && s.password && c.user) { wipeSecrets(); loadCreds(); }
       }
-    } catch (x: any) { err(x); } finally { setBusy(false); }
+      if (opts.savedId) post(`/api/saved-sessions/${opts.savedId}/used`, {}).then(loadSaved).catch(() => {});
+      refreshQuick();
+      return true;
+    } catch (x: any) { err(x); return false; } finally { setBusy(false); }
+  };
+
+  const connect = (e?: FormEvent, accept?: { fingerprint: string }) => {
+    e?.preventDefault();
+    run(formConn(), { password, passphrase, savePw, remember: rdp.remember }, { accept, savedId: accept ? trust?.savedId : editing?.id, replace: accept ? trust?.replace : undefined, title: editing && !changed ? editing.name : undefined });
+  };
+
+  /** Connect straight from the list. When a password is needed and none is saved, the form opens with the cursor in it. */
+  const launch = (c: Conn, s?: Saved, replace?: string) => {
+    const needsPw = (c.proto === "ssh" && (c.auth || "password") === "password" && !c.window && !credFor(c).saved)
+      || (c.proto === "smb" && !!c.user && !credFor(c).saved);
+    if (needsPw) {
+      applyConn(c); setEditing(s || null); setActive(NEW);
+      setTimeout(() => pwRef.current?.focus(), 40);
+      toast(`Type the password for ${addr(c)} to connect`);
+      return;
+    }
+    if (c.proto === "smb") { applyConn(c); setEditing(s || null); setActive(NEW); }
+    run(c, NO_SECRETS, { savedId: s?.id, replace, title: s?.name });
+  };
+  const load = (c: Conn, s?: Saved) => { applyConn(c); setEditing(s || null); setSaveBox(null); setActive(NEW); };
+  const openSaveBox = (c?: Conn) => {
+    if (c) { applyConn(c); setEditing(null); setActive(NEW); }
+    const cc = c || formConn();
+    setSaveBox({ name: editing && !c ? editing.name : `${PROTO_LABEL[cc.proto]} ${addr(cc)}`, folder: editing && !c ? editing.folder : "", newFolder: "" });
+  };
+  const saveSession = async (asNew: boolean) => {
+    if (!saveBox) return;
+    const folder = saveBox.folder === "\u0000new" ? saveBox.newFolder.trim() : saveBox.folder;
+    const body = { ...formConn(), name: saveBox.name.trim(), folder, notes: editing?.notes };
+    try {
+      const s: Saved = asNew || !editing ? await post("/api/saved-sessions", body) : await put(`/api/saved-sessions/${editing.id}`, body);
+      setEditing(s); setSaveBox(null); loadSaved();
+      toast(asNew || !editing ? `Saved "${s.name}". Passwords are never part of a saved session; tick Save password when connecting to keep one.` : "Session updated");
+    } catch (x: any) { err(x); }
   };
 
   const mount = async (share: string) => {
     try {
-      const r = await post("/api/smb/mounts", { host: host.trim(), user, password, share, open: true, save_password: savePw, use_saved: useSaved });
+      const r = await post("/api/smb/mounts", { host: host.trim(), user, password, share, open: true, save_password: savePw, use_saved: !!savedCred && !password });
       wipeSecrets();
       toast(`Mounted ${r.remote} as ${r.letter}`); loadMounts(); afterSave(r.saved_note);
     } catch (x: any) { err(x); }
   };
 
-  const saveFav = () => {
-    const label = `${proto.toUpperCase()} ${user ? user + "@" : ""}${host}`;
-    setFavs((f) => [...f.filter((x) => x.label !== label), { id: Math.random().toString(36).slice(2), label, proto, host, port, user, auth,
-      key_id: keyId, encryption, scheme, window: inWindow, telnet_mode: telnet.mode, newline: telnet.newline }]);
-    toast("Saved to favorites. Passwords are not part of a favorite; tick \"Save password\" when connecting to keep one.");
-  };
-  const applyFav = (f: Favorite) => {
-    setProto(f.proto); setHost(f.host); setPort(f.port); setUser(f.user); setAuth(f.auth || "password"); setKeyId(f.key_id || "");
-    setEncryption(f.encryption || "modern"); setScheme(f.scheme || "https"); setInWindow(!!f.window); setShares(null);
-    setTelnet({ mode: f.telnet_mode || "telnet", newline: f.newline || "crlf" });
-  };
-
-  const shownDevices = useMemo(() => {
-    const n = q.trim().toLowerCase();
-    return devices.filter((d) => !n || [d.ip, d.name, d.hostname, d.vendor].some((v) => v && v.toLowerCase().includes(n))).slice(0, 40);
-  }, [devices, q]);
-
   const toggle = (kind: "ciphers" | "macs" | "kex", a: string) =>
     setCustom((c) => ({ ...c, [kind]: c[kind].includes(a) ? c[kind].filter((x) => x !== a) : [...c[kind], a] }));
 
+  const liveHosts = useMemo(() => new Set(open.filter((s) => !s.closed && s.conn).map((s) => s.conn!.host.toLowerCase())), [open]);
+  const cur = open.find((s) => s.id === on);
+  const showNew = !cur;
+  const changed = !!editing && connKey(formConn()) !== connKey(editing);
+
+  const tabMenu = (s: Sess): MenuSpec => ({ label: `Tab ${s.title}`, head: s.title, width: 240, items: [
+    s.conn && { icon: "refresh", label: s.closed ? "Reconnect" : "Open another", onClick: () => launch(s.conn!, saved.sessions.find((x) => x.id === s.savedId), s.closed ? s.id : undefined) },
+    s.conn && !s.savedId && { icon: "star", label: "Save as session", onClick: () => openSaveBox(s.conn) },
+    { icon: "x", label: "Clear screen", onClick: () => terms.get(s.id)?.clear() },
+    "-",
+    { icon: "x", label: "Close", hint: "Middle-click", onClick: () => closeSession(s.id) },
+    open.length > 1 && { icon: "x", label: "Close the others", onClick: () => open.filter((x) => x.id !== s.id).forEach((x) => closeSession(x.id)) },
+    open.some((x) => x.closed) && { icon: "x", label: "Close ended tabs", onClick: clearClosedSessions },
+  ] });
+
   return (
     <div className="page">
-      <PageHead title="Connect" sub="SSH, Remote Desktop, web, file shares, Telnet and serial consoles on any device. Passwords are cleared once you connect, unless you choose to save them."
-        tabs={<Tabs label="Connection type" reorderKey="connect" value={proto} onChange={(v) => pickProto(v as Proto)} items={[
-          { id: "ssh", label: "SSH", icon: "terminal" }, { id: "rdp", label: "Remote Desktop", icon: "monitor" }, { id: "web", label: "Web", icon: "globe" }, { id: "smb", label: "File shares", icon: "folder" }, { id: "telnet", label: "Telnet", icon: "terminal" }, { id: "serial", label: "Serial", icon: "terminal" }]} />} />
-      <TerminalHost visible />
-      <div className="ws" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(280px, 360px)" }}>
-        <section className="card">
-          {proto === "serial" ? <SerialPanel onOpen={(r) => { addSession({ id: r.id, title: r.title, detail: r.detail, kind: "serial" }); document.querySelector(".main")?.scrollTo(0, 0); }} /> : <>
+      <PageHead title="Connect" sub="Saved sessions, recent connections and open terminals in one place. Passwords are cleared once you connect, unless you choose to save them.">
+        <Btn kind="primary" icon="plus" onClick={newConnection}>New connection</Btn>
+      </PageHead>
+      <div className="cx">
+        <SessionTree saved={saved} quick={quick} devices={devices} selected={showNew ? editing?.id ?? null : null} liveHosts={liveHosts}
+          actions={{ launch, load, saveAs: openSaveBox, reload: loadSaved, act, go }} />
+
+        <div className="cx-work">
+          <div className="tabs cx-tabs" role="tablist" aria-label="Open sessions">
+            <button role="tab" aria-selected={showNew} className={showNew ? "on" : ""} onClick={() => setActive(NEW)} title="The connection form">
+              <Icon name={editing ? "edit" : "plus"} size={16} />{editing ? editing.name : "New connection"}
+            </button>
+            {open.map((s) => (
+              <button key={s.id} role="tab" aria-selected={s.id === on} className={s.id === on ? "on" : ""} onClick={() => setActive(s.id)}
+                onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeSession(s.id); } }} title={s.conn ? `${PROTO_LABEL[s.conn.proto]} ${addr(s.conn)}` : s.title} {...ctxMenu(() => tabMenu(s))}>
+                <span className={`cx-dot${s.closed ? " off" : ""}`} aria-hidden />
+                <Icon name={s.kind === "serial" ? "terminal" : PROTO_ICON[s.kind || "ssh"]} size={16} />{s.title}{s.closed && <Chip tone="bad" sm>ended</Chip>}
+                <span className="x" role="button" aria-label={`Close ${s.title}`} onClick={(e) => { e.stopPropagation(); closeSession(s.id); }}>✕</span>
+              </button>
+            ))}
+          </div>
+
+          {cur && <TermBar cur={cur} keys={keys} onReconnect={() => cur.conn && launch(cur.conn, saved.sessions.find((x) => x.id === cur.savedId), cur.id)}
+            onSave={cur.conn && !cur.savedId ? () => openSaveBox(cur.conn) : undefined} />}
+          <div className="cx-terms" style={{ display: cur ? "block" : "none" }}>
+            {open.map((s) => <TermView key={s.id} sess={s} shown={s.id === on} />)}
+          </div>
+
+          {showNew && <>
+          <section className="card cx-form">
+            <div className="cx-formhead">
+              <Segmented value={proto} onChange={(v) => pickProto(v as Proto)} items={(["ssh", "rdp", "web", "smb", "telnet", "serial"] as Proto[]).map((p) => ({ value: p, label: PROTO_LABEL[p] }))} />
+              {editing && <span className="muted ellipsis" style={{ fontSize: "var(--fs-caption)" }} title="Changes are kept for this connection only, until you choose Save changes">
+                Saved session{editing.folder ? ` in ${editing.folder}` : ""}{editing.last_used ? `, used ${new Date(editing.last_used * 1000).toLocaleDateString()}` : ""}{changed ? " · edited" : ""}</span>}
+            </div>
+          {proto === "serial" ? <SerialPanel onOpen={(r) => addSession({ id: r.id, title: r.title, detail: r.detail, kind: "serial" })} /> : <>
           <form onSubmit={connect} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="formgrid" style={{ gridTemplateColumns: "minmax(0, 3fr) minmax(90px, 1fr)" }}>
               <label className="field"><span>IP address or host name</span>
@@ -317,7 +386,7 @@ export default function Connect({ arg }: { arg?: string }) {
                 {(proto !== "ssh" || auth === "password") && !(proto === "ssh" && inWindow) && (
                   <label className="field"><span>Password</span>
                     <span className="pw"><input className="input" type={showPw ? "text" : "password"} autoComplete="off" value={password}
-                      placeholder={saved ? "Saved password will be used" : ""} onChange={(e) => setPassword(e.target.value)} />
+                      ref={pwRef} placeholder={savedCred ? "Saved password will be used" : ""} onChange={(e) => setPassword(e.target.value)} />
                       <button type="button" aria-label={showPw ? "Hide password" : "Show password"} onClick={() => setShowPw(!showPw)}><Icon name={showPw ? "eyeoff" : "eye"} size={16} /></button></span>
                   </label>
                 )}
@@ -330,8 +399,8 @@ export default function Connect({ arg }: { arg?: string }) {
                   <input type="checkbox" checked={savePw} disabled={!credKey} onChange={(e) => setSavePw(e.target.checked)} />
                   Save password{creds ? ` (${creds.secure ? "Windows Credential Manager" : "this session only"})` : ""}</label>
                 {!credKey && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>Enter a user name to save a password for file shares.</span>}
-                {saved && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>A password is saved for {saved.user ? saved.user + "@" : ""}{saved.host}.
-                  {" "}<button type="button" className="linkbtn" onClick={() => forget(saved)}>Forget it</button></span>}
+                {savedCred && <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>A password is saved for {savedCred.user ? savedCred.user + "@" : ""}{savedCred.host}.
+                  {" "}<button type="button" className="linkbtn" onClick={() => forget(savedCred)}>Forget it</button></span>}
               </div>
             )}
 
@@ -417,12 +486,35 @@ export default function Connect({ arg }: { arg?: string }) {
               </div>
             )}
 
+
+            {saveBox && (
+              <div className="cx-savebox">
+                <label className="field"><span>Session name</span>
+                  <input className="input" autoFocus value={saveBox.name} onChange={(e) => setSaveBox({ ...saveBox, name: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveSession(false); } if (e.key === "Escape") setSaveBox(null); }} /></label>
+                <label className="field"><span>Folder</span>
+                  <select className="input" value={saveBox.folder} onChange={(e) => setSaveBox({ ...saveBox, folder: e.target.value })}>
+                    <option value="">No folder</option>
+                    {saved.folders.map((f) => <option key={f} value={f}>{f}</option>)}
+                    <option value={"\u0000new"}>New folder…</option>
+                  </select></label>
+                {saveBox.folder === "\u0000new" && <label className="field"><span>New folder name</span>
+                  <input className="input" value={saveBox.newFolder} placeholder="Lab, Customers, Core switches…" onChange={(e) => setSaveBox({ ...saveBox, newFolder: e.target.value })} /></label>}
+                <div className="row" style={{ gridColumn: "1 / -1" }}>
+                  <Btn sm kind="primary" icon="check" onClick={() => saveSession(false)} disabled={!host.trim()}>{editing ? "Save changes" : "Save session"}</Btn>
+                  {editing && <Btn sm onClick={() => saveSession(true)}>Save as new</Btn>}
+                  <Btn sm kind="ghost" onClick={() => setSaveBox(null)}>Cancel</Btn>
+                  <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>Address, user and options are saved. Passwords never are.</span>
+                </div>
+              </div>
+            )}
+
             <div className="row wrap">
               <Btn type="submit" kind="primary" icon={proto === "smb" ? "folder" : "connect"} disabled={busy}>
                 {busy ? "Connecting…" : { ssh: "Connect", telnet: "Connect", rdp: "Open Remote Desktop", web: "Open in browser", smb: "List shares" }[proto]}
               </Btn>
               {proto === "smb" && host && <Btn icon="external" onClick={() => post("/api/connect", { kind: "smb", host: host.trim() }).catch(err)}>Open in File Explorer</Btn>}
-              <Btn kind="ghost" icon="plus" onClick={saveFav} disabled={!host}>Save as favorite</Btn>
+              {!saveBox && <Btn kind="ghost" icon="star" onClick={() => openSaveBox()} disabled={!host.trim()}>{editing ? (changed ? "Save changes…" : "Edit saved session…") : "Save session…"}</Btn>}
               <Btn kind="ghost" icon="x" onClick={clearForm} title="Reset every field and clear the results. Open connections stay open.">Clear</Btn>
             </div>
           </form>
@@ -442,21 +534,8 @@ export default function Connect({ arg }: { arg?: string }) {
             </div>
           )}
           </>}
-        </section>
+          </section>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {favs.length > 0 && (
-            <section className="card">
-              <div className="card-head"><h2>Favorites</h2></div>
-              {favs.map((f) => (
-                <div key={f.id} className="list-row">
-                  <Tile icon={f.proto === "ssh" || f.proto === "telnet" ? "terminal" : f.proto === "rdp" ? "monitor" : f.proto === "web" ? "globe" : "folder"} size={28} />
-                  <button type="button" className="grow ellipsis" onClick={() => applyFav(f)} style={{ background: "none", border: 0, color: "var(--text)", textAlign: "left", cursor: "pointer", padding: 0 }}>{f.label}</button>
-                  <button className="iconbtn" style={{ width: 28, height: 28 }} aria-label={`Remove ${f.label}`} onClick={() => setFavs(favs.filter((x) => x.id !== f.id))}><Icon name="trash" size={16} /></button>
-                </div>
-              ))}
-            </section>
-          )}
           {mounts.length > 0 && (
             <section className="card">
               <div className="card-head"><h2>Mapped drives</h2></div>
@@ -470,22 +549,43 @@ export default function Connect({ arg }: { arg?: string }) {
               ))}
             </section>
           )}
-          <section className="card">
-            <div className="card-head"><h2>Devices</h2><span className="muted">{devices.length}</span></div>
-            <Search value={q} onChange={setQ} placeholder="Filter devices" />
-            <div style={{ marginTop: 8, maxHeight: 420, overflow: "auto" }}>
-              {shownDevices.map((d) => (
-                <button key={d.id} type="button" className="list-row" onClick={() => { setHost(d.ip!); setShares(null); }}
-                  style={{ width: "100%", background: host === d.ip ? "var(--sel)" : "none", border: 0, borderRadius: 8, padding: "8px", color: "var(--text)", cursor: "pointer", textAlign: "left" }}>
-                  <Tile icon={deviceIcon(d)} size={28} tone={d.owned ? "accent" : "neutral"} />
-                  <span className="grow"><span className="ellipsis" style={{ display: "block", fontWeight: 600 }}>{deviceName(d)}</span><span className="muted mono" style={{ fontSize: "var(--fs-caption)" }}>{d.ip}</span></span>
-                </button>
-              ))}
-              {devices.length === 0 && <div className="muted">Run a discovery to fill this list, or type any address on the left.</div>}
-            </div>
-          </section>
+          </>}
         </div>
       </div>
     </div>
   );
+}
+
+/** The bar above an open terminal: what the connection uses, and what can be done to it. */
+function TermBar({ cur, keys, onReconnect, onSave }: { cur: Sess; keys: Key[]; onReconnect: () => void; onSave?: () => void }) {
+  const { toast } = useApp();
+  return (
+    <div className="cx-termbar">
+      <span className="muted mono ellipsis grow" style={{ fontSize: "var(--fs-caption)" }}
+        title={cur.kind === "serial" ? "Line settings" : cur.kind === "telnet" ? "Telnet sends everything, passwords included, as plain text" : "Encryption in use"}>{cur.detail}</span>
+      {cur.closed && cur.conn && <Btn sm kind="primary" icon="refresh" onClick={onReconnect}>Reconnect</Btn>}
+      {onSave && <Btn sm kind="ghost" icon="star" onClick={onSave}>Save as session</Btn>}
+      <Btn sm kind="ghost" icon="x" title="Clear this terminal's screen and scrollback. The connection stays open."
+        onClick={() => { const t = terms.get(cur.id); t?.clear(); t?.focus(); }}>Clear screen</Btn>
+      {(cur.kind === "serial" || cur.kind === "telnet") && !cur.closed && <Btn sm title={cur.kind === "telnet" ? "Send a Telnet break (IAC BRK): console servers pass it to the device as a serial break" : "Send a serial break (ROMMON, password recovery, SysRq)"}
+        onClick={() => post(`/api/ssh/sessions/${cur.id}/break`, {}).then(() => toast("Break sent")).catch((e) => toast(e.message, "bad"))}>Send break</Btn>}
+      {(!cur.kind || cur.kind === "ssh") && !cur.closed && keys.length > 0 && (
+        <select className="input" style={{ width: 210, height: 30 }} value="" aria-label="Install a key on this device"
+          onChange={async (e) => {
+            if (!e.target.value) return;
+            try { const r = await post(`/api/ssh/sessions/${cur.id}/install_key`, { key_id: e.target.value }); toast(r.message); }
+            catch (err: any) { toast(err.message, "bad"); }
+          }}>
+          <option value="">Install my key here…</option>
+          {keys.map((k) => <option key={k.id} value={k.id}>{k.name} ({k.type})</option>)}
+        </select>
+      )}
+    </div>
+  );
+}
+
+/** The fields that make two connections the same, with defaults filled in. */
+function connKey(c: Conn) {
+  return JSON.stringify([c.proto, c.host, c.port, c.user || "", c.auth || "password", c.key_id || "", c.encryption || "modern", c.scheme || "https",
+    !!c.window, c.telnet_mode || "telnet", c.newline || "crlf", !!c.fullscreen, !!c.admin]);
 }
