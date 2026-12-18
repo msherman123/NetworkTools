@@ -63,12 +63,12 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
           Windows needs the cable's driver (FTDI, Prolific, Silicon Labs CP210x or WCH CH340).</span><Btn sm icon="refresh" onClick={load}>Refresh</Btn></div>)}
       <div className="formgrid" style={{ gridTemplateColumns: "minmax(0, 2fr) minmax(120px, 1fr)" }}>
         <label className="field"><span>Port</span>
-          <span className="row" style={{ gap: 6 }}>
+          <span className="row" style={{ gap: 8 }}>
             <select className="input grow" value={cfg.port} onChange={(e) => { set("port", e.target.value); setDetected(null); }}>
               {!ports?.length && <option value="">No ports</option>}
               {ports?.map((p) => <option key={p.port} value={p.port}>{p.port}{p.description ? ` · ${p.description}` : ""}</option>)}
             </select>
-            <button type="button" className="iconbtn" aria-label="Refresh the port list" title="Refresh the port list" onClick={load}><Icon name="refresh" size={15} /></button>
+            <button type="button" className="iconbtn" aria-label="Refresh the port list" title="Refresh the port list" onClick={load}><Icon name="refresh" size={16} /></button>
           </span></label>
         <label className="field"><span>Speed (baud)</span>
           <select className="input mono" value={customBaud ? "custom" : String(cfg.baud)}
@@ -81,7 +81,7 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
         <div className="row wrap" style={{ gap: 8 }}>
           <Tile icon="terminal" size={28} />
           {cur.chip && <Chip sm>{cur.chip}{cur.usb ? ` · ${cur.usb}` : ""}</Chip>}
-          {cur.hint && <span className="dim" style={{ fontSize: 12.5 }}>{cur.hint}</span>}
+          {cur.hint && <span className="dim" style={{ fontSize: "var(--fs-caption)" }}>{cur.hint}</span>}
         </div>)}
       <div className="formgrid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))" }}>
         {customBaud && <label className="field"><span>Custom speed</span>
@@ -93,13 +93,13 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
         <label className="field"><span>Flow control</span>{sel("flow", [["none", "None"], ["xonxoff", "XON/XOFF (software)"], ["rtscts", "RTS/CTS (hardware)"], ["dsrdtr", "DSR/DTR (hardware)"]])}</label>
       </div>
       <div className="row wrap" style={{ gap: 8 }}>
-        <span className="dim" style={{ fontSize: 12.5 }}>Line settings: <b className="mono">{cfg.baud || "?"} {cfg.data_bits}-{({ none: "N", even: "E", odd: "O", mark: "M", space: "S" } as any)[cfg.parity]}-{cfg.stop_bits}{cfg.flow !== "none" ? ` ${FLOW_SHORT[cfg.flow]}` : ""}</b></span>
+        <span className="dim" style={{ fontSize: "var(--fs-caption)" }}>Line settings: <b className="mono">{cfg.baud || "?"} {cfg.data_bits}-{({ none: "N", even: "E", odd: "O", mark: "M", space: "S" } as any)[cfg.parity]}-{cfg.stop_bits}{cfg.flow !== "none" ? ` ${FLOW_SHORT[cfg.flow]}` : ""}</b></span>
         {(cfg.baud !== 9600 || cfg.data_bits !== 8 || cfg.parity !== "none" || cfg.stop_bits !== "1" || cfg.flow !== "none") &&
           <Btn sm kind="ghost" onClick={() => { setCustomBaud(false); setCfg((c: any) => ({ ...c, baud: 9600, data_bits: 8, parity: "none", stop_bits: "1", flow: "none" })); }}>Reset to 9600 8-N-1</Btn>}
       </div>
       <details className="adv">
         <summary>More options</summary>
-        <div className="formgrid" style={{ marginTop: 10 }}>
+        <div className="formgrid" style={{ marginTop: 12 }}>
           <label className="field"><span>Enter sends</span>{sel("newline", [["cr", "CR (most devices)"], ["crlf", "CR LF"]])}</label>
           <label className="check" style={{ alignSelf: "end" }}><input type="checkbox" checked={cfg.break_on_open} onChange={(e) => set("break_on_open", e.target.checked)} />Send a break when opening</label>
         </div>
@@ -120,7 +120,7 @@ export function SerialPanel({ onOpen }: { onOpen: (s: { id: string; title: strin
               <td className="num">{r.bytes}</td><td className="mono ellipsis" style={{ maxWidth: 320 }}>{r.sample || <span className="muted">—</span>}</td>
               <td><Btn sm onClick={() => { set("baud", r.baud); setCustomBaud(!BAUDS.includes(r.baud)); }} disabled={cfg.baud === r.baud}>Use</Btn></td></tr>))}</tbody>
         </table></div></div>)}
-      <div className="muted" style={{ fontSize: 12.5 }}>Network gear consoles (Cisco, Juniper, Aruba, HP) are usually 9600 baud; Linux boards,
+      <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Network gear consoles (Cisco, Juniper, Aruba, HP) are usually 9600 baud; Linux boards,
         routers running OpenWrt and ESP32 or Arduino boards are usually 115200. Use the terminal's Send break button for ROMMON or password recovery.</div>
     </div>
   );

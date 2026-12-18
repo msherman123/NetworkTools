@@ -103,6 +103,7 @@ class PortScan(Tool):
     name = "Port scanner"
     category = "Scan"
     icon = "scan"
+    view = "ports"
     description = ("Open ports and service versions on a device or a range, using Nmap when it is installed: custom port "
                    "lists, UDP and Nmap's vulnerability scripts.")
     admin_note = "SYN scans and OS detection need admin rights; without them Nmap uses a TCP connect scan."
@@ -154,22 +155,46 @@ class PortScan(Tool):
                 scope = f" ({len(COMMON_PORTS)} common ports checked; install Nmap for the full profile)"
             by_host = await self._connect_scan(ctx, targets, label, custom)
         names = []
+        host_names: dict[str, str] = {}
         for ip, ports in by_host.items():
             if ports or len(targets) == 1:
                 dev = ctx.db.upsert_device({"ip": ip, "extra": {"services": ports}}, "LAN")
                 names.append(dev.get("name") or ip)
-        await self._show(ctx, label, by_host, multi=len(targets) > 1)
+                if dev.get("name") and dev.get("name") != ip:
+                    host_names[ip] = dev["name"]
+        if nmap:
+            what = "Your port list" if custom else PROFILES[params["profile"]][0].split(":")[1].strip().capitalize()
+        else:
+            what = f"{len(custom):,} listed ports" if custom else f"{len(COMMON_PORTS)} common ports (built-in scanner)"
+        meta = {"targets": len(targets), "scanned": what, "nmap": bool(nmap), "names": host_names}
+        await self._show(ctx, label, by_host, multi=len(targets) > 1, meta=meta)
         await self._scripts(ctx, by_host)
         total = sum(len(p) for p in by_host.values())
         if len(targets) == 1:
-            return f"{total} open ports on {names[0] if names else targets[0]}{scope}"
+            missed = await self._own_listeners(ctx, targets[0], by_host.get(targets[0], []))
+            extra = f"; {missed} more listening on this PC that the scan did not check" if missed else ""
+            return f"{total} open ports on {names[0] if names else targets[0]}{scope}{extra}"
         up = sum(1 for p in by_host.values() if p)
         return f"{total} open ports on {up} of {len(targets)} hosts in {label}{scope}"
 
     @staticmethod
-    async def _show(ctx, label: str, by_host: dict[str, list[dict[str, Any]]], live: bool = False, multi: bool = False) -> None:
-        """The open-ports table; sent again as each port is found, so it fills in while the scan runs."""
+    async def _show(ctx, label: str, by_host: dict[str, list[dict[str, Any]]], live: bool = False, multi: bool = False,
+                    meta: dict[str, Any] | None = None) -> None:
+        """The open-ports view and table; sent again as each port is found, so they fill in while the scan runs.
+        The table is kept for exports (the view shows the same rows, grouped by host)."""
         import ipaddress
+
+        hosts = []
+        for ip in sorted(by_host, key=lambda a: ipaddress.ip_address(a)):
+            ports = []
+            for p in sorted(by_host[ip], key=lambda p: (p["port"], p["protocol"])):
+                scripts = p.get("scripts") or []
+                ports.append({"port": p["port"], "protocol": p["protocol"], "service": p.get("service") or "",
+                              "product": p.get("product") or "",
+                              "pending": bool(live and p.get("pending")),
+                              "findings": sum(1 for sc in scripts if re.search(r"\bVULNERABLE\b|CVE-\d{4}-\d+", sc.get("output", "")))})
+            hosts.append({"ip": ip, "name": (meta or {}).get("names", {}).get(ip), "ports": ports})
+        await ctx.data("ports", {"label": label, "multi": multi, "running": live, "hosts": hosts, **(meta or {})}, live=live)
 
         cols = ([{"key": "host", "label": "Host"}] if multi else []) + [
             {"key": "port", "label": "Port"}, {"key": "service", "label": "Service"}, {"key": "product", "label": "Product"}]
@@ -178,7 +203,29 @@ class PortScan(Tool):
             for p in sorted(by_host[ip], key=lambda p: (p["port"], p["protocol"])):
                 rows.append({**({"host": ip} if multi else {}), "port": f"{p['port']}/{p['protocol']}", "service": p["service"] or "—",
                              "product": p.get("product") or ("Checking version…" if live and p.get("pending") else "—")})
-        await ctx.table(f"Open ports on {label}", cols, rows, live=live)
+        await ctx.table(f"Open ports on {label}", cols, rows, live=live, hidden=True)
+
+    @staticmethod
+    async def _own_listeners(ctx, ip: str, found: list[dict[str, Any]]) -> int:
+        """When the target is this PC, list the TCP ports it listens on that the scan did not report (the built-in
+        scanner only checks common ports, so a scan of 127.0.0.1 could say 0 while Connections shows several)."""
+        from .. import connections
+        try:
+            if not connections.is_this_pc(ip):
+                return 0
+            seen = {p["port"] for p in found if p.get("protocol", "tcp") == "tcp"}
+            missed = [r for r in connections.tcp_listeners(ip) if r["port"] not in seen]
+        except Exception as e:  # noqa: BLE001 - a best-effort extra; the scan result stands on its own
+            await ctx.log(f"Could not read this PC's listening ports: {e}")
+            return 0
+        if missed:
+            await ctx.log(f"{ip} is this PC: {len(missed)} listening TCP ports were not in the scanned list (Connections > Listening).")
+            await ctx.table("Also listening on this PC (not in the scanned list)",
+                            [{"key": "port", "label": "Port"}, {"key": "process", "label": "Program"},
+                             {"key": "pid", "label": "PID"}, {"key": "bound", "label": "Listening on"}],
+                            [{"port": f"{r['port']}/tcp", "process": r["process"] or "—", "pid": r["pid"] if r["pid"] is not None else "—",
+                              "bound": r["bound"]} for r in missed])
+        return len(missed)
 
     @staticmethod
     async def _scripts(ctx, by_host: dict[str, list[dict[str, Any]]]) -> None:

@@ -1,5 +1,6 @@
+import { startJob } from "./jobs";
 import { useCallback, useEffect, useState } from "react";
-import { api, del, onEvent, post } from "./api";
+import { api, del, onEvent } from "./api";
 import { useApp } from "./App";
 import { ConfirmDialog } from "./manage";
 import { Btn, Chip, Collapsible, Tile } from "./ui";
@@ -62,8 +63,8 @@ export function InstalledCard() {
                       {a.present === false && <Chip sm tone="warn" title="It looks like it was removed outside NetworkTools">Not found any more</Chip>}
                       {job && <Chip sm tone="accent">Uninstalling…</Chip>}
                     </div>
-                    <div className="dim" style={{ fontSize: 13 }}>{a.what}</div>
-                    <div className="muted" style={{ fontSize: 12 }}>
+                    <div className="dim" style={{ fontSize: "var(--fs-body)" }}>{a.what}</div>
+                    <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>
                       Installed {a.installed_at ? when(a.installed_at) : ""} with {a.method}
                       {a.distro && a.kind !== "winget" ? ` · ${a.distro}` : ""}
                       {a.origin === "history" && <span title="Found in Run history: installed before NetworkTools kept this list"> · from Run history</span>}
@@ -78,10 +79,10 @@ export function InstalledCard() {
                 </div>
                 <Collapsible variant="inline" title="What Uninstall runs" hint={a.kind === "wsl" ? "deletes the distribution's files" : "commands"} storeKey={`installed-${a.item}`}>
                   <ol className="prog-steps">{a.steps.map((s) => <li key={s.label}>{s.label}{s.admin && <Chip sm tone="warn">admin</Chip>}
-                    <div className="mono muted" style={{ fontSize: 12, wordBreak: "break-all" }}>{s.command}</div></li>)}</ol>
+                    <div className="mono muted" style={{ fontSize: "var(--fs-caption)", wordBreak: "break-all" }}>{s.command}</div></li>)}</ol>
                   {a.kind === "wsl" && (a.wsl_added
-                    ? <p className="muted" style={{ fontSize: 12.5, margin: "6px 0 0" }}>Uninstall can also remove WSL itself, because NetworkTools installed it{a.other_distros.length ? `, but not while other distributions use it (${a.other_distros.join(", ")})` : ""}.</p>
-                    : <p className="muted" style={{ fontSize: 12.5, margin: "6px 0 0" }}>WSL was already on this PC, so only the distribution is removed.</p>)}
+                    ? <p className="muted" style={{ fontSize: "var(--fs-caption)", margin: "8px 0 0" }}>Uninstall can also remove WSL itself, because NetworkTools installed it{a.other_distros.length ? `, but not while other distributions use it (${a.other_distros.join(", ")})` : ""}.</p>
+                    : <p className="muted" style={{ fontSize: "var(--fs-caption)", margin: "8px 0 0" }}>WSL was already on this PC, so only the distribution is removed.</p>)}
                 </Collapsible>
               </div>
             );
@@ -102,14 +103,14 @@ function UninstallDialog({ a, onClose, onStarted }: { a: InstalledAddon; onClose
     const params: Record<string, any> = { item: a.item };
     if (a.kind === "wsl") Object.assign(params, { confirm_delete: sure, remove_wsl: removeWsl && canRemoveWsl });
     if (a.kind === "apt") params.autoremove = autoremove;
-    const r = await post<{ id: string }>("/api/jobs", { tool: "uninstall_addon", params });
+    const r = await startJob("uninstall_addon", params);
     onStarted(r.id);
   };
   const distro = a.distro || "Ubuntu";
   return (
     <ConfirmDialog title={a.kind === "wsl" ? `Unregister ${distro} and delete its files?` : `Uninstall ${a.name}?`}
       confirm={a.kind === "wsl" ? "Unregister and delete" : "Uninstall"} disabled={a.kind === "wsl" && !sure} onConfirm={start} onClose={onClose}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {a.kind === "winget" && <span className="muted">
           winget removes {a.name}{a.item === "nmap" || a.item === "wireshark" ? ` and ${a.name}'s own uninstall window opens` : ""}. Tools that use it show how to get it again.
           {a.item === "wireshark" && " Its uninstaller asks about Npcap too: keep Npcap if you use Nmap."}</span>}

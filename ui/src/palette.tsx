@@ -101,7 +101,10 @@ export function Palette({ initial, onClose }: { initial: string; onClose: () => 
     }));
 
     // Places
-    [...MAIN_NAV, ["tools", "All tools", "tools"] as [string, string, string], ...FOOT_NAV].filter(([, label]) => !needle || label.toLowerCase().includes(needle))
+    [...MAIN_NAV, ["tools", "All tools", "tools"] as [string, string, string], ...FOOT_NAV,
+      ["settings/networks", "Networks (saved networks, known devices)", "subnet"] as [string, string, string],
+      ["settings/appearance", "Theme and appearance", "palette"] as [string, string, string],
+      ["settings/addons", "Add-ons", "install"] as [string, string, string]].filter(([, label]) => !needle || label.toLowerCase().includes(needle))
       .forEach(([id, label, icon]) => out.push({ key: `go-${id}`, group: "Go to", icon, title: label, run: close(() => go(id)) }));
     if (!needle || "network watch".includes(needle) || "watch".includes(needle)) {
       if (needle) out.push({ key: "go-watch", group: "Go to", icon: "broadcast", title: "Network watch", sub: "Monitor tab", run: close(() => go("monitor/watch")) });
@@ -137,7 +140,7 @@ export function Palette({ initial, onClose }: { initial: string; onClose: () => 
     <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette" onKeyDown={onKey}>
         <div className="palette-in">
-          <Icon name="search" size={18} />
+          <Icon name="search" size={16} />
           <input ref={input} type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={items[sel] ? `pi-${sel}` : undefined}
             aria-label="Search devices, tools and pages, or type an address" placeholder="Search, or type an address like 8.8.8.8 or 'trace 1.1.1.1'"
             value={q} onChange={(e) => setQ(e.target.value)} />
@@ -156,9 +159,9 @@ export function Palette({ initial, onClose }: { initial: string; onClose: () => 
                   <span className={`tile ${i === sel ? "accent" : ""}`} style={{ width: 30, height: 30 }}><Icon name={it.icon} size={16} /></span>
                   <span style={{ minWidth: 0, flex: 1 }}>
                     <span className="ellipsis" style={{ display: "block", fontWeight: 600 }}>{it.title}</span>
-                    {it.sub && <span className="ellipsis muted" style={{ display: "block", fontSize: 12 }}>{it.sub}</span>}
+                    {it.sub && <span className="ellipsis muted" style={{ display: "block", fontSize: "var(--fs-caption)" }}>{it.sub}</span>}
                   </span>
-                  {(it.hint || i === sel) && <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{i === sel ? "Enter" : it.hint}</span>}
+                  {(it.hint || i === sel) && <span className="muted" style={{ fontSize: "var(--fs-caption)", whiteSpace: "nowrap" }}>{i === sel ? "Enter" : it.hint}</span>}
                 </div>
               </div>
             );
