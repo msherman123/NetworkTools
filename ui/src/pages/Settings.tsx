@@ -31,7 +31,7 @@ const OLD_NAMES: Record<string, string> = { tools: "addons", owned: "networks" }
 const INDEX: [string, string, string][] = [
   ["general", "Show the welcome again", "first run tour setup"], ["general", "Optional setup on Overview", "finish setup strip hide"],
   ["general", "Favorite tools", "star pin"], ["general", "Sidebar order", "reset reorder sections tabs"], ["general", "Keyboard shortcuts", "keys hotkeys"],
-  ["general", "Desktop shortcut", "icon start"], ["appearance", "Theme", "dark light colour color midnight daylight"],
+  ["general", "Desktop shortcut", "icon start"], ["appearance", "Theme", "dark light colour color midnight slate daylight frost system windows"],
   ["appearance", "Follow Windows light and dark mode", "system auto"], ["appearance", "Density", "compact comfortable rows"],
   ["appearance", "Sidebar as icons", "rail collapse narrow"], ["networks", "Active network", "default target subnet"],
   ["networks", "Saved networks", "subnet wifi ssid my networks add"], ["networks", "Known devices", "mine owned label"],
@@ -141,11 +141,11 @@ function Appearance() {
     <SettingGroup title="Theme">
       <SettingRow icon="theme" title="Follow Windows light and dark mode" desc={prefs.followSystem ? `Windows is in ${systemDark ? "dark" : "light"} mode, so ${name(active)} is in use` : "Switch themes when Windows switches"}
         control={<Toggle on={prefs.followSystem} onChange={(v) => update({ followSystem: v })} label="Follow Windows light and dark mode" />} />
-      <SettingRow icon="moon" title="Dark themes" desc={prefs.followSystem ? `Used when Windows is dark: ${name(prefs.darkTheme)}` : activeDark ? `In use: ${name(active)}` : "Six dark themes"}
+      <SettingRow icon="moon" title="Dark themes" desc={prefs.followSystem ? `Used when Windows is dark: ${name(prefs.darkTheme)}` : activeDark ? `In use: ${name(active)}` : "Three dark themes"}
         defaultOpen={activeDark}>
         <ThemeCards dark active={prefs.followSystem ? prefs.darkTheme : active} onPick={pick(true)} />
       </SettingRow>
-      <SettingRow icon="sun" title="Light themes" desc={prefs.followSystem ? `Used when Windows is light: ${name(prefs.lightTheme)}` : !activeDark ? `In use: ${name(active)}` : "Six light themes"}
+      <SettingRow icon="sun" title="Light themes" desc={prefs.followSystem ? `Used when Windows is light: ${name(prefs.lightTheme)}` : !activeDark ? `In use: ${name(active)}` : "Three light themes"}
         defaultOpen={!activeDark}>
         <ThemeCards dark={false} active={prefs.followSystem ? prefs.lightTheme : active} onPick={pick(false)} />
       </SettingRow>

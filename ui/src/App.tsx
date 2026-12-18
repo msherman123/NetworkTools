@@ -286,7 +286,7 @@ export default function App() {
         <nav className="sidebar" aria-label="Main" {...ctxMenu(() => ({ label: "Sidebar", items: [railItem] }))}>
           <div className="brand-row">
             <a className="brand" href="#/overview" title="NetworkTools">
-              <span className="brand-mark"><Icon name="brand" size={16} color="#fff" /></span><span className="lbl">NetworkTools</span>
+              <span className="brand-mark"><Icon name="brand" size={16} color="var(--btn-text)" /></span><span className="lbl">NetworkTools</span>
             </a>
             <button type="button" className="iconbtn rail-toggle" onClick={() => setRail(!rail)} aria-pressed={rail}
               aria-label={rail ? "Expand sidebar" : "Collapse sidebar to icons"} title={`${rail ? "Expand sidebar" : "Collapse to icons"} (Ctrl+B)`}>
