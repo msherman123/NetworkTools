@@ -9,7 +9,7 @@ import { ctxMenu, MenuSpec } from "../menu";
 import { refreshQuick, useQuick } from "../quick";
 import { SerialPanel } from "../serial";
 import { addr, Conn, DEFAULT_PORT, fromRecent, Proto, PROTO_ICON, PROTO_LABEL, Saved, SavedState, SessionTree } from "../sessiontree";
-import { Btn, Chip, deviceName, PageHead, Segmented, Tile } from "../ui";
+import { Btn, Chip, PageHead, Segmented, Tile } from "../ui";
 
 interface Key { id: string; name: string; source: string; type: string; fingerprint: string; public: string }
 interface Algos { ciphers: string[]; macs: string[]; kex: string[]; presets: Record<string, { label: string }>; key_types: Record<string, string> }
@@ -47,6 +47,14 @@ async function closeSession(id: string) {
   if (active === id) active = sessions[Math.min(i, sessions.length - 1)]?.id ?? NEW;
   notify();
 }
+/** End the connection but keep its tab, so the output stays readable and Reconnect works. */
+async function disconnectSession(id: string) {
+  await del(`/api/ssh/sessions/${id}`).catch(() => {});
+  const s = sessions.find((x) => x.id === id);
+  if (!s || s.closed) return;
+  terms.get(id)?.write("\r\n\x1b[90m[disconnected]\x1b[0m\r\n");
+  sessions = sessions.map((x) => x.id === id ? { ...x, closed: true } : x); notify();
+}
 function useSessions() {
   const [, set] = useState(0);
   useEffect(() => { const f = () => set((n) => n + 1); subs.add(f); return () => { subs.delete(f); }; }, []);
@@ -69,7 +77,7 @@ function TermView({ sess, shown }: { sess: Sess; shown: boolean }) {
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.type === "data") term.write(Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0)));
-      if (m.type === "closed") { term.write("\r\n\x1b[90m[connection closed]\x1b[0m\r\n"); sessions = sessions.map((s) => s.id === sess.id ? { ...s, closed: true } : s); notify(); }
+      if (m.type === "closed" && !sessions.find((s) => s.id === sess.id)?.closed) { term.write("\r\n\x1b[90m[connection closed]\x1b[0m\r\n"); sessions = sessions.map((s) => s.id === sess.id ? { ...s, closed: true } : s); notify(); }
     };
     term.onData((d) => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: "data", data: d })); });
     const ro = new ResizeObserver(() => sendSize());
@@ -203,7 +211,7 @@ export default function Connect({ arg }: { arg?: string }) {
     setRdp({ fullscreen: false, admin: false, remember: false }); setEditing(null); setSaveBox(null);
     clearClosedSessions();
   };
-  const newConnection = () => { clearForm(); setActive(NEW); setTimeout(() => document.querySelector<HTMLInputElement>(".cx-form input[list=nt-hosts]")?.focus(), 30); };
+  const newConnection = () => { clearForm(); setActive(NEW); setTimeout(() => document.querySelector<HTMLInputElement>(".cx-form input[name=nt-host]")?.focus(), 30); };
 
   /** Open a connection. Terminals become tabs; Remote Desktop, web pages and SSH windows open outside the app. */
   const run = async (c: Conn, s: Secrets, opts: { accept?: { fingerprint: string }; savedId?: string; replace?: string; title?: string } = {}) => {
@@ -302,6 +310,7 @@ export default function Connect({ arg }: { arg?: string }) {
     s.conn && !s.savedId && { icon: "star", label: "Save as session", onClick: () => openSaveBox(s.conn) },
     { icon: "x", label: "Clear screen", onClick: () => terms.get(s.id)?.clear() },
     "-",
+    !s.closed && { icon: "x", label: "Disconnect", onClick: () => disconnectSession(s.id) },
     { icon: "x", label: "Close", hint: "Middle-click", onClick: () => closeSession(s.id) },
     open.length > 1 && { icon: "x", label: "Close the others", onClick: () => open.filter((x) => x.id !== s.id).forEach((x) => closeSession(x.id)) },
     open.some((x) => x.closed) && { icon: "x", label: "Close ended tabs", onClick: clearClosedSessions },
@@ -312,11 +321,7 @@ export default function Connect({ arg }: { arg?: string }) {
       <PageHead title="Connect" sub="Saved sessions, recent connections and open terminals in one place. Passwords are cleared once you connect, unless you choose to save them.">
         <Btn kind="primary" icon="plus" onClick={newConnection}>New connection</Btn>
       </PageHead>
-      <div className="cx">
-        <SessionTree saved={saved} quick={quick} devices={devices} selected={showNew ? editing?.id ?? null : null} liveHosts={liveHosts}
-          actions={{ launch, load, saveAs: openSaveBox, reload: loadSaved, act, go }} />
-
-        <div className="cx-work">
+      <div className="cx-work">
           <div className="tabs cx-tabs" role="tablist" aria-label="Open sessions">
             <button role="tab" aria-selected={showNew} className={showNew ? "on" : ""} onClick={() => setActive(NEW)} title="The connection form">
               <Icon name={editing ? "edit" : "plus"} size={16} />{editing ? editing.name : "New connection"}
@@ -337,7 +342,10 @@ export default function Connect({ arg }: { arg?: string }) {
             {open.map((s) => <TermView key={s.id} sess={s} shown={s.id === on} />)}
           </div>
 
-          {showNew && <>
+          {showNew && <div className="cx">
+          <SessionTree saved={saved} quick={quick} devices={devices} selected={editing?.id ?? null} liveHosts={liveHosts}
+            actions={{ launch, load, saveAs: openSaveBox, reload: loadSaved, act, go }} />
+          <div className="cx-work">
           <section className="card cx-form">
             <div className="cx-formhead">
               <Segmented value={proto} onChange={(v) => pickProto(v as Proto)} items={(["ssh", "rdp", "web", "smb", "telnet", "serial"] as Proto[]).map((p) => ({ value: p, label: PROTO_LABEL[p] }))} />
@@ -348,8 +356,7 @@ export default function Connect({ arg }: { arg?: string }) {
           <form onSubmit={connect} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="formgrid" style={{ gridTemplateColumns: "minmax(0, 3fr) minmax(90px, 1fr)" }}>
               <label className="field"><span>IP address or host name</span>
-                <input className="input mono" list="nt-hosts" required value={host} placeholder="192.168.1.20" onChange={(e) => { setHost(e.target.value); setShares(null); }} />
-                <datalist id="nt-hosts">{devices.map((d) => <option key={d.id} value={d.ip!}>{deviceName(d)}</option>)}</datalist>
+                <input className="input mono" name="nt-host" autoComplete="off" required value={host} placeholder="192.168.1.20" onChange={(e) => { setHost(e.target.value); setShares(null); }} />
               </label>
               <label className="field"><span>Port</span>
                 <input className="input mono" type="number" min={1} max={65535} value={port} onChange={(e) => setPort(Number(e.target.value))} />
@@ -549,8 +556,8 @@ export default function Connect({ arg }: { arg?: string }) {
               ))}
             </section>
           )}
-          </>}
-        </div>
+          </div>
+          </div>}
       </div>
     </div>
   );
@@ -564,6 +571,7 @@ function TermBar({ cur, keys, onReconnect, onSave }: { cur: Sess; keys: Key[]; o
       <span className="muted mono ellipsis grow" style={{ fontSize: "var(--fs-caption)" }}
         title={cur.kind === "serial" ? "Line settings" : cur.kind === "telnet" ? "Telnet sends everything, passwords included, as plain text" : "Encryption in use"}>{cur.detail}</span>
       {cur.closed && cur.conn && <Btn sm kind="primary" icon="refresh" onClick={onReconnect}>Reconnect</Btn>}
+      {!cur.closed && <Btn sm icon="x" title="End this connection. The tab stays open so you can read the output or reconnect." onClick={() => disconnectSession(cur.id)}>Disconnect</Btn>}
       {onSave && <Btn sm kind="ghost" icon="star" onClick={onSave}>Save as session</Btn>}
       <Btn sm kind="ghost" icon="x" title="Clear this terminal's screen and scrollback. The connection stays open."
         onClick={() => { const t = terms.get(cur.id); t?.clear(); t?.focus(); }}>Clear screen</Btn>
