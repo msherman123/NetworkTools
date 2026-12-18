@@ -68,7 +68,7 @@ function WelcomeDialog({ onClose }: { onClose: () => void }) {
     <div className="scrim welcome-scrim">
       <div className="dialog welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" ref={ref} tabIndex={-1}>
         <div className="welcome-head">
-          <span className="brand-mark"><Icon name="brand" size={16} color="#fff" /></span>
+          <span className="brand-mark"><Icon name="brand" size={16} color="var(--btn-text)" /></span>
           <span className="grow"><small className="muted">Welcome to NetworkTools · step {step + 1} of {STEPS.length}</small>
             <h2 id="welcome-title">{s.title}</h2></span>
           <button type="button" className="iconbtn" aria-label="Close and skip setup" title="Skip setup" onClick={onClose}><Icon name="x" size={16} /></button>
