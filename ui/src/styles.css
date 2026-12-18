@@ -899,6 +899,8 @@ kbd { display: inline-block; min-width: 22px; padding: 1px var(--sp-2); border: 
 /* External programs: the "needs X" panel and Settings > Add-ons list (programs.tsx) */
 .setup.prog-panel { align-items: flex-start; }
 .setup.prog-panel.optional { background: var(--accent-soft); }
+.setup.prog-panel.slim { align-items: center; flex-wrap: nowrap; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4); }
+.setup.prog-panel.slim .grow { flex: 1 1 auto; }
 .prog-panel .prog-line { gap: var(--sp-3); margin-top: var(--sp-2); align-items: center; }
 .prog-panel .collapse.inline { margin-top: var(--sp-1); }
 .prog-ways { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-1) 0 2px; }

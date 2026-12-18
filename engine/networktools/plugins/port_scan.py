@@ -171,7 +171,9 @@ class PortScan(Tool):
         await self._scripts(ctx, by_host)
         total = sum(len(p) for p in by_host.values())
         if len(targets) == 1:
-            return f"{total} open ports on {names[0] if names else targets[0]}{scope}"
+            missed = await self._own_listeners(ctx, targets[0], by_host.get(targets[0], []))
+            extra = f"; {missed} more listening on this PC that the scan did not check" if missed else ""
+            return f"{total} open ports on {names[0] if names else targets[0]}{scope}{extra}"
         up = sum(1 for p in by_host.values() if p)
         return f"{total} open ports on {up} of {len(targets)} hosts in {label}{scope}"
 
@@ -202,6 +204,28 @@ class PortScan(Tool):
                 rows.append({**({"host": ip} if multi else {}), "port": f"{p['port']}/{p['protocol']}", "service": p["service"] or "—",
                              "product": p.get("product") or ("Checking version…" if live and p.get("pending") else "—")})
         await ctx.table(f"Open ports on {label}", cols, rows, live=live, hidden=True)
+
+    @staticmethod
+    async def _own_listeners(ctx, ip: str, found: list[dict[str, Any]]) -> int:
+        """When the target is this PC, list the TCP ports it listens on that the scan did not report (the built-in
+        scanner only checks common ports, so a scan of 127.0.0.1 could say 0 while Connections shows several)."""
+        from .. import connections
+        try:
+            if not connections.is_this_pc(ip):
+                return 0
+            seen = {p["port"] for p in found if p.get("protocol", "tcp") == "tcp"}
+            missed = [r for r in connections.tcp_listeners(ip) if r["port"] not in seen]
+        except Exception as e:  # noqa: BLE001 - a best-effort extra; the scan result stands on its own
+            await ctx.log(f"Could not read this PC's listening ports: {e}")
+            return 0
+        if missed:
+            await ctx.log(f"{ip} is this PC: {len(missed)} listening TCP ports were not in the scanned list (Connections > Listening).")
+            await ctx.table("Also listening on this PC (not in the scanned list)",
+                            [{"key": "port", "label": "Port"}, {"key": "process", "label": "Program"},
+                             {"key": "pid", "label": "PID"}, {"key": "bound", "label": "Listening on"}],
+                            [{"port": f"{r['port']}/tcp", "process": r["process"] or "—", "pid": r["pid"] if r["pid"] is not None else "—",
+                              "bound": r["bound"]} for r in missed])
+        return len(missed)
 
     @staticmethod
     async def _scripts(ctx, by_host: dict[str, list[dict[str, Any]]]) -> None:

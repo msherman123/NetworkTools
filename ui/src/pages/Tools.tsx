@@ -81,7 +81,7 @@ function ToolCards({ list }: { list: Tool[] }) {
           <a key={t.id} className="toolcard" href={`#/tools/${t.id}`} aria-label={`Open ${t.name}`}>
             <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
               <Tile icon={t.icon} size={36} tone="accent" />
-              <span className="stack grow"><b>{t.name}</b><small className="clamp2" title={t.description}>{t.description}</small></span>
+              <span className="stack grow"><b>{t.name}</b><small className="clamp2" title={t.description}>{t.tagline || t.description}</small></span>
               <FavStar tool={t} />
             </div>
             <div className="row toolcard-foot">

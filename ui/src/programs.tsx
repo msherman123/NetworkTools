@@ -124,12 +124,27 @@ export function ProgramPanel({ ids, required = false, anyOf = false, title, comp
   const st = usePrograms();
   const hideKey = dismissKey ? `nt-hide-programs-${dismissKey}-${[...ids].sort().join("+")}` : "";
   const [hidden, setHidden] = useState(() => !!hideKey && localStorage.getItem(hideKey) === "1");
+  // An optional suggestion shows in full the first time only; after that it is one slim line above the tool.
+  const seenKey = hideKey ? hideKey.replace("nt-hide-programs-", "nt-seen-programs-") : "";
+  const [slim, setSlim] = useState(() => !required && !!seenKey && localStorage.getItem(seenKey) === "1");
+  useEffect(() => { if (!required && seenKey) localStorage.setItem(seenKey, "1"); }, [required, seenKey]);
   if (!st || hidden) return null;
   const missing = ids.map((id) => st.programs.find((p) => p.id === id)).filter((p): p is Program => !!p && !p.found);
   if (!missing.length) return null;
   const head = title || (required
     ? (anyOf && missing.length > 1 ? `Needs ${missing.map((p) => p.name).join(" or ")}` : `Needs ${missing.map((p) => p.name).join(" and ")}`)
     : `Works better with ${missing.map((p) => p.name).join(" and ")}`);
+  const hide = () => { localStorage.setItem(hideKey, "1"); setHidden(true); };
+  if (slim) return (
+    <section className="setup prog-panel compact optional slim" role="status">
+      <Icon name="install" size={16} />
+      <span className="grow ellipsis" title={missing.map((p) => p.enables).join(" ")}><b>{head}</b>
+        <span className="dim"> · {missing.map((p) => p.enables).join(" ")}</span></span>
+      <Btn sm onClick={() => setSlim(false)} title="Show what it unlocks and how to get it">How to get it</Btn>
+      {hideKey && <button type="button" className="iconbtn" title="Hide this suggestion (Settings > Add-ons still lists it)" aria-label="Hide this suggestion"
+        onClick={hide}><Icon name="x" size={16} /></button>}
+    </section>
+  );
   return (
     <section className={`setup prog-panel ${compact || !required ? "compact" : "card"} ${required ? "" : "optional"}`} role="status">
       <div className="row" style={{ gap: 16, alignItems: "flex-start", width: "100%" }}>
@@ -137,7 +152,7 @@ export function ProgramPanel({ ids, required = false, anyOf = false, title, comp
         <div className="grow" style={{ minWidth: 0 }}>
           <div className="row" style={{ gap: 8 }}><b className="grow">{head}</b>
             {hideKey && <button type="button" className="iconbtn" title="Hide this suggestion (Settings > Add-ons still lists it)" aria-label="Hide this suggestion"
-              onClick={() => { localStorage.setItem(hideKey, "1"); setHidden(true); }}><Icon name="x" size={16} /></button>}</div>
+              onClick={hide}><Icon name="x" size={16} /></button>}</div>
           {status && required && <p>{status}</p>}
           {missing.map((p) => (
             <Fragment key={p.id}>

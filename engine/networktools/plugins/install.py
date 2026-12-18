@@ -105,6 +105,7 @@ class InstallComponent(Tool):
     section = "utilities"
     order = 90
     subgroup = "Consoles and add-ons"
+    nav = False  # opened from Settings > Add-ons and the install buttons, not listed under Utilities
     basic = ['item']
     raw_open = True
     name = "Install add-ons"
