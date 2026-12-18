@@ -55,7 +55,7 @@ export default function OverviewB({ v }: { v: V }) {
           </div>
         </div>
         <div className="ovb-actions">
-          <button type="button" className={`ovb-health ${healthy ? "ok" : "warn"}`} onClick={() => (healthy ? undefined : go("devices"))}
+          <button type="button" className={`ovb-health ${healthy ? "ok" : "warn"}`} onClick={() => { if (healthy) return; setSelId(null); setFocus(null); requestAnimationFrame(() => document.getElementById("ovb-needs")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); }}
             title={healthy ? "Nothing needs a look" : "See what needs a look on the right"}>
             <span className="ovb-health-dot" />{healthy ? "All clear" : `${attention.length} need${attention.length === 1 ? "s" : ""} a look`}
           </button>
@@ -117,7 +117,7 @@ export default function OverviewB({ v }: { v: V }) {
               onMine={() => act(() => patch(`/api/devices/${sel.id}`, { owned: !sel.owned }), sel.owned ? "No longer marked as known" : "Marked as known")} />
           ) : (
             <>
-              <div className="ovb-rail-head"><h2>Needs a look</h2>{attention.length > 0 && <Chip sm tone="warn">{attention.length}</Chip>}</div>
+              <div className="ovb-rail-head" id="ovb-needs"><h2>Needs a look</h2>{attention.length > 0 && <Chip sm tone="warn">{attention.length}</Chip>}</div>
               {healthy && <div className="ov-clear"><Tile icon="check" tone="ok" size={36} /><div><b>All clear</b><div className="muted">No new devices, alerts or serious findings.</div></div></div>}
               <div className="ovb-att">
                 {attention.map((a) => (

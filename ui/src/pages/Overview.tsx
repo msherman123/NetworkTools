@@ -147,7 +147,8 @@ export function useOverview() {
     { icon: "search", label: "Search all tools", hint: "Ctrl K", onClick: () => go("tools") },
   ] }, el);
 
-  // what needs a look, most important first
+  // what needs a look, most important first. Only things that need action: running without admin rights is a standing
+  // condition, not an issue, so it is not listed here (Settings shows it, and the pages it limits say so).
   const attention: { key: string; icon: string; tone: Tone; t: string; s: string; b?: string; act?: () => void; device?: Device }[] = [
     ...(serious ? [{ key: "risk", icon: "shield", tone: "bad" as Tone, t: `${serious} serious finding${serious === 1 ? "" : "s"}`, s: "Critical or high, from host dossiers in the last 30 days", b: "Review", act: () => go("investigate") }] : []),
     ...down.slice(0, 3).map((m) => ({ key: `down${m.id}`, icon: "gauge", tone: "bad" as Tone, t: `${m.name || m.host} is down`, s: `Device check · ${m.host}`, b: "Open", act: () => go("monitor") })),
@@ -155,7 +156,6 @@ export function useOverview() {
       s: `${[realName(d) ? d.ip : null, d.vendor].filter(Boolean).join(" · ")} · joined ${ago(d.first_seen)} ago`, device: d })),
     ...(newHere.length > 4 ? [{ key: "newmore", icon: "devices", tone: "warn" as Tone, t: `${newHere.length - 4} more new devices`, s: "Joined in the last hour", b: "Review", act: () => go("devices") }] : []),
     ...(o.alerts ? [{ key: "alerts", icon: "bell", tone: "warn" as Tone, t: `${o.alerts} unread alert${o.alerts === 1 ? "" : "s"}`, s: "From Monitor and Network watch", b: "Open", act: () => go("monitor") }] : []),
-    ...(status && !status.admin ? [{ key: "admin", icon: "lock", tone: "accent" as Tone, t: "Running without admin rights", s: "Some process details and Nmap SYN scans are limited", b: "Fix", act: () => go("settings/addons") }] : []),
   ];
   const setup = [
     { id: "discover", done: !!lastScan, text: "Run your first discovery", sub: "Finds everything on your network", act: runDiscovery },
