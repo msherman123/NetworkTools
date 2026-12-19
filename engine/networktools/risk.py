@@ -7,6 +7,7 @@ low, info. The rules are deliberately plain; each finding says what was seen and
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
@@ -14,8 +15,81 @@ EXPOSED_OK = ("Redis", "MongoDB", "Elasticsearch", "Memcached", "CouchDB", "MQTT
 
 
 def _add(out: list[dict[str, Any]], sev: str, area: str, title: str, detail: str = "", port: int | None = None) -> None:
+    why, fix = advice(area, title)
     out.append({"severity": sev, "area": area, "title": title, "detail": detail, "port": port,
-                "id": f"{area}:{title}:{port or ''}"})
+                "id": f"{area}:{title}:{port or ''}", "why": why, "fix": fix})
+
+
+# Why each kind of finding matters and what to do about it, matched on the finding's title (first match wins).
+# Kept here, next to the rules, so the dossier, the saved findings and the Overview all say the same thing.
+ADVICE: list[tuple[str, str, str]] = [
+    (r"^Default login works", "Anyone on the network can sign in with the maker's default password.",
+     "Change the password on the device now, and turn off that account if it isn't needed."),
+    (r"null-session", "Anyone on the network can list this host's shares, users and password policy without signing in.",
+     "Set RestrictAnonymous=1 and RestrictNullSessAccess=1 (Windows) or 'restrict anonymous = 2' (Samba)."),
+    (r"^Anonymous FTP", "Anyone can read, and maybe write, files on this FTP server without a password.",
+     "Turn off anonymous login in the FTP server settings, or replace FTP with SFTP."),
+    (r"zone transfer", "Anyone can download every name in this DNS zone, a map of your network.",
+     "Allow zone transfers (AXFR) only to your secondary DNS servers."),
+    (r"^Docker API", "Whoever reaches this port controls the host: they can start containers with full access.",
+     "Bind the Docker API to localhost or a socket, or require TLS client certificates (dockerd --tlsverify)."),
+    (r"Kubelet|Kubernetes API", "Anonymous requests can read cluster details or run commands in pods.",
+     "Set --anonymous-auth=false and use Webhook authorization on the kubelet and API server."),
+    (r"without authentication$", "Anyone on the network can read or change the data in this service.",
+     "Turn on authentication, and bind the service to localhost or a private interface."),
+    (r"reachable over the network", "A database that other devices can reach is a target for password guessing.",
+     "Allow only the hosts that need it (firewall), or bind it to localhost."),
+    (r"open relay", "Anyone can send mail through this server, so it will be used for spam and get blocklisted.",
+     "Allow relaying only for authenticated users and your own networks."),
+    (r"STARTTLS", "Mail to and from this server crosses the network in clear text.", "Turn on STARTTLS with a valid certificate."),
+    (r"SPF|DMARC", "Others can send mail that looks like it comes from this domain.",
+     "Publish SPF ending in -all or ~all and a DMARC record with p=quarantine or p=reject."),
+    (r"^SNMP answers to community", "SNMP with a guessable community string gives out the device's configuration, and maybe write access.",
+     "Change the community string, or move to SNMPv3 with authentication; allow it only from your management hosts."),
+    (r"monlist", "The NTP server can be abused to flood others with traffic.", "Upgrade NTP or add 'disable monitor' to its configuration."),
+    (r"^TFTP", "TFTP has no passwords; anyone can fetch (and often upload) files such as device configs.",
+     "Turn the TFTP server off when you aren't using it."),
+    (r"anonymous bind", "Anyone can read the directory: users, groups and computers.", "Turn off anonymous binds on the LDAP server."),
+    (r"^Telnet", "Telnet sends usernames and passwords in clear text.", "Turn off Telnet and use SSH instead."),
+    (r"SMBv1", "SMBv1 is the protocol that WannaCry and NotPetya spread through.",
+     "Turn off SMBv1: Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol (Windows), or 'server min protocol = SMB2' (Samba)."),
+    (r"SMB signing", "Without signing, an attacker on the network can relay sign-ins to this host.",
+     "Require SMB signing: Set-SmbServerConfiguration -RequireSecuritySignature $true."),
+    (r"Network Level Authentication", "Without NLA, anyone can reach the Windows sign-in screen and pre-auth RDP bugs.",
+     "Turn on 'Allow connections only from computers running Remote Desktop with Network Level Authentication'."),
+    (r"WinRM listens over plain HTTP", "WinRM over HTTP relies on Kerberos/NTLM encryption only.", "Use WinRM over HTTPS (5986) with a certificate."),
+    (r"^SNMP answers the configured", "SNMP gives out details about this device.", "Use SNMPv3, or restrict SNMP to your management hosts."),
+    (r"^CVE-", "The software version on this host has a published vulnerability.", "Update the software to a fixed version."),
+    (r"^Sensitive file exposed", "A file with secrets (keys, passwords, backups) can be downloaded from the web server.",
+     "Remove the file from the web root and change any secret it held."),
+    (r"^File present", "A file that is often sensitive is served by the web server.", "Check the file and remove it if it shouldn't be public."),
+    (r"^CORS", "Other websites can read this site's responses in a visitor's browser.", "Allow only the origins that need access; never reflect any origin with credentials."),
+    (r"HTTP methods", "Methods like PUT, DELETE or TRACE can let others change files or steal cookies.", "Turn off the HTTP methods the site doesn't use."),
+    (r"^Cookies missing", "Cookies without Secure/HttpOnly can be stolen over plain HTTP or by scripts.", "Set the Secure and HttpOnly flags on session cookies."),
+    (r"security headers", "Missing headers make clickjacking and script injection easier.", "Add Content-Security-Policy, X-Frame-Options, HSTS and X-Content-Type-Options."),
+    (r"Weak TLS", "Old TLS versions and ciphers can be broken or downgraded.", "Allow only TLS 1.2 and 1.3 with modern ciphers."),
+    (r"Login page exposed", "A login page invites password guessing.", "Make sure it uses a strong password, and limit who can reach it."),
+    (r"Certificate expired", "Browsers warn, and people learn to click through warnings.", "Renew the certificate."),
+    (r"expires soon", "The certificate will stop being trusted soon.", "Renew the certificate before it expires."),
+    (r"Self-signed", "Visitors can't tell this certificate from an attacker's.", "Use a certificate from a trusted or internal CA."),
+    (r"name does not match", "Browsers will warn, and it can mean the wrong server answered.", "Issue a certificate for the name people use to reach the host."),
+    (r"Reverse DNS", "Mismatched DNS can confuse logs and some mail checks.", "Fix the PTR record so it resolves back to this address."),
+    (r"blocklist|AbuseIPDB|VirusTotal|GreyNoise", "Others have reported this address for abuse or malware.",
+     "Check the host for compromise; if it's yours, look for unexpected outbound traffic."),
+    (r"Shodan lists", "Internet scanners already list known vulnerabilities for this address.", "Update the exposed services, or stop exposing them to the internet."),
+    (r"shares this MAC", "Two IPs on one MAC can be normal (a router or VM host) or a sign of ARP spoofing.",
+     "Check which device owns the MAC; run the Spoofing detector if it isn't a router or VM host."),
+    (r"Randomized", "The device hides its maker on purpose.", "Nothing to fix; identify it by name or by asking who owns it."),
+]
+_ADVICE = [(re.compile(rx, re.I), why, fix) for rx, why, fix in ADVICE]
+
+
+def advice(area: str, title: str) -> tuple[str, str]:
+    """(why it matters, suggested fix) for a finding, or empty strings."""
+    for rx, why, fix in _ADVICE:
+        if rx.search(title):
+            return why, fix
+    return "", ""
 
 
 def assess(d: dict[str, Any]) -> list[dict[str, Any]]:

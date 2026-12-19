@@ -19,6 +19,19 @@ import OverviewB from "./OverviewB";
 
 export const SEV_TONE: Record<string, Tone> = { critical: "bad", high: "bad", medium: "warn", low: "neutral", info: "neutral" };
 
+/** A finding saved by a Host dossier run (engine table findings): what, which host, how bad, when, the evidence,
+ *  why it matters and what to do. Kept until a later dossier of that host no longer finds it. */
+export interface Finding {
+  id: number; ip: string; host: string; fid: string; source: string; severity: string; area: string; title: string; detail: string;
+  port: number | null; evidence: Record<string, any>; why: string; fix: string; job_id: string | null;
+  first_seen: number; last_seen: number; resolved: number | null; reviewed: number | null;
+}
+export const findingText = (f: Finding) => [
+  `${f.title} [${f.severity}]`, `Host: ${f.host ? `${f.host} (${f.ip})` : f.ip}${f.port ? `, port ${f.port}` : ""}`,
+  f.detail && `Seen: ${f.detail}`, f.why && `Why it matters: ${f.why}`, f.fix && `Suggested fix: ${f.fix}`,
+  `First found ${new Date(f.first_seen * 1000).toLocaleString()}, last seen ${new Date(f.last_seen * 1000).toLocaleString()}`,
+].filter(Boolean).join("\n");
+
 /** Everything both Overview designs show: data, actions and right-click menus. Null until the first load. */
 export function useOverview() {
   useQuick(); // pins and recent connections, for the right-click menu and Quick connect
@@ -26,6 +39,10 @@ export function useOverview() {
   const [o, setO] = useState<any>(null);
   const [devices, setDevices] = useState<Device[]>([]);
   const [risks, setRisks] = useState<any>(null);
+  // serious findings (critical and high) saved by Host dossier runs, with their details, for Needs a look
+  const [findings, setFindings] = useState<Finding[]>([]);
+  // what the right rail shows instead of the panels: one saved finding, or the list of all serious ones
+  const [findingSel, setFindingSel] = useState<number | "all" | null>(null);
   const [mon, setMon] = useState<any[] | null>(null);
   const [prefs, setPrefs] = useMapPrefs();
   const [selId, setSelId] = useState<number | null>(null);
@@ -35,13 +52,16 @@ export function useOverview() {
     api("/api/overview").then(setO).catch(() => {});
     api<Device[]>("/api/devices").then(setDevices).catch(() => {});
   }, []);
-  const loadRisks = useCallback(() => api("/api/risks?days=30&limit=6").then(setRisks).catch(() => setRisks({ total: 0, hosts: 0, findings: [], counts: {} })), []);
+  const loadRisks = useCallback(() => {
+    api("/api/risks?days=30&limit=6").then(setRisks).catch(() => setRisks({ total: 0, hosts: 0, findings: [], counts: {} }));
+    api<Finding[]>("/api/findings?severity=critical,high&days=30").then(setFindings).catch(() => setFindings([]));
+  }, []);
   useEffect(() => {
     load(); loadRisks();
     api<any[]>("/api/monitor").then(setMon).catch(() => setMon([]));
     return onEvent((m) => {
       if (m.type === "job" || m.type === "devices_changed" || m.type === "jobs_cleared") load();
-      if (m.type === "job" && m.job?.tool === "investigate" && m.job?.status !== "running") loadRisks();
+      if ((m.type === "job" && m.job?.tool === "investigate" && m.job?.status !== "running") || m.type === "findings_changed") loadRisks();
     });
   }, [load, loadRisks]);
 
@@ -65,7 +85,23 @@ export function useOverview() {
   const newHere = here.filter((d) => d.is_new);
   const mineHere = here.filter((d) => d.owned).length;
   const down = (mon || []).filter((m) => m.status === "down");
-  const serious = (risks?.counts?.critical || 0) + (risks?.counts?.high || 0);
+  const serious = findings.length;
+  // the device panel and the finding panel share the right rail: opening one closes the other
+  const pickDevice = (id: number | null) => { setSelId(id); if (id != null) setFindingSel(null); };
+  const pickFinding = (f: number | "all" | null) => { setFindingSel(f); if (f != null) setSelId(null); };
+  const findingMenu = (f: Finding): MenuSpec => ({ label: `${f.title} options`, head: f.title, items: [
+    { icon: "info", label: "Show details", onClick: () => pickFinding(f.id) },
+    ...(f.job_id ? [{ icon: "investigate", label: "Open the dossier it came from", onClick: () => go(`investigate/job:${f.job_id}`) }] : []),
+    { icon: "refresh", label: `Run Host dossier on ${f.ip} again`, onClick: () => runDossier(f.ip) },
+    "-",
+    { icon: "check", label: f.reviewed ? "Mark as not reviewed" : "Mark as reviewed", hint: "Leaves Needs a look", onClick: () => reviewFinding(f, !f.reviewed) },
+    { icon: "copy", label: "Copy finding", onClick: () => copy(findingText(f), "finding") },
+    { icon: "copy", label: "Copy address", onClick: () => copy(f.ip, "address") },
+  ] });
+  const reviewFinding = (f: Finding, reviewed: boolean) => post(`/api/findings/${f.id}/reviewed`, { reviewed })
+    .then(() => { toast(reviewed ? "Marked as reviewed. It no longer shows in Needs a look." : "Back in Needs a look"); loadRisks(); })
+    .catch((e: any) => toast(e.message, "bad"));
+  const runDossier = (ip: string) => startJob("investigate", { target: ip }, { announce: true }).catch((e: any) => toast(e.message, "bad"));
 
   const runDiscovery = async () => {
     if (!target) { go("tools/lan_discovery"); return; }
@@ -149,14 +185,21 @@ export function useOverview() {
 
   // what needs a look, most important first. Only things that need action: running without admin rights is a standing
   // condition, not an issue, so it is not listed here (Settings shows it, and the pages it limits say so).
-  const attention: { key: string; icon: string; tone: Tone; t: string; s: string; b?: string; act?: () => void; device?: Device }[] = [
-    ...(serious ? [{ key: "risk", icon: "shield", tone: "bad" as Tone, t: `${serious} serious finding${serious === 1 ? "" : "s"}`, s: "Critical or high, from host dossiers in the last 30 days", b: "Review", act: () => go("investigate") }] : []),
+  // Each row says how many things it stands for (n), so the count on the header matches the list.
+  const FIND_ROWS = findings.length > 4 ? 3 : 4;
+  const attention: { key: string; icon: string; tone: Tone; t: string; s: string; b?: string; act?: () => void; device?: Device; finding?: Finding; n?: number }[] = [
+    ...findings.slice(0, FIND_ROWS).map((f) => ({ key: `f${f.id}`, icon: "shield", tone: SEV_TONE[f.severity], t: f.title,
+      s: `${f.severity === "critical" ? "Critical" : "High"} · ${f.host ? `${f.host} (${f.ip})` : f.ip} · ${ago(f.last_seen)}${ago(f.last_seen) === "now" ? "" : " ago"}`,
+      act: () => pickFinding(f.id), finding: f })),
+    ...(findings.length > FIND_ROWS ? [{ key: "fmore", icon: "shield", tone: "bad" as Tone, t: `${findings.length - FIND_ROWS} more serious finding${findings.length - FIND_ROWS === 1 ? "" : "s"}`,
+      s: "Critical or high, from Host dossier", act: () => pickFinding("all"), n: findings.length - FIND_ROWS }] : []),
     ...down.slice(0, 3).map((m) => ({ key: `down${m.id}`, icon: "gauge", tone: "bad" as Tone, t: `${m.name || m.host} is down`, s: `Device check · ${m.host}`, b: "Open", act: () => go("monitor") })),
     ...newHere.slice(0, 4).map((d) => ({ key: `new${d.id}`, icon: nodeIcon(d, categorize(d)), tone: "warn" as Tone, t: realName(d) || d.ip || deviceName(d),
       s: `${[realName(d) ? d.ip : null, d.vendor].filter(Boolean).join(" · ")} · joined ${ago(d.first_seen)} ago`, device: d })),
-    ...(newHere.length > 4 ? [{ key: "newmore", icon: "devices", tone: "warn" as Tone, t: `${newHere.length - 4} more new devices`, s: "Joined in the last hour", b: "Review", act: () => go("devices") }] : []),
-    ...(o.alerts ? [{ key: "alerts", icon: "bell", tone: "warn" as Tone, t: `${o.alerts} unread alert${o.alerts === 1 ? "" : "s"}`, s: "From Monitor and Network watch", b: "Open", act: () => go("monitor") }] : []),
+    ...(newHere.length > 4 ? [{ key: "newmore", icon: "devices", tone: "warn" as Tone, t: `${newHere.length - 4} more new devices`, s: "Joined in the last hour", b: "Review", act: () => go("devices"), n: newHere.length - 4 }] : []),
+    ...(o.alerts ? [{ key: "alerts", icon: "bell", tone: "warn" as Tone, t: `${o.alerts} unread alert${o.alerts === 1 ? "" : "s"}`, s: "From Monitor and Network watch", b: "Open", act: () => go("monitor"), n: o.alerts }] : []),
   ];
+  const attentionCount = attention.reduce((sum, a) => sum + (a.n ?? 1), 0);
   const setup = [
     { id: "discover", done: !!lastScan, text: "Run your first discovery", sub: "Finds everything on your network", act: runDiscovery },
     { id: "oui", done: !!status?.oui, text: "Download the vendor lists", sub: "Names the maker of each device", act: () => go("tools/mac_vendor") },
@@ -175,8 +218,8 @@ export function useOverview() {
     { icon: "bell", label: "Alerts", v: o.alerts || 0, sub: o.alerts ? "unread" : "all clear", tone: o.alerts ? "warn" : "ok", href: "monitor" },
   ];
   return { scanning, identifying, focus, setFocus, connectOpt, identify, o, devices, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere, mineHere,
-    serious, runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, mediums, cells, load,
-    go, runTool, status };
+    serious, runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, attentionCount, setup, byCat, mediums, cells, load,
+    go, runTool, status, findings, findingSel, pickFinding, pickDevice, findingMenu, reviewFinding, runDossier };
 }
 
 /** The selected map node: key facts and the main actions, over the right edge of the map. */
@@ -227,6 +270,83 @@ export function DevicePanel({ d, onClose, menu, onConnect, onConnectOpt, onDossi
         <Btn sm icon="investigate" onClick={onDossier} disabled={!d.ip}>Dossier</Btn>
         <Btn sm icon="scan" onClick={onScan} disabled={!d.ip}>Scan ports</Btn>
         <Btn sm kind="ghost" icon="shield" onClick={onMine}>{d.owned ? "Unmark as known" : "Mark as known"}</Btn>
+      </div>
+    </aside>
+  );
+}
+
+const fullDate = (ts: number) => new Date(ts * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+const SOURCE_LABEL: Record<string, string> = { investigate: "Host dossier" };
+
+/** One saved finding in the right rail: what was found, on which host, how bad, when, the evidence, why it matters and
+ *  the suggested fix, all from the saved record (no new run). Opening the dossier it came from shows the full report;
+ *  running the dossier again is the secondary action. Right-click for the same actions. Esc closes. */
+export function FindingPanel({ f, count, onClose, onAll, onHost, onOpenRun, onRerun, onReview, menu }: {
+  f: Finding; count: number; onClose: () => void; onAll?: () => void; onHost?: () => void; onOpenRun?: () => void; onRerun: () => void;
+  onReview: () => void; menu: (f: Finding) => MenuSpec }) {
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [onClose]);
+  const ev = f.evidence || {};
+  const seen: [string, any][] = ([["Seen", ev.seen || f.detail], ["Port", f.port ? `${f.port}${ev.service ? ` (${ev.service})` : ""}` : null],
+    ["Vendor", ev.vendor], ["System", ev.os], ["MAC", ev.mac]] as [string, any][]).filter(([, v]) => v);
+  return (
+    <aside className="ov-panel inline fd-panel" aria-label={`Finding: ${f.title}`} {...ctxMenu(() => menu(f))}>
+      {onAll && count > 1 && <button type="button" className="linkbtn fd-back" onClick={onAll}><Icon name="back" size={12} />All {count} serious findings</button>}
+      <div className="ov-panel-head">
+        <Tile icon="shield" tone={SEV_TONE[f.severity]} size={40} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="ov-panel-name fd-title">{f.title}</div>
+          <div className="row wrap" style={{ gap: 6, marginTop: 4 }}>
+            <Chip sm tone={SEV_TONE[f.severity]}>{f.severity}</Chip>
+            {f.area && <Chip sm>{f.area}</Chip>}
+            {f.reviewed && <Chip sm tone="ok" icon="check">Reviewed</Chip>}
+            {f.resolved && <Chip sm tone="ok">No longer found</Chip>}
+          </div>
+        </div>
+        <button type="button" className="iconbtn" aria-label="Close finding" onClick={onClose}><Icon name="x" size={16} /></button>
+      </div>
+      <dl className="kv ov-kv">
+        <dt>Host</dt><dd>{onHost ? <button type="button" className="linkbtn" onClick={onHost} title="Select it on the map">{f.host || f.ip}</button> : (f.host || f.ip)}{f.host && <span className="mono muted"> {f.ip}</span>}</dd>
+        <dt>Found by</dt><dd>{SOURCE_LABEL[f.source] || f.source}</dd>
+        <dt>First found</dt><dd>{fullDate(f.first_seen)}</dd>
+        {f.last_seen !== f.first_seen && <><dt>Last seen</dt><dd>{fullDate(f.last_seen)}</dd></>}
+      </dl>
+      {seen.length > 0 && <div className="fd-sec"><h3>Evidence</h3>
+        <dl className="kv ov-kv">{seen.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd className={k === "MAC" ? "mono" : ""}>{v}</dd></Fragment>)}</dl>
+        {ev.note && <div className="muted fd-note">{ev.note}</div>}</div>}
+      {seen.length === 0 && ev.note && <div className="fd-sec"><h3>Evidence</h3><div className="muted fd-note">{ev.note}</div></div>}
+      {f.why && <div className="fd-sec"><h3>Why it matters</h3><p>{f.why}</p></div>}
+      {f.fix && <div className="fd-sec"><h3>Suggested fix</h3><p>{f.fix}</p></div>}
+      <div className="ov-panel-actions">
+        {onOpenRun && <Btn sm kind="primary" icon="investigate" onClick={onOpenRun} title="Open the saved report from the run that found this">Open full report</Btn>}
+        <Btn sm kind={onOpenRun ? undefined : "primary"} icon="check" onClick={onReview} title={f.reviewed ? "Show it in Needs a look again" : "Hide it from Needs a look; it stays saved"}>{f.reviewed ? "Not reviewed" : "Mark as reviewed"}</Btn>
+        <Btn sm kind="ghost" icon="refresh" onClick={onRerun} title="Run a new Host dossier on this host to check whether it is fixed">Check again</Btn>
+      </div>
+    </aside>
+  );
+}
+
+/** Every serious finding, in the right rail, from "N more serious findings". Click one for its details. */
+export function FindingList({ items, onPick, onClose, menu }: { items: Finding[]; onPick: (id: number) => void; onClose: () => void; menu: (f: Finding) => MenuSpec }) {
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [onClose]);
+  return (
+    <aside className="ov-panel inline fd-panel" aria-label="Serious findings">
+      <div className="ov-panel-head">
+        <Tile icon="shield" tone="bad" size={40} />
+        <div style={{ minWidth: 0, flex: 1 }}><div className="ov-panel-name">{items.length} serious finding{items.length === 1 ? "" : "s"}</div>
+          <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Critical or high, from Host dossier, last 30 days</div></div>
+        <button type="button" className="iconbtn" aria-label="Close" onClick={onClose}><Icon name="x" size={16} /></button>
+      </div>
+      <div className="ovb-att">
+        {items.map((f) => (
+          <button key={f.id} type="button" className={`ovb-att-row tone-${SEV_TONE[f.severity]}`} onClick={() => onPick(f.id)} {...ctxMenu(() => menu(f))}>
+            <span className={`ovb-att-bar ${SEV_TONE[f.severity]}`} />
+            <span className="grow" style={{ minWidth: 0 }}>
+              <span className="ov-att-t" style={{ display: "block" }}>{f.title}</span>
+              <span className="ov-att-s" style={{ display: "block" }}>{f.severity} · {f.host ? `${f.host} (${f.ip})` : f.ip}</span>
+            </span>
+            <Icon name="chev" size={13} />
+          </button>
+        ))}
       </div>
     </aside>
   );

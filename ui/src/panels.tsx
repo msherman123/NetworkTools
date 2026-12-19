@@ -134,7 +134,7 @@ export function PanelColumn({ board, side, panels, variant, title, children }: {
               }}
               {...ctxMenu(() => headMenu(p, i))}>
               <span className="ovp-grip" aria-hidden="true"><Icon name="more" size={12} /></span>
-              {variant === "rail" ? <h2>{p.title}</h2> : <span className="ovp-title">{p.title}</span>}
+              <h2 className="ovp-title">{p.title}</h2>
               <span className="ovp-extra" onClick={(e) => e.stopPropagation()}>{p.extra}</span>
               <button type="button" className={`ovp-fold ${shut ? "shut" : ""}`} aria-expanded={!shut} aria-label={shut ? `Expand ${p.title}` : `Collapse ${p.title}`}
                 title={shut ? "Expand" : "Collapse"} onClick={() => toggle(p.id)}>

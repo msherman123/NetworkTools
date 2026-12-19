@@ -57,6 +57,13 @@ export default function Investigate({ arg }: { arg?: string }) {
     if (!arg) { if (lastArg.current) { lastArg.current = null; setJobId(null); setJob(null); setEvents([]); setOpened(null); } return; }
     if (arg === lastArg.current) return;
     lastArg.current = arg;
+    // #/investigate/job:<id> opens a saved dossier run as it was (from a finding on the Overview), without running it again
+    if (arg.startsWith("job:")) {
+      const id = arg.slice(4);
+      setEvents([]); setOpened(null); setJobId(id);
+      api<Job>(`/api/jobs/${id}`).then((j) => j.params?.target && setTarget(j.params.target)).catch(() => toast("That dossier run is no longer in Run history", "bad"));
+      return;
+    }
     setTarget(arg);
     // A link to a host shows its latest report from the last hour; older or missing reports are run fresh.
     api<Job[]>("/api/jobs").then((all) => {

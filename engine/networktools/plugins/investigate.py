@@ -396,6 +396,16 @@ class Investigate(Tool):
                 "smbv1": (deep.get("smb") or {}).get("smbv1"),
                 "ssh_hostkey": (deep.get("ssh") or {}).get("fingerprint_sha256")}
         ctx.db.save_snapshot(ip, snap)
+        # keep every finding with its details, so the Overview can show what was found later without a new run
+        svc = {p["port"]: p["service"] for p in ports}
+        for f in findings:
+            ev = {k: v for k, v in {"seen": f.get("detail"), "port": f.get("port"), "service": svc.get(f.get("port")),
+                                    "mac": mac, "vendor": identity.get("vendor"), "os": identity.get("os_hint")}.items() if v}
+            f["evidence"] = ev
+        try:
+            ctx.db.record_findings(ip, dev.get("name") or name or "", findings, getattr(ctx, "job_id", None))
+        except Exception as e:  # never lose the dossier over the findings list
+            await ctx.log(f"Could not save the findings: {e}")
         return {"name": dev.get("name") or name, "ports": ports, "shares": shares, "web": web, "fingerprint": deep}
 
     @staticmethod

@@ -11,7 +11,7 @@ import { Btn, Chip, deviceName, realName, Signal, Tile } from "../ui";
 import { PanelColumn, PanelDef, useBoard } from "../panels";
 import { ProgIcon } from "../progicon";
 import { openPorts, webPort } from "./Devices";
-import { DevicePanel, SEV_TONE, useOverview, Watching } from "./Overview";
+import { DevicePanel, Finding, FindingList, FindingPanel, SEV_TONE, useOverview, Watching } from "./Overview";
 import { Live, Progress, RunButton } from "../jobs";
 
 /* Overview, "Console" design: the network's identity and health up top, then one console card with internet
@@ -25,12 +25,24 @@ type V = NonNullable<ReturnType<typeof useOverview>>;
 
 export default function OverviewB({ v }: { v: V }) {
   const { scanning, focus, setFocus, connectOpt, identify, o, risks, mon, prefs, setPrefs, selId, setSelId, target, pcIp, here, nearby, sel, jobs, lastScan, newHere,
-    runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, setup, byCat, go, runTool } = v;
+    runDiscovery, act, connect, deviceMenu, canvasMenu, runMenu, toolName, moreMenu, attention, attentionCount, setup, byCat, go, runTool,
+    findings, findingSel, pickFinding, findingMenu, reviewFinding, runDossier } = v;
   const [tab, setTab] = useState<"activity" | "risks">("activity");
   const net = (o.networks || []).find((n: any) => n.value === target);
   const gw = findGateway(here, target);
   const healthy = attention.length === 0;
-  const board = useBoard("overview", { left: ["health", "talkers", "listening"], right: ["needs", "quick", "apps", "wifi"] });
+  // Listening and Wi-Fi neighbors sit second on each side, so both show without scrolling on a typical window
+  const board = useBoard("overview", { left: ["health", "listening", "talkers"], right: ["needs", "wifi", "quick", "apps"] });
+  // picking a device on the map replaces an open finding in the right rail
+  useEffect(() => { if (selId != null) pickFinding(null); }, [selId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openFinding = (id: number | "all") => {
+    pickFinding(id);
+    requestAnimationFrame(() => document.querySelector(".ovb-rail")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  };
+  const finding = typeof findingSel === "number" ? findings.find((f) => f.id === findingSel)
+    || (risks?.findings || []).find((f: Finding) => f.id === findingSel) : undefined;
+  const findingDevice = finding ? here.find((d) => d.ip === finding.ip) : undefined;
+  const mapH = useFillHeight([board.layout, board.closed, selId, findingSel, attention.length]);
 
   // timeline: new devices and tool runs, newest first
   const events: { ts: number; key: string; tone: string; icon: string; title: string; sub: string; job?: Job; device?: Device }[] = [
@@ -45,8 +57,8 @@ export default function OverviewB({ v }: { v: V }) {
       {healthy && <div className="ov-clear"><Tile icon="check" tone="ok" size={36} /><div><b>All clear</b><div className="muted">No new devices, alerts or serious findings.</div></div></div>}
       <div className="ovb-att">
         {attention.map((a) => (
-          <button key={a.key} type="button" className={`ovb-att-row tone-${a.tone}`} onClick={() => (a.device ? setSelId(a.device.id) : a.act?.())}
-            {...(a.device ? ctxMenu(() => deviceMenu(a.device!)) : {})}>
+          <button key={a.key} type="button" className={`ovb-att-row tone-${a.tone}`} onClick={() => (a.device ? setSelId(a.device.id) : a.finding ? openFinding(a.finding.id) : a.key === "fmore" ? openFinding("all") : a.act?.())}
+            {...(a.device ? ctxMenu(() => deviceMenu(a.device!)) : a.finding ? ctxMenu(() => findingMenu(a.finding!)) : {})}>
             <span className={`ovb-att-bar ${a.tone}`} />
             <span className="grow" style={{ minWidth: 0 }}>
               <span className={`ov-att-t ${a.device && !realName(a.device) ? "mono" : ""}`} style={{ display: "block" }}>{a.t}</span>
@@ -66,7 +78,8 @@ export default function OverviewB({ v }: { v: V }) {
   const live = useLivePanels(board.closed);
   const panels: PanelDef[] = [
     ...leftPanels(live, go, runTool, pcIp),
-    { id: "needs", title: "Needs a look", extra: attention.length > 0 ? <Chip sm tone="warn">{attention.length}</Chip> : null, body: needsBody, pad: "box" },
+    { id: "needs", title: "Needs a look", extra: attentionCount > 0 ? <Chip sm tone="warn">{attentionCount}</Chip> : null, body: needsBody, pad: "box",
+      menu: findings.length ? [{ icon: "shield", label: `Show all ${findings.length} serious findings`, onClick: () => openFinding("all") }] : [] },
     { id: "quick", title: "Quick connect", extra: <a href="#/connect">Connect</a>, menu: [{ icon: "connect", label: "Open Connect", onClick: () => go("connect") }],
       body: <QuickConnect devices={here} menu={deviceMenu} go={go} act={act} />, pad: "box" },
     appsPanel(live.apps, here, go, runTool, setSelId, deviceMenu),
@@ -93,7 +106,7 @@ export default function OverviewB({ v }: { v: V }) {
         <div className="ovb-actions">
           <button type="button" className={`ovb-health ${healthy ? "ok" : "warn"}`} onClick={() => { if (healthy) return; setSelId(null); setFocus(null); requestAnimationFrame(() => document.getElementById("ovb-needs")?.scrollIntoView({ block: "nearest", behavior: "smooth" })); }}
             title={healthy ? "Nothing needs a look" : "See what needs a look on the right"}>
-            <span className="ovb-health-dot" />{healthy ? "All clear" : `${attention.length} need${attention.length === 1 ? "s" : ""} a look`}
+            <span className="ovb-health-dot" />{healthy ? "All clear" : `${attentionCount} need${attentionCount === 1 ? "s" : ""} a look`}
           </button>
           <button type="button" className="btn ghost icon-only" aria-label="More actions" title="More actions" onClick={(e) => moreMenu(e.currentTarget)}><Icon name="more" size={16} /></button>
           <ScanButton scanning={scanning} onClick={runDiscovery} />
@@ -128,7 +141,7 @@ export default function OverviewB({ v }: { v: V }) {
             <NetworkMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
               onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} onFocus={(c) => { setFocus(c); setSelId(null); }} />
           ) : (
-            <IslandMap devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
+            <IslandMap height={mapH} devices={here} pcIp={pcIp} target={target} prefs={prefs} selected={selId} onSelect={setSelId}
               onOpen={connect} deviceMenu={deviceMenu} canvasMenu={canvasMenu} onMore={() => go("devices")} onFocus={(c) => { setFocus(c); setSelId(null); }} />
           )}
           <div className="ovb-nearby">
@@ -145,8 +158,15 @@ export default function OverviewB({ v }: { v: V }) {
           </div>
         </div>
 
-        <aside className={`ovb-rail ${sel ? "" : "ovb-rail-panels"}`}>
-          {sel ? (
+        <aside className={`ovb-rail ${sel || findingSel != null ? "" : "ovb-rail-panels"}`}>
+          {finding && !sel ? (
+            <FindingPanel f={finding} count={findings.length} onClose={() => pickFinding(null)} onAll={() => openFinding("all")} menu={findingMenu}
+              onHost={findingDevice ? () => setSelId(findingDevice.id) : undefined}
+              onOpenRun={finding.job_id ? () => go(`investigate/job:${finding.job_id}`) : undefined}
+              onRerun={() => runDossier(finding.ip)} onReview={() => reviewFinding(finding, !finding.reviewed)} />
+          ) : findingSel === "all" && !sel ? (
+            <FindingList items={findings} onPick={(id) => openFinding(id)} onClose={() => pickFinding(null)} menu={findingMenu} />
+          ) : sel ? (
             <DevicePanel inline d={sel} onClose={() => setSelId(null)} menu={deviceMenu}
               onConnect={() => connect(sel)} onConnectOpt={(op) => connectOpt(sel, op)} onDossier={() => sel.ip && go(`investigate/${encodeURIComponent(sel.ip)}`)}
               onScan={() => sel.ip && runTool("port_scan", { target: sel.ip })}
@@ -183,9 +203,10 @@ export default function OverviewB({ v }: { v: V }) {
             )
           ) : !risks ? <div className="muted">Loading…</div> : risks.total === 0 ? (
             <div className="ov-clear"><Tile icon={risks.hosts ? "check" : "investigate"} tone={risks.hosts ? "ok" : "neutral"} size={36} />
-              <div><b>{risks.hosts ? "No findings" : "No host dossiers yet"}</b><div className="muted">{risks.hosts ? `across ${risks.hosts} host${risks.hosts === 1 ? "" : "s"} checked in the last 30 days` : "Build one for any device and its risks show here."}</div></div></div>
+              <div><b>{risks.hosts ? "No open findings" : "No host dossiers yet"}</b><div className="muted">{risks.hosts ? `across ${risks.hosts} host${risks.hosts === 1 ? "" : "s"} checked in the last 30 days` : "Build one for any device and its risks show here."}</div></div></div>
           ) : risks.findings.map((f: any) => (
-            <button key={`${f.ip}-${f.id}`} type="button" className="list-row ov-row" onClick={() => go(`investigate/${encodeURIComponent(f.ip)}`)}>
+            <button key={`${f.ip}-${f.id}`} type="button" className="list-row ov-row" onClick={() => openFinding(f.id)} {...ctxMenu(() => findingMenu(f))}
+              title="Show what was found, the evidence and the suggested fix">
               <span className={`sev-bar ${SEV_TONE[f.severity]}`} /><span className="grow ellipsis"><b style={{ fontWeight: 600 }}>{f.title}</b></span>
               <Chip tone={SEV_TONE[f.severity]} sm>{f.severity}</Chip><span className="mono muted ov-row-addr">{f.ip}</span>
             </button>
@@ -214,6 +235,35 @@ export default function OverviewB({ v }: { v: V }) {
       <div style={{ height: 40 }} />
     </div>
   );
+}
+
+/** The island map's height: as tall as the taller side column's panels, so the map fills the console instead of
+ *  leaving a gap under it (never below 480). Measures the panels' own content, not the stretched grid cells. */
+function useFillHeight(deps: any[]): number {
+  const [h, setH] = useState(480);
+  useEffect(() => {
+    const cols = Array.from(document.querySelectorAll<HTMLElement>(".ovb-console > .ovp-sec, .ovb-console > .ovb-rail"));
+    const stage = document.querySelector<HTMLElement>(".ovb-console .ovb-stage");
+    if (!cols.length || !stage) return;
+    const measure = () => {
+      const map = stage.querySelector<HTMLElement>(".nm");
+      if (!map) return;
+      const content = Math.max(...cols.map((c) => {
+        const kids = Array.from(c.querySelectorAll<HTMLElement>(":scope > *, :scope > .ovp-col > *"));
+        const top = c.getBoundingClientRect().top;
+        return Math.max(0, ...kids.map((k) => k.getBoundingClientRect().bottom - top)) + (parseFloat(getComputedStyle(c).paddingBottom) || 0);
+      }));
+      // stage height without the map's own: the filter bar and the legend
+      const chrome = Array.from(stage.children).filter((k) => k !== map).reduce((sum, k) => sum + k.getBoundingClientRect().height, 0);
+      const next = Math.max(480, Math.round(content - chrome));
+      setH((cur) => (Math.abs(cur - next) > 4 ? next : cur));
+    };
+    const ro = new ResizeObserver(() => requestAnimationFrame(measure));
+    cols.forEach((c) => { ro.observe(c); c.querySelectorAll<HTMLElement>(".ovp, .ov-panel").forEach((k) => ro.observe(k)); });
+    measure();
+    return () => ro.disconnect();
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  return h;
 }
 
 const health = { samples: [] as any[] };
@@ -312,12 +362,11 @@ function leftPanels(live: LiveData, go: (p: string) => void, runTool: RunTool, p
       body: <>
         {t && t.talkers.length === 0 && <div className="ovp-note">Nothing right now.</div>}
         <div className="ovb-talkers">
-          {(t?.talkers || []).map((x: any) => (
+          {(t?.talkers || []).slice(0, ROWS.talkers).map((x: any) => (
             <button key={x.process} type="button" className="ovb-talker" onClick={() => go(x.pids[0] ? `connections/${x.pids[0]}` : "connections")} {...ctxMenu(() => talkerMenu(x))}
               title={`${x.process}: ${x.connections} connection${x.connections === 1 ? "" : "s"} to ${x.hosts} host${x.hosts === 1 ? "" : "s"}`}>
               <span className="ovb-talker-row"><ProgIcon exe={x.exe} size={16} box={20} />
-                <b className="ellipsis">{progName(x.process)}</b><span className="ovb-talker-n">{x.connections}</span></span>
-              <span className="ovb-talker-bar"><span style={{ width: `${(x.connections / max) * 100}%` }} /></span>
+                <b className="ellipsis">{progName(x.process)}</b><Meter v={x.connections / max} /><span className="ovb-talker-n">{x.connections}</span></span>
               <span className="ovb-talker-to ellipsis">{x.owners.length ? x.owners.join(", ") : `${x.hosts} host${x.hosts === 1 ? "" : "s"}`}</span>
             </button>
           ))}
@@ -325,23 +374,22 @@ function leftPanels(live: LiveData, go: (p: string) => void, runTool: RunTool, p
         {t && !t.admin && <div className="ovp-note">Some programs show as Unknown without admin rights.</div>}
       </> },
     { id: "listening", title: "Listening on this PC",
-      extra: <a href="#/connections/listening" title="Ports open to other devices, of all listening ports">{l ? `${l.exposed} of ${l.total} open` : "Connections"}</a>,
+      extra: <a href="#/connections/listening" title="Ports open to other devices, of all listening ports">{l ? `${l.exposed} of ${l.total}` : "Connections"}</a>,
       menu: [{ icon: "connections", label: "Open Listening in Connections", onClick: () => go("connections/listening") },
         { icon: "shield", label: "Review firewall rules", onClick: () => go("tools/firewall_rules") },
         { icon: "broadcast", label: "Open Port listener", onClick: () => go("tools/port_listener") }],
       body: <>
         {l && l.top.length === 0 && <div className="ovp-note">Nothing is listening.</div>}
-        <div className="ovb-talkers">
-          {(l?.top || []).map((x: any) => (
+        <div className="ovb-talkers ovp-compact">
+          {(l?.top || []).slice(0, ROWS.listening).map((x: any) => (
             <button key={`${x.protocol}${x.port}`} type="button" className="ovb-talker" onClick={() => go(x.pid ? `connections/listening/${x.pid}` : "connections/listening")}
               {...ctxMenu(() => portMenu(x))}
               title={`${x.protocol} ${x.port}${x.name ? ` (${x.name})` : ""}, ${x.process}, bound to ${x.bound.join(", ")}.${x.exposed ? " Other devices can try to connect; Windows Firewall may still block it." : " Only this PC can connect."}`}>
               <span className="ovb-talker-row">
                 <span className="ovp-port mono">{x.port}</span>
-                <b className="ellipsis">{x.name || progName(x.process)}</b>
+                <b className="ellipsis">{x.name || progName(x.process)}{x.name && <span className="ovp-sub"> {progName(x.process)}</span>}</b>
                 {x.exposed ? <span className="ovp-flag warn">Network</span> : <span className="ovp-flag">Local</span>}
               </span>
-              <span className="ovb-talker-to ellipsis">{x.protocol} · {x.name ? progName(x.process) : x.bound.join(", ")}{x.inbound ? ` · ${x.inbound} connected` : ""}</span>
             </button>
           ))}
         </div>
@@ -388,14 +436,13 @@ function appsPanel(t: any, devices: Device[], go: (p: string) => void, runTool: 
       {!t && <div className="ovp-note">Measuring…</div>}
       {t && apps.length === 0 && <div className="ovp-note">{bytes && t.warming ? "Measuring…" : "Quiet right now."}</div>}
       <div className="ovb-talkers">
-        {apps.map((a) => {
+        {apps.slice(0, ROWS.apps).map((a) => {
           const top = a.top[0];
           return (
             <button key={a.process} type="button" className="ovb-talker" onClick={() => go(a.pids[0] ? `connections/${a.pids[0]}` : "connections")} {...ctxMenu(() => menu(a))}
               title={bytes ? `${a.process}: ${rate(a.rx_bps)} down, ${rate(a.tx_bps)} up (last ${t.window} s)` : `${a.process}: ${a.connections} open connection${a.connections === 1 ? "" : "s"}`}>
               <span className="ovb-talker-row"><ProgIcon exe={a.exe} size={16} box={20} />
-                <b className="ellipsis">{progName(a.process)}</b><span className="ovb-talker-n">{bytes ? rate(val(a)) : `${a.connections} conn.`}</span></span>
-              <span className="ovb-talker-bar"><span style={{ width: `${(val(a) / max) * 100}%` }} /></span>
+                <b className="ellipsis">{progName(a.process)}</b><Meter v={val(a) / max} /><span className="ovb-talker-n">{bytes ? rate(val(a)) : `${a.connections} conn.`}</span></span>
               <span className="ovb-talker-to ellipsis">{scopeWord(a)}{top && <> · <span {...(hostMenu(top) ? ctxMenu(() => hostMenu(top)) : {})}>{where(top)}</span></>}{a.top.length > 1 ? ` +${a.top.length - 1}` : ""}</span>
             </button>
           );
@@ -432,22 +479,30 @@ function wifiPanel(w: any, go: (p: string) => void): PanelDef {
           {c.quietest && c.quietest !== c.channel ? <> Quietest: <b>{c.quietest}</b>.</> : null}
         </div>
       )}
-      <div className="ovb-talkers">
-        {(w?.top || []).map((n: any) => (
+      <div className="ovb-talkers ovp-compact">
+        {(w?.top || []).slice(0, ROWS.wifi).map((n: any) => (
           <button key={n.bssid} type="button" className="ovb-talker" onClick={() => go("tools/wifi_analyzer")} {...ctxMenu(() => menu(n))}
             title={`${n.ssid || "Hidden network"}: ${n.signal ?? "?"}% on channel ${n.channel} (${n.band}), ${n.auth}. ${n.aps} access point${n.aps === 1 ? "" : "s"}; ${crowd(n.same_channel, n.overlapping)}.`}>
             <span className="ovb-talker-row">
               <b className={`ellipsis ${n.ssid ? "" : "muted"}`}>{n.ssid || "Hidden network"}</b>
               {n.mine && <span className="ovp-flag ok">Yours</span>}
               {n.flag && <span className={`ovp-flag ${n.flag_level === "bad" ? "bad" : "warn"}`}>{n.flag}</span>}
+              <span className={`ovp-ch ${n.same_channel + n.overlapping >= 2 ? "busy" : ""}`} title={n.same_channel + n.overlapping >= 2 ? `Busy channel: ${n.same_channel + n.overlapping} others` : undefined}>Ch {n.channel}</span>
               <Signal value={n.signal} unit="pct" />
             </span>
-            <span className="ovb-talker-to ellipsis">Ch {n.channel} · {n.band}{n.same_channel + n.overlapping >= 2 ? ` · busy channel (${n.same_channel + n.overlapping} others)` : ""}</span>
           </button>
         ))}
       </div>
     </>,
   } as PanelDef;
+}
+
+/** How many rows each panel shows, so the panels fit beside the map without scrolling. The header link opens the full list. */
+const ROWS = { talkers: 4, listening: 5, apps: 4, wifi: 4 };
+
+/** A short bar, the row's share of the busiest one. */
+function Meter({ v }: { v: number }) {
+  return <span className="ovp-meter" aria-hidden="true"><span style={{ width: `${Math.max(4, Math.min(1, v) * 100)}%` }} /></span>;
 }
 
 /** A tiny line of the last checks; gaps where there was no answer. */

@@ -285,6 +285,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         state.ssh = sshterm.SessionManager()
         state.xfer = sftpxfer.XferManager()
         state.db.merge_duplicates()
+        state.db.backfill_findings(risk.advice)
         if oui.available():
             state.db.backfill_vendors(oui.lookup)
         state.token = token or secrets.token_urlsafe(24)
@@ -492,8 +493,35 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
 
     @app.get("/api/risks")
     def top_risks(days: int = 30, limit: int = 8) -> dict[str, Any]:
-        """The worst findings from the latest dossier of each host, for the Overview."""
-        return risk.top_from_snapshots(state.db.latest_snapshots(time.time() - days * 86400), limit)
+        """The worst open findings across hosts, for the Overview (saved findings; reviewed and fixed ones left out).
+        `counts` covers every open finding, `findings` the worst `limit` of them."""
+        since = time.time() - days * 86400
+        items = state.db.list_findings(since=since)
+        counts = {k: sum(1 for i in items if i["severity"] == k) for k in risk.ORDER}
+        hosts = len({s["ip"] for s in state.db.latest_snapshots(since)})
+        return {"hosts": hosts, "total": len(items), "counts": counts, "findings": items[:limit]}
+
+    @app.get("/api/findings")
+    def findings_list(severity: str = "", days: int = 30, resolved: bool = False, reviewed: bool = False,
+                      ip: str | None = None) -> list[dict[str, Any]]:
+        """Saved findings, worst first. severity: comma-separated (critical,high); empty means all."""
+        sev = [x for x in severity.split(",") if x in risk.ORDER]
+        return state.db.list_findings(sev, time.time() - days * 86400, resolved, reviewed, ip)
+
+    @app.get("/api/findings/{finding_id}")
+    def finding_get(finding_id: int) -> dict[str, Any]:
+        f = state.db.get_finding(finding_id)
+        if not f:
+            raise HTTPException(404, "No such finding")
+        return f
+
+    @app.post("/api/findings/{finding_id}/reviewed")
+    async def finding_reviewed(finding_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        """Mark a finding as reviewed (it leaves Needs a look), or back to open."""
+        if not state.db.set_finding_reviewed(finding_id, bool(body.get("reviewed", True))):
+            raise HTTPException(404, "No such finding")
+        await state.jobs.broadcast({"type": "findings_changed"})
+        return state.db.get_finding(finding_id) or {}
 
     @app.get("/api/snapshots/{ip}")
     def snapshots(ip: str) -> list[dict[str, Any]]:

@@ -1508,16 +1508,17 @@ button.nm-group.link:hover, button.nm-group.link:focus-visible { color: var(--ac
 }
 
 /* ---- Overview panels: reorderable, movable between the left pane and the right rail (panels.tsx) ---- */
-.ovb-console > .ovp-sec { border-right: 1px solid var(--border); background: color-mix(in srgb, var(--surface2) 45%, var(--surface)); max-height: 720px; overflow: auto; }
-.ovb-rail.ovb-rail-panels { padding: 0; gap: 0; max-height: 720px; }
+.ovb-console > .ovp-sec { border-right: 1px solid var(--border); background: color-mix(in srgb, var(--surface2) 45%, var(--surface)); }
+/* no scroll boxes inside the console: panels show a few rows each and grow the card instead */
+.ovb-console .ovb-rail { max-height: none; overflow: visible; }
+.ovb-rail.ovb-rail-panels { padding: 0; gap: 0; }
 .ovp-col { display: flex; flex-direction: column; min-width: 0; }
 .ovp-col.ovp-dragging { min-height: 120px; }
 .ovp + .ovp { border-top: 1px solid var(--border); }
 .ovp-head { position: relative; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-5) var(--sp-2); cursor: grab; user-select: none; outline-offset: -2px; }
 .ovp-head:active { cursor: grabbing; }
-.ovp-sec .ovp-head { padding-top: var(--sp-4); }
-.ovp-title { flex: 1; min-width: 0; font-size: var(--fs-caption); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text3); line-height: 1.3; }
-.ovp-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* one heading style on both sides (left pane and right rail), the same as the card titles below */
+.ovp-head h2.ovp-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: 600; color: var(--text); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ovp-grip { position: absolute; left: var(--sp-1); top: 50%; transform: translateY(-50%) rotate(90deg); display: inline-flex; color: var(--text3); opacity: 0; transition: opacity .12s; }
 .ovp-head:hover .ovp-grip, .ovp-head:focus-visible .ovp-grip { opacity: 1; }
 .ovp-extra { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-caption); white-space: nowrap; }
@@ -1548,3 +1549,31 @@ button.nm-group.link:hover, button.nm-group.link:focus-visible { color: var(--ac
 .ovb-console:has(> .ovp-sec) { grid-template-columns: 264px minmax(0, 1fr) 300px; }
 @media (max-width: 1360px) { .ovb-console:has(> .ovp-sec) { grid-template-columns: 264px minmax(0, 1fr); } }
 @media (max-width: 1000px) { .ovb-console:has(> .ovp-sec) { grid-template-columns: minmax(0, 1fr); } }
+
+/* compact panel rows (Overview): one line for ports and Wi-Fi, an inline meter instead of a bar line */
+.ovp-compact .ovb-talker { padding: 6px var(--sp-3); }
+.ovp-sub { font-weight: 400; color: var(--text3); }
+.ovp-meter { flex: none; width: 36px; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
+.ovp-meter span { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.ovp-ch { flex: none; font-size: var(--fs-caption); color: var(--text3); font-variant-numeric: tabular-nums; }
+.ovp-ch.busy { color: var(--warn-text); }
+.ovp-head { padding-top: var(--sp-3); padding-bottom: var(--sp-2); }
+.ovp-body.pad-box { padding-bottom: var(--sp-3); }
+
+/* a saved finding in the right rail */
+.fd-panel { gap: 0; }
+.fd-back { display: inline-flex; align-items: center; gap: var(--sp-1); margin-bottom: var(--sp-3); font-size: var(--fs-caption); }
+.fd-title { white-space: normal; line-height: 1.3; }
+.fd-sec { margin: 0 0 var(--sp-3); }
+.fd-sec h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-caption); font-weight: 600; color: var(--text2); }
+.fd-sec p { margin: 0; font-size: var(--fs-body); line-height: 1.45; color: var(--text); }
+.fd-sec .kv { margin: 0; }
+.fd-note { font-size: var(--fs-caption); margin-top: var(--sp-1); }
+.fd-panel .ov-panel-head { margin-bottom: var(--sp-3); }
+.fd-panel > .kv { margin: 0 0 var(--sp-3); }
+.fd-panel .ov-panel-actions { grid-template-columns: 1fr; }
+/* a wider left pane, so its panel titles fit on one line next to their counts */
+.ovb-console:has(> .ovp-sec) { grid-template-columns: 284px minmax(0, 1fr) 300px; }
+@media (max-width: 1360px) { .ovb-console:has(> .ovp-sec) { grid-template-columns: 284px minmax(0, 1fr); } }
+@media (max-width: 1000px) { .ovb-console:has(> .ovp-sec) { grid-template-columns: minmax(0, 1fr); } }
+.ovp-sec .ovp-head h2.ovp-title { white-space: normal; }
