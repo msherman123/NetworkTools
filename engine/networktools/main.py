@@ -279,6 +279,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         state.db = Database(db_path or config.data_dir() / "networktools.db")
+        state.db.close_orphan_jobs()  # runs left "running" by an engine that stopped mid-run
         plugin_base.CONTEXT_DB = state.db
         progpaths.load(state.db.get_setting("program_paths", {}))
         state.jobs = JobManager(state.db)

@@ -167,3 +167,19 @@ def test_jobs_dedupe_and_clear(client):
     r = client.delete("/api/jobs?tool=subnet").json()
     assert r["removed"] == 2
     assert not [j for j in client.get("/api/jobs").json() if j["tool"] == "subnet"]
+
+
+def test_leftover_running_job_closed_at_startup(tmp_path):
+    """A run the engine never finished (app closed mid-run) must not show as running after the next start."""
+    from networktools.db import Database
+    db = Database(tmp_path / "orphan.db")
+    db.create_job("ghost0000001", "wifi_analyzer", {"duration": 60})
+    db._conn.close()
+    app = create_app(db_path=tmp_path / "orphan.db", token=TOKEN)
+    with TestClient(app) as c:
+        c.headers["x-nt-token"] = TOKEN
+        job = c.get("/api/jobs/ghost0000001").json()
+        assert job["status"] == "failed"
+        assert "closed before" in job["error"]
+        listed = next(j for j in c.get("/api/jobs").json() if j["id"] == "ghost0000001")
+        assert listed["running"] is False

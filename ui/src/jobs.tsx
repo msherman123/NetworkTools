@@ -37,7 +37,8 @@ function upsert(job: Job, progress?: Progress | null) {
 
 function reload() {
   api<Job[]>("/api/jobs").then((jobs) => {
-    const running = jobs.filter((j) => j.running || j.status === "running");
+    // only what the engine is running right now: a saved "running" status alone can be a leftover of an engine that stopped mid-run
+    const running = jobs.filter((j) => j.running);
     const next = new Map<string, Live>();
     running.forEach((j) => next.set(j.id, { job: j, progress: live.get(j.id)?.progress ?? null, mine: mineIds.has(j.id) }));
     live = next; publish();
