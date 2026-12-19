@@ -127,7 +127,12 @@ export function PanelColumn({ board, side, panels, variant, title, children }: {
               onKeyDown={(e) => {
                 if (e.target !== e.currentTarget) return;
                 if (e.altKey && !e.ctrlKey && !e.metaKey) {
-                  if ((e.key === "ArrowLeft" && side === "right") || (e.key === "ArrowRight" && side === "left")) { e.preventDefault(); focusAfter.current = p.id; send(p.id); return; }
+                  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                    // always swallow Alt+Left/Right here, or WebView2 treats it as Back/Forward
+                    e.preventDefault();
+                    if ((e.key === "ArrowLeft") === (side === "right")) { focusAfter.current = p.id; send(p.id); }
+                    return;
+                  }
                   const to = ({ ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: ids.length - 1 } as Record<string, number>)[e.key];
                   if (to !== undefined) { e.preventDefault(); moveTo(p.id, to); }
                 } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(p.id); }

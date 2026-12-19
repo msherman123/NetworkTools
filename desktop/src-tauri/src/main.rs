@@ -142,6 +142,8 @@ fn build_main_window(handle: &AppHandle) -> tauri::Result<()> {
         .min_inner_size(1024.0, 680.0)
         .center()
         .visible(true)
+        // Tauri's file-drop handler swallows HTML5 drag and drop in WebView2 (panels, tabs, sidebar, SFTP drops)
+        .disable_drag_drop_handler()
         .on_navigation(move |url| {
             if is_app_url(&nav, url) {
                 return true;
@@ -193,6 +195,7 @@ fn open_popout(handle: &AppHandle, url: Url) -> tauri::Result<()> {
         .title("NetworkTools")
         .inner_size(1200.0, 800.0)
         .min_inner_size(640.0, 480.0)
+        .disable_drag_drop_handler()
         .on_navigation(move |url| {
             if is_app_url(&nav, url) {
                 return true;
