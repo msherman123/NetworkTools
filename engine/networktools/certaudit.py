@@ -3,7 +3,7 @@
 A rogue root certificate lets whoever holds its private key read HTTPS traffic from this PC or sign code it
 trusts. Interception proxies (Fiddler, Burp, mitmproxy, Charles), some antivirus and corporate TLS inspection
 products, and adware like Superfish install one. COLLECT reads every store with PowerShell; judge() flags each
-certificate on its own (no internet needed)."""
+certificate on its own (no internet needed). Remove and Move to Untrusted for flagged ones live in auditfix.py."""
 
 from __future__ import annotations
 

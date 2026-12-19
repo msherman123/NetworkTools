@@ -2,7 +2,8 @@
 
 COLLECT reads the three profiles and every inbound rule with its port, address and program filters in one
 PowerShell call (the -All filter lists are joined by InstanceID, which is far faster than asking per rule).
-judge_profiles() and judge_rules() turn that into rows; no change is made to the firewall."""
+judge_profiles() and judge_rules() turn that into rows; no change is made here. The fixes offered for flagged
+rules (Disable, Restrict to local network, Delete) live in auditfix.py."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ $apps = @{}; Get-NetFirewallApplicationFilter -All -PolicyStore ActiveStore -Err
 $svcs = @{}; Get-NetFirewallServiceFilter -All -PolicyStore ActiveStore -ErrorAction SilentlyContinue | ForEach-Object { $svcs[$_.InstanceID] = $_ }
 $rules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Inbound -ErrorAction SilentlyContinue | ForEach-Object {
   $id = $_.InstanceID; $p = $ports[$id]; $a = $addrs[$id]; $ap = $apps[$id]; $sv = $svcs[$id]
-  [pscustomobject]@{ Name = [string]$_.DisplayName; Group = [string]$_.Group; DisplayGroup = [string]$_.DisplayGroup;
+  [pscustomobject]@{ Id = [string]$_.Name; Name = [string]$_.DisplayName; Group = [string]$_.Group; DisplayGroup = [string]$_.DisplayGroup;
     Enabled = [string]$_.Enabled; Action = [string]$_.Action; Profile = [string]$_.Profile; EdgeTraversal = [string]$_.EdgeTraversalPolicy;
     Source = [string]$_.PolicyStoreSourceType; Protocol = [string]$p.Protocol; LocalPort = (@($p.LocalPort) -join ',');
     RemoteAddress = (@($a.RemoteAddress) -join ','); Program = [string]$ap.Program; Service = [string]$sv.Service }
@@ -105,7 +106,7 @@ def judge_rules(rules: list[dict[str, Any]], *, include_disabled: bool = False, 
         status = "Problem" if bad else "Check" if check else "OK"
         program = str(r.get("Program") or "")
         rows.append({
-            "status": status, "name": r.get("Name") or "(no name)", "group": r.get("DisplayGroup") or "",
+            "status": status, "id": str(r.get("Id") or ""), "name": r.get("Name") or "(no name)", "group": r.get("DisplayGroup") or "",
             "action": "Allow" if allow else "Block", "enabled": "Yes" if enabled else "No",
             "profiles": profile, "protocol": proto, "ports": "Any" if anyport else str(r.get("LocalPort")),
             "from": "Any" if anyaddr else str(r.get("RemoteAddress")),

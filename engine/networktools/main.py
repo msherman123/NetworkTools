@@ -164,6 +164,18 @@ class SftpDownloadIn(BaseModel):
     folder: str = Field(default="", max_length=1024)
 
 
+class FwFixIn(BaseModel):
+    id: str = Field(min_length=1, max_length=600)
+    action: str = Field(pattern="^(disable|restrict|delete)$")
+
+
+class CertFixIn(BaseModel):
+    store: str = Field(min_length=1, max_length=64)
+    thumbprint: str = Field(pattern="^[0-9A-Fa-f]{40}$")
+    action: str = Field(pattern="^(move|remove)$")
+    recent_days: int = Field(90, ge=1, le=3650)
+
+
 class HardeningIn(BaseModel):
     id: str
 
@@ -1195,6 +1207,27 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             return await asyncio.get_running_loop().run_in_executor(None, hardening.fix, body.id)
         except hardening.HardeningError as e:
             raise HTTPException(400, str(e)) from None
+
+    # ---- fixes from the Firewall rules review and Certificate store audit ----------------
+    from . import auditfix
+
+    async def _fix(fn, *args):
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
+        except auditfix.FixError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/audit/firewall/fix")
+    async def audit_firewall_fix(body: FwFixIn) -> dict[str, Any]:
+        return await _fix(auditfix.fw_fix, body.id, body.action)
+
+    @app.post("/api/audit/cert/fix")
+    async def audit_cert_fix(body: CertFixIn) -> dict[str, Any]:
+        return await _fix(lambda: auditfix.cert_fix(body.store, body.thumbprint, body.action, recent_days=body.recent_days))
+
+    @app.get("/api/audit/changes")
+    def audit_changes(tool: str = "") -> list[dict[str, Any]]:
+        return [c for c in auditfix.recent_changes(200) if not tool or c.get("tool") == tool][:50]
 
     # ---- recover files ---------------------------------------------------------------
     from .plugins import recover as recover_tools

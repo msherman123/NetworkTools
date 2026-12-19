@@ -896,6 +896,14 @@ def restore(bid: str) -> dict[str, Any]:
         except HardeningError as e:
             raise ManageError(str(e)) from None
         commands.append(r["command"])
+    elif kind in ("firewall_rule", "certificate"):
+        from . import auditfix
+
+        try:
+            r = (auditfix.fw_undo if kind == "firewall_rule" else auditfix.cert_undo)(d)
+        except auditfix.FixError as e:
+            raise ManageError(str(e)) from None
+        commands.append(r["command"])
     else:
         raise ManageError("This backup can't be restored automatically.")
     (d / "restored.json").write_text(json.dumps({"at": time.time()}), "utf-8")

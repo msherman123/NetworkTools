@@ -10,6 +10,7 @@ import { DnsLeakView, DnsView } from "./dns";
 import { WifiScanView, WifiView } from "./wifi";
 import { BleView } from "./bluetooth";
 import { HardeningView } from "./hardening";
+import { CertAuditView, FirewallRulesView } from "./auditfix";
 import { DrivesView, PartitionsView, RecoveredView, RecycleBinView, VersionsView } from "./recover";
 import { SnmpView } from "./infra";
 import { DhcpView } from "./dhcp";
@@ -36,6 +37,8 @@ export const VIEWS: Record<string, (props: { value: any; jobId: string; running:
   artifacts: ({ value }) => <ArtifactsView d={value} />,
   autoruns: ({ value }) => <AutorunsView r={value} />,
   hardening: ({ value }) => <HardeningView d={value} />,
+  fwrules: ({ value }) => <FirewallRulesView d={value} />,
+  certaudit: ({ value }) => <CertAuditView d={value} />,
   drives: ({ value }) => <DrivesView d={value} />,
   recyclebin: ({ value }) => <RecycleBinView d={value} />,
   versions: ({ value }) => <VersionsView d={value} />,
