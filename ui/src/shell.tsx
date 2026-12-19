@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ago, api, Job, onEvent, post } from "./api";
+import { ago, api, Job, onEvent, post, restartAdminNote } from "./api";
 import { load, useApp } from "./App";
 import { Icon } from "./icons";
 import { Btn, useDialog } from "./ui";
@@ -158,6 +158,12 @@ export function StatusBar({ running, alerts, devices, fresh, jobs }: { running: 
   const scan = () => (network.value ? startJob("lan_discovery", { network: network.value }, { announce: true }).catch((e) => toast(e.message, "bad"))
     : runTool("lan_discovery", {}));
   const nameOf = (id: string) => tools.find((t) => t.id === id)?.name || id;
+  // the desktop app's tray menu ("Scan network") reaches the page as an nt-shell event
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent).detail === "scan" && !scanning) scan(); };
+    window.addEventListener("nt-shell", on);
+    return () => window.removeEventListener("nt-shell", on);
+  });
   // the live store answers at once; the overview count covers the moment before it has loaded
   const nRunning = liveJobs.length || running;
   const one: Live | undefined = liveJobs.length === 1 ? liveJobs[0] : undefined;
@@ -256,7 +262,7 @@ export function StatusBar({ running, alerts, devices, fresh, jobs }: { running: 
       {admin && (
         <ConfirmDialog title="Restart as administrator?" confirm="Restart" danger={false} onClose={() => setAdmin(false)}
           onConfirm={async () => { const r = await post<any>("/api/restart-admin", {}); toast(r.message); }}>
-          <span className="muted">Windows will ask for permission. NetworkTools then opens again in a new browser tab with full rights; running tools in this tab stop.</span>
+          <span className="muted">{restartAdminNote()}</span>
         </ConfirmDialog>
       )}
     </footer>
@@ -500,7 +506,7 @@ export function RestartAdmin({ chip, label = "Restart as administrator" }: { chi
       {open && (
         <ConfirmDialog title="Restart as administrator?" confirm="Restart" danger={false} onClose={() => setOpen(false)}
           onConfirm={async () => { const r = await post<any>("/api/restart-admin", {}); toast(r.message); }}>
-          <span className="muted">Windows will ask for permission. NetworkTools then opens again in a new browser tab with full rights; running tools in this tab stop.</span>
+          <span className="muted">{restartAdminNote()}</span>
         </ConfirmDialog>
       )}
     </>

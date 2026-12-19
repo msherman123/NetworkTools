@@ -1,0 +1,97 @@
+# Builds the NetworkTools Windows desktop app on a clean Windows machine: engine tests, packaged engine with a smoke
+# test, then the Tauri app and its NSIS installer (kept as a build artifact). A tag like v0.10.0 also publishes a
+# GitHub release; with the updater key set up it includes the signed update files and latest.json.
+name: Windows desktop app
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+    branches: [main, combined]
+    paths: ["desktop/**", "engine/**", "ui/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    paths: ["desktop/**", "engine/**", "ui/**", ".github/workflows/desktop.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Build the UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install the engine
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "./engine[dev]" pyinstaller
+
+      - name: Engine tests (on Windows)
+        working-directory: engine
+        run: python -m pytest -q
+
+      - name: Package the engine
+        run: python -m PyInstaller desktop/engine/networktools-engine.spec --noconfirm --distpath desktop/engine-dist --workpath desktop/.build-work
+
+      - name: Smoke test the packaged engine
+        run: python desktop/engine/smoke_test.py desktop/engine-dist/networktools-engine/networktools-engine.exe
+
+      - name: Updater settings
+        id: updater
+        shell: pwsh
+        env:
+          PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if ($env:PUBKEY -and $env:HAS_KEY -eq 'true') {
+            $conf = Get-Content desktop/src-tauri/tauri.updater.conf.json -Raw | ConvertFrom-Json
+            $conf.plugins.updater.pubkey = $env:PUBKEY
+            $conf | ConvertTo-Json -Depth 8 | Set-Content desktop/.updater.conf.json -Encoding utf8
+            "args=--config .updater.conf.json" >> $env:GITHUB_OUTPUT
+          } else {
+            "args=" >> $env:GITHUB_OUTPUT
+            Write-Host "No updater key set up: building without update files."
+          }
+
+      - name: Install the app's build tools
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build the app and installer
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: desktop
+          tauriScript: npx tauri
+          args: ${{ steps.updater.outputs.args }}
+          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('NetworkTools {0}', github.ref_name) || '' }}
+          releaseDraft: true
+          includeUpdaterJson: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetworkTools-installer
+          path: desktop/src-tauri/target/release/bundle/nsis/*
+          if-no-files-found: error

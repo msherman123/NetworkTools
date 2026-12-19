@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetworkTools</title>
+<style>
+  :root { color-scheme: light dark; --bg: #0B0F14; --fg: #E6EDF5; --muted: #8A97A8; --accent: #5B9BFF; --bad: #FF6B6B; }
+  @media (prefers-color-scheme: light) { :root { --bg: #F4F6F9; --fg: #18212C; --muted: #5B6878; --accent: #1F63D6; --bad: #C62828; } }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 13px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+         display: grid; place-items: center; user-select: none; }
+  main { text-align: center; max-width: 520px; padding: 24px; }
+  svg { width: 56px; height: 56px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 16px 0 4px; }
+  p { color: var(--muted); margin: 0; }
+  .bar { width: 160px; height: 3px; margin: 20px auto 0; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--muted) 25%, transparent); }
+  .bar::after { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); animation: slide 1.1s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  .error h1 { color: var(--bad); }
+  .error .bar { display: none; }
+  code { font: 12px "Cascadia Mono", Consolas, monospace; user-select: text; word-break: break-all; }
+  #log { margin-top: 12px; }
+</style>
+</head>
+<body>
+<main id="box">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+    <circle cx="12" cy="5" r="2" fill="var(--accent)" stroke="var(--accent)" /><circle cx="5" cy="18" r="2" /><circle cx="19" cy="18" r="2" />
+    <path d="M11 6.8L6 16.2M13 6.8l5 9.4M7 18h10" />
+  </svg>
+  <h1 id="title">Starting NetworkTools</h1>
+  <p id="msg">Starting the engine…</p>
+  <p id="log" hidden>Details are in <code id="logpath"></code></p>
+  <div class="bar" role="progressbar" aria-label="Starting"></div>
+</main>
+<script>
+  // The app shows this page while the engine starts, and again with ?error=... if the engine can't start or stops.
+  const q = new URLSearchParams(location.search);
+  const err = q.get("error");
+  if (err) {
+    document.getElementById("box").classList.add("error");
+    document.getElementById("title").textContent = "NetworkTools could not continue";
+    document.getElementById("msg").textContent = err + " Close this window and start NetworkTools again.";
+    const log = q.get("log");
+    if (log) { document.getElementById("logpath").textContent = log; document.getElementById("log").hidden = false; }
+  } else {
+    setTimeout(() => { document.getElementById("msg").textContent = "The first start takes longer while the database is set up…"; }, 8000);
+  }
+</script>
+</body>
+</html>

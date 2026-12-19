@@ -435,8 +435,20 @@ def winget_install_argv(item: str) -> list[str]:
 
 
 def create_shortcut() -> str:
-    """A desktop shortcut that starts NetworkTools (start.ps1 in the project folder)."""
+    """A desktop shortcut that starts NetworkTools (the desktop app, or start.ps1 in the project folder)."""
     _need_windows("Creating a shortcut")
+    from . import desktop
+
+    exe = desktop.shell_exe()
+    if desktop.in_shell() and exe and os.path.isfile(exe):
+        q = exe.replace("'", "''")
+        code, out = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                          "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell)"
+                          ".CreateShortcut((Join-Path $d 'NetworkTools.lnk'));"
+                          f"$s.TargetPath='{q}'; $s.WorkingDirectory='{os.path.dirname(q)}'; $s.IconLocation='{q},0'; $s.Save(); $d"])
+        if code != 0:
+            raise ActionError(f"Could not create the shortcut: {out.strip()[:300]}")
+        return str(Path(out.strip().splitlines()[-1]) / "NetworkTools.lnk")
     root = Path(__file__).resolve().parents[2]
     script = root / "start.ps1"
     if not script.exists():
@@ -465,6 +477,21 @@ def relaunch_elevated() -> bool:
     code = "import time; time.sleep(2); from networktools.main import run; run()"
     params = f'-c "{code}"'
     rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, os.getcwd(), 1)  # type: ignore[attr-defined]
+    return int(rc) > 32
+
+
+def relaunch_app_elevated(exe: str) -> bool:
+    """Start the desktop app again with administrator rights through the Windows consent prompt.
+
+    The new copy gets --wait-for <this app's process id>, so it waits for this copy to close before it starts
+    (otherwise it would find this copy running and only bring its window forward). False when declined or refused."""
+    import ctypes
+
+    if not exe or not os.path.isfile(exe):
+        return False
+    shell_pid = os.environ.get("NETWORKTOOLS_SHELL_PID") or str(os.getppid())
+    params = f"--wait-for {int(shell_pid)}"
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, os.path.dirname(exe), 1)  # type: ignore[attr-defined]
     return int(rc) > 32
 
 

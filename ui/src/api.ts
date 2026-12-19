@@ -1,5 +1,11 @@
 // Talks to the local engine. The engine puts a per-session token in the page; every API call sends it.
 const token = document.querySelector<HTMLMetaElement>('meta[name="nt-token"]')?.content ?? "";
+// True inside the NetworkTools desktop app (its own window and tray), false in a browser tab
+export const inDesktop = document.querySelector<HTMLMetaElement>('meta[name="nt-desktop"]')?.content === "1";
+// What happens on "Restart as administrator", in the words that fit where the app runs
+export const restartAdminNote = (after = "running tools in this tab stop.") => inDesktop
+  ? `Windows will ask for permission. NetworkTools then closes and opens again with full rights; ${after.replace("in this tab ", "").replace(" there", " in the new window")}`
+  : `Windows will ask for permission. NetworkTools then opens again in a new browser tab with full rights; ${after}`;
 
 export class ApiError extends Error {}
 

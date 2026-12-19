@@ -1,5 +1,5 @@
 import { Fragment, ReactNode, useEffect, useState } from "react";
-import { api, post } from "./api";
+import { api, post, restartAdminNote } from "./api";
 import { useApp } from "./App";
 import { DataGrid, RowMenu } from "./grid";
 import { Icon } from "./icons";
@@ -37,7 +37,7 @@ export function AdminBanner({ admin, what, partly }: { admin: boolean; what: str
       {ask && (
         <ConfirmDialog title="Restart as administrator?" confirm="Restart" danger={false} onClose={() => setAsk(false)}
           onConfirm={async () => { const r = await post<any>("/api/restart-admin", {}); toast(r.message); }}>
-          <span className="muted">Windows will ask for permission. NetworkTools then opens again in a new browser tab with full rights; run the review again there.</span>
+          <span className="muted">{restartAdminNote("run the review again there.")}</span>
         </ConfirmDialog>)}
     </div>
   );
