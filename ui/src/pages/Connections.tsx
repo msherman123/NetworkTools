@@ -4,7 +4,10 @@ import { AddrMenu, DataGrid } from "../grid";
 import { useApp } from "../App";
 import { ProcAction, ProcessActionDialog, ProcessDetails, useProcess } from "../process";
 import { Btn, Chip, FilterChip, PageHead, Search, Tabs, Tile } from "../ui";
+import { Icon } from "../icons";
 import { BlockButton, BlockDialog, ProgramFile, ownerText, useOwners } from "../security";
+import { Flag, Owner, OwnerInfo, countryName, ownerLabel, ownerTitle } from "../flags";
+import { ProgIcon, useProgIcons } from "../progicon";
 import { ctxMenu, MenuSpec } from "../menu";
 import { BackButton, useBackLayer } from "../nav";
 
@@ -21,7 +24,37 @@ const SCOPE: Record<string, [string, "ok" | "accent" | "warn" | "neutral"]> = {
 type View = "process" | "remote" | "listening";
 /** Right-click menu for one connection row, provided by the page so every table on it shares one. */
 const RowMenuCtx = createContext<(r: Row) => MenuSpec | null>(() => null);
-interface Group { key: string; title: string; sub: string; rows: Row[]; pid: number | null; internet: number }
+interface Group { key: string; title: string; sub: string; rows: Row[]; pid: number | null; internet: number; special?: Special }
+
+/** Sockets Windows does not tie to an ordinary program. They used to top the list as "Unknown" with no word on why. */
+type Special = "closing" | "hidden" | "kernel";
+const SPECIAL: Record<Special, { title: string; sub: string; why: string }> = {
+  closing: { title: "Closing connections", sub: "PID 0 · finished, waiting out TIME WAIT",
+    why: "These connections already ended. Windows keeps each one for up to four minutes (TIME WAIT) so late packets are not mistaken for a new connection, and lists them under PID 0 because no program owns them any more. Nothing needs doing; they clear on their own." },
+  hidden: { title: "Hidden by Windows", sub: "System or protected process",
+    why: "Windows did not say which program owns these sockets. That happens for system and protected processes when NetworkTools runs as a standard user. Start NetworkTools as administrator to see the program behind each one." },
+  kernel: { title: "System (Windows kernel)", sub: "PID 4 · file sharing, http.sys, NetBIOS",
+    why: "PID 4 is the Windows kernel. Its sockets belong to drivers rather than programs: file and printer sharing (SMB, port 445), NetBIOS (137 to 139), and web services that run through http.sys, such as WinRM and Windows Update delivery. To see which service sits behind an http.sys port, run netsh http show servicestate." },
+};
+const specialOf = (r: Row): Special | undefined => (r.pid === 0 ? "closing" : r.pid === null ? "hidden" : r.pid === 4 ? "kernel" : undefined);
+
+/** Open connections per process or host over the last two minutes, one sample per refresh (drawn as a sparkline). */
+const HISTORY = 60;
+function Spark({ values, w = 48, h = 16 }: { values: number[]; w?: number; h?: number }) {
+  if (values.length < 2) return <svg className="spark-mini" width={w} height={h} aria-hidden="true" />;
+  const hi = Math.max(1, ...values);
+  // stretch what we have so far across the width (at least 10 slots, so the first seconds don't look like a spike)
+  const slots = Math.max(10, values.length);
+  const x = (i: number) => ((i + slots - values.length) / (slots - 1)) * w;
+  const y = (n: number) => h - 1 - (n / hi) * (h - 3);
+  const d = values.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" ");
+  return (
+    <svg className="spark-mini" width={w} height={h} aria-hidden="true">
+      <path d={`${d} L${x(values.length - 1).toFixed(1)},${h} L${x(0).toFixed(1)},${h} Z`} fill="var(--accent)" opacity=".15" />
+      <path d={d} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 /** Split view: a quiet list on the left, everything about the selected process or host on the right.
  *  End and Restart live only in the detail pane, next to what they act on. */
@@ -37,6 +70,22 @@ export default function Connections({ arg }: { arg?: string }) {
   const [act, setAct] = useState<{ pid: number; action: ProcAction } | null>(null);
   const [blocking, setBlocking] = useState<{ kind: "ip" | "program"; target: string; label: string } | null>(null);
   const { toast, go, runTool } = useApp();
+  // per process (name|pid) and per remote address: how many open connections at each refresh
+  const hist = useRef(new Map<string, number[]>());
+  useEffect(() => {
+    if (!snap) return;
+    const now = new Map<string, number>();
+    snap.rows.forEach((r) => {
+      if (!r.remote) return;
+      for (const k of [`${r.process}|${r.pid}`, `ip:${r.remote_ip || r.remote}`]) now.set(k, (now.get(k) || 0) + 1);
+    });
+    const h = hist.current;
+    for (const k of new Set([...h.keys(), ...now.keys()])) {
+      const next = [...(h.get(k) || []), now.get(k) || 0].slice(-HISTORY);
+      if (next.every((n) => n === 0)) h.delete(k); else h.set(k, next);
+    }
+  }, [snap]);
+  const historyOf = (g: Group) => (view === "listening" ? [] : hist.current.get(view === "remote" ? `ip:${g.key}` : g.key) || []);
 
   useEffect(() => {
     if (paused) return;
@@ -70,11 +119,12 @@ export default function Connections({ arg }: { arg?: string }) {
         return { key, title: key, sub: `${(SCOPE[rs[0].remote_scope] || ["—"])[0]} · ${procs.slice(0, 2).join(", ")}${procs.length > 2 ? ` +${procs.length - 2}` : ""}`, rows: rs, pid: null, internet };
       }
       const r0 = rs[0];
-      const sub = view === "listening"
+      const special = specialOf(r0);
+      const sub = special && view !== "listening" ? SPECIAL[special].sub : view === "listening"
         ? `PID ${r0.pid ?? "—"} · port ${[...new Set(rs.map((r) => r.local_port))].slice(0, 4).join(", ")}`
         : `PID ${r0.pid ?? "—"}${r0.services.length ? ` · ${r0.services.join(", ")}` : internet ? ` · ${internet} to the internet` : ""}`;
-      return { key, title: r0.process || "Unknown", sub, rows: rs, pid: r0.pid, internet };
-    }).sort((a, b) => b.rows.length - a.rows.length);
+      return { key, title: special ? SPECIAL[special].title : r0.process || "Unknown", sub, rows: rs, pid: r0.pid, internet, special };
+    }).sort((a, b) => (a.special === "closing" ? 1 : 0) - (b.special === "closing" ? 1 : 0) || (a.special ? 1 : 0) - (b.special ? 1 : 0) || b.rows.length - a.rows.length);
   }, [rows, view]);
 
   // #/connections/<pid> (from Processes): open that process, in Listening if it only listens
@@ -91,6 +141,8 @@ export default function Connections({ arg }: { arg?: string }) {
     setExt(false); setProto(""); setQ(""); setView(v); setSel(keyOf(r, v));
   }, [snap]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const owner = useOwners(view === "remote" ? groups.filter((g) => g.rows[0].remote_scope === "public").map((g) => g.rows[0].remote_ip) : []);
+  useProgIcons(view === "remote" ? [] : groups.map((g) => g.rows[0].exe));
   const selected = groups.find((g) => g.key === sel) || null;
   // a selected process or host is a back step: Back button, Esc, Alt+Left, mouse Back and the breadcrumb return to the full list
   const closeDetail = () => setSel(null);
@@ -153,7 +205,7 @@ export default function Connections({ arg }: { arg?: string }) {
       <PageHead title="Connections" sub="Every connection on this PC, the program behind it and where it goes."
         tabs={<Tabs label="Group by" reorderKey="connections" value={view} onChange={(v) => switchView(v as View)} items={[
           { id: "process", label: "Processes", icon: "cpu" }, { id: "remote", label: "Remote hosts", icon: "globe" }, { id: "listening", label: "Listening", icon: "lan" }]} />}>
-        <span className="muted" style={{ fontSize: 13 }}>{paused ? "Paused" : snap ? `Live · updated ${new Date(snap.time * 1000).toLocaleTimeString()}` : "Live"}</span>
+        <span className="muted" style={{ fontSize: "var(--fs-body)" }}>{paused ? "Paused" : snap ? `Live · updated ${new Date(snap.time * 1000).toLocaleTimeString()}` : "Live"}</span>
         <Btn icon={paused ? "play" : "stop"} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</Btn>
       </PageHead>
     <RowMenuCtx.Provider value={rowMenu}>
@@ -161,7 +213,7 @@ export default function Connections({ arg }: { arg?: string }) {
       <aside className="listpane" aria-label="Connections list">
         <div className="listpane-head">
           <Search value={q} onChange={setQ} placeholder="Filter by process, address or port" />
-          <div className="row wrap" style={{ gap: 6 }}>
+          <div className="row wrap" style={{ gap: 8 }}>
             <FilterChip label="Internet only" icon="globe" on={ext} onClick={() => setExt(!ext)} />
             <FilterChip label="TCP" on={proto === "TCP"} onClick={() => setProto(proto === "TCP" ? "" : "TCP")} />
             <FilterChip label="UDP" on={proto === "UDP"} onClick={() => setProto(proto === "UDP" ? "" : "UDP")} />
@@ -172,12 +224,20 @@ export default function Connections({ arg }: { arg?: string }) {
           {groups.map((g) => (
             <button key={g.key} type="button" role="option" aria-selected={sel === g.key} className={`li ${sel === g.key ? "on" : ""}`} onClick={() => setSel(sel === g.key ? null : g.key)}
               {...ctxMenu(() => groupMenu(g))}>
-              <Tile icon={view === "remote" ? "globe" : "cpu"} size={32} tone={sel === g.key ? "accent" : "neutral"} />
+              {view === "remote" || g.special
+                ? <Tile icon={view === "remote" ? "globe" : g.special === "closing" ? "history" : g.special === "kernel" ? "settings" : "lock"} size={32} tone={sel === g.key ? "accent" : "neutral"} />
+                : <span className={`tile ${sel === g.key ? "accent" : "neutral"}`} style={{ width: 32, height: 32, borderRadius: 8 }}><ProgIcon exe={g.rows[0].exe} service={g.rows[0].services.length > 0} size={20} /></span>}
               <span style={{ minWidth: 0, flex: 1 }}>
                 <b className="ellipsis" style={{ display: "block" }}>{g.title}</b>
-                <small className="ellipsis muted" style={{ display: "block" }}>{g.sub}</small>
+                {view === "remote" && owner(g.rows[0].remote_ip)
+                  ? <small className="owner muted" style={{ display: "flex" }} title={ownerTitle(owner(g.rows[0].remote_ip))}>
+                      <Flag cc={owner(g.rows[0].remote_ip)?.country} size={10} /><span className="ellipsis">{ownerLabel(owner(g.rows[0].remote_ip)) || countryName(owner(g.rows[0].remote_ip)?.country)} · {g.sub.split(" · ").slice(1).join(" · ")}</span></small>
+                  : <small className="ellipsis muted" style={{ display: "block" }}>{g.sub}</small>}
               </span>
-              <span className="muted" style={{ fontSize: 13 }}>{g.rows.length}</span>
+              <span className="li-side">
+                <span className="muted" style={{ fontSize: "var(--fs-body)" }} title={`${g.rows.length} ${view === "listening" ? "listening sockets" : "connections"}`}>{g.rows.length}</span>
+                {view !== "listening" && <span title="Open connections, last 2 minutes"><Spark values={historyOf(g)} w={40} h={12} /></span>}
+              </span>
             </button>
           ))}
         </div>
@@ -193,9 +253,9 @@ export default function Connections({ arg }: { arg?: string }) {
         {!selected ? (
           <AllConnections rows={rows} view={view} stats={s} onPick={(r) => setSel(keyOf(r, view))} />
         ) : view === "remote" ? (
-          <RemoteDetail g={selected} onPickProcess={(r) => { setView("process"); setSel(keyOf(r, "process")); }} />
+          <RemoteDetail g={selected} history={historyOf(selected)} onPickProcess={(r) => { setView("process"); setSel(keyOf(r, "process")); }} />
         ) : (
-          <ProcessDetail g={selected} view={view} onAct={onAct} />
+          <ProcessDetail g={selected} view={view} onAct={onAct} history={historyOf(selected)} />
         )}
       </section>
       {act && <ProcessActionDialog pid={act.pid} action={act.action} onClose={() => setAct(null)} />}
@@ -220,7 +280,7 @@ function ConnTable({ rows, view, showProcess, onPick }: { rows: Row[]; view: Vie
         { key: "protocol", label: "Protocol" },
         { key: "local", label: "Local", mono: true, addr: false },
         ...(view === "listening" ? [] : [{ key: "owner", label: "Owner", value: (r: Row) => ownerText(owner(r.remote_ip)),
-          render: (r: Row) => { const t = ownerText(owner(r.remote_ip)); return t ? <span className="ellipsis" style={{ maxWidth: 200, display: "inline-block" }} title={t}>{t}</span> : <span className="muted">—</span>; } }]),
+          render: (r: Row) => <Owner o={owner(r.remote_ip) as OwnerInfo | undefined} /> }]),
         { key: "remote_scope", label: "Where", value: (r: Row) => (r.remote ? (SCOPE[r.remote_scope] || ["—"])[0] : ""),
           render: (r: Row) => { const [label, tone] = SCOPE[r.remote_scope] || ["—", "neutral"]; return r.remote ? <Chip tone={tone}>{label}</Chip> : <span className="muted">—</span>; } },
         { key: "state", label: "State", render: (r: Row) => <span className="nowrap">{r.state}</span> },
@@ -237,26 +297,72 @@ function AllConnections({ rows, view, stats, onPick }: { rows: Row[]; view: View
         ))}
       </div>
       <div className="row wrap" style={{ gap: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 15 }}>{view === "listening" ? "Listening" : "All connections"}</h2>
-        <span className="muted" style={{ fontSize: 13 }}>Select a {view === "remote" ? "host" : "process"} on the left, or a row, for details and actions.</span>
+        <h2 style={{ margin: 0, fontSize: "var(--fs-title)" }}>{view === "listening" ? "Listening" : "All connections"}</h2>
+        <span className="muted" style={{ fontSize: "var(--fs-body)" }}>Select a {view === "remote" ? "host" : "process"} on the left, or a row, for details and actions.</span>
       </div>
       <ConnTable rows={rows} view={view} showProcess onPick={onPick} />
     </>
   );
 }
 
-function ProcessDetail({ g, view, onAct }: { g: Group; view: View; onAct: (pid: number, a: ProcAction) => void }) {
+/** Who a process talks to on the internet, by network owner: "Google LLC × 12, Cloudflare × 3". */
+function TalksTo({ rows }: { rows: Row[] }) {
+  const ips = rows.filter((r) => r.remote_scope === "public").map((r) => r.remote_ip);
+  const owner = useOwners(ips);
+  if (!ips.length) return null;
+  const by = new Map<string, { o: OwnerInfo; n: number }>();
+  ips.forEach((ip) => {
+    const o = owner(ip) as OwnerInfo | undefined;
+    if (!o) return;
+    const k = `${o.country}|${o.as_name || o.asn}`;
+    const e = by.get(k) || { o, n: 0 };
+    e.n += 1; by.set(k, e);
+  });
+  const top = [...by.values()].sort((a, b) => b.n - a.n);
+  return (
+    <div className="row wrap" style={{ gap: 8 }}>
+      <span className="muted" style={{ fontSize: "var(--fs-body)" }}>Talks to</span>
+      {top.length === 0 && <span className="muted" style={{ fontSize: "var(--fs-body)" }}>Looking up owners…</span>}
+      {top.slice(0, 6).map(({ o, n }) => (
+        <span key={`${o.country}${o.asn}`} className="chip" title={ownerTitle(o)}><Flag cc={o.country} size={10} />{ownerLabel(o) || countryName(o.country)}{n > 1 ? ` × ${n}` : ""}</span>
+      ))}
+      {top.length > 6 && <span className="muted" style={{ fontSize: "var(--fs-body)" }}>+{top.length - 6} more</span>}
+    </div>
+  );
+}
+
+function ProcessDetail({ g, view, onAct, history }: { g: Group; view: View; onAct: (pid: number, a: ProcAction) => void; history: number[] }) {
   const { runTool, go } = useApp();
-  const { info } = useProcess(g.pid);
+  const { info } = useProcess(g.special ? null : g.pid);
   const r0 = g.rows[0];
   const exe = info?.exe || r0.exe;
+  if (g.special) {
+    const sp = SPECIAL[g.special];
+    return (
+      <>
+        <div className="row wrap" style={{ gap: 16 }}>
+          <Tile icon={g.special === "closing" ? "history" : g.special === "kernel" ? "settings" : "lock"} size={52} tone="neutral" />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <span style={{ fontSize: "var(--fs-subtitle)", fontWeight: 600, letterSpacing: "-.01em" }}>{g.title}</span>
+            <div className="dim">{g.rows.length} {view === "listening" ? "listening sockets" : "connections"}{g.internet ? ` · ${g.internet} to the internet` : ""}</div>
+          </div>
+        </div>
+        <div className="banner info conn-why"><Icon name="info" size={16} /><span className="grow">{sp.why}</span></div>
+        {view !== "listening" && <TalksTo rows={g.rows} />}
+        <section className="card flush">
+          <div className="card-head"><h2>{view === "listening" ? "Listening ports" : "Connections"}</h2></div>
+          <ConnTable rows={g.rows} view={view} />
+        </section>
+      </>
+    );
+  }
   return (
     <>
       <div className="row wrap" style={{ gap: 16 }}>
-        <Tile icon="cpu" size={52} tone={info?.critical ? "warn" : "accent"} />
+        <span className={`tile ${info?.critical ? "warn" : "accent"}`} style={{ width: 52, height: 52, borderRadius: 12 }}><ProgIcon exe={exe} size={32} service={r0.services.length > 0} /></span>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="row wrap" style={{ gap: 10 }}>
-            <span style={{ fontSize: 22, fontWeight: 600, letterSpacing: "-.01em" }}>{g.title}</span>
+          <div className="row wrap" style={{ gap: 12 }}>
+            <span style={{ fontSize: "var(--fs-subtitle)", fontWeight: 600, letterSpacing: "-.01em" }}>{g.title}</span>
             {info?.is_service && <Chip tone="accent">Windows service</Chip>}
             {info?.critical && <Chip tone="warn">Core Windows process</Chip>}
             {info?.needs_admin && <Chip tone="warn" icon="lock">Needs admin</Chip>}
@@ -275,7 +381,11 @@ function ProcessDetail({ g, view, onAct }: { g: Group; view: View; onAct: (pid: 
 
       <section className="card flush">
         <div className="card-head"><h2>{view === "listening" ? "Listening ports" : "Connections"}</h2>
-          <span className="muted" style={{ fontSize: 13 }}>{g.rows.length} open{g.internet ? ` · ${g.internet} to the internet` : ""} · live</span></div>
+          <span className="row" style={{ gap: 12 }}>
+            {view !== "listening" && <span title="Open connections, last 2 minutes"><Spark values={history} w={96} h={20} /></span>}
+            <span className="muted" style={{ fontSize: "var(--fs-body)" }}>{g.rows.length} open{g.internet ? ` · ${g.internet} to the internet` : ""} · live</span>
+          </span></div>
+        {view !== "listening" && g.internet > 0 && <div style={{ padding: "0 var(--sp-4) var(--sp-3)" }}><TalksTo rows={g.rows} /></div>}
         <ConnTable rows={g.rows} view={view} />
       </section>
 
@@ -296,7 +406,7 @@ function ProcessDetail({ g, view, onAct }: { g: Group; view: View; onAct: (pid: 
       </div>
       {g.pid ? (
         <section className="card">
-          <div className="card-head"><h2>Program file</h2><span className="muted" style={{ fontSize: 13 }}>Signature, hash and reputation</span></div>
+          <div className="card-head"><h2>Program file</h2><span className="muted" style={{ fontSize: "var(--fs-body)" }}>Signature, hash and reputation</span></div>
           <ProgramFile pid={g.pid} name={g.title} />
         </section>
       ) : null}
@@ -304,19 +414,21 @@ function ProcessDetail({ g, view, onAct }: { g: Group; view: View; onAct: (pid: 
   );
 }
 
-function RemoteDetail({ g, onPickProcess }: { g: Group; onPickProcess: (r: Row) => void }) {
+function RemoteDetail({ g, onPickProcess, history }: { g: Group; onPickProcess: (r: Row) => void; history: number[] }) {
   const { runTool, go } = useApp();
   const ip = g.rows[0].remote_ip;
   const [label, tone] = SCOPE[g.rows[0].remote_scope] || ["—", "neutral"];
   const owner = useOwners([g.rows[0].remote_scope === "public" ? ip : null])(ip);
+  const procCount = new Set(g.rows.map((r) => r.process)).size;
   return (
     <>
       <div className="row wrap" style={{ gap: 16 }}>
         <Tile icon="globe" size={52} tone="accent" />
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="row wrap" style={{ gap: 10 }}><span className="mono" style={{ fontSize: 22, fontWeight: 600 }}>{g.title}</span><Chip tone={tone}>{label}</Chip>
-            {owner && <Chip tone="neutral" title={owner.prefix ? `${owner.prefix} · AS${owner.asn}` : undefined}>{ownerText(owner)}{owner.asn ? ` · AS${owner.asn}` : ""}</Chip>}</div>
-          <div className="dim">{g.rows.length} connections from {new Set(g.rows.map((r) => r.process)).size} processes. Select a row to open its process, where you can end or restart it.</div>
+        <div style={{ minWidth: 0, flex: "1 1 460px" }}>
+          <div className="row wrap" style={{ gap: 12 }}><span className="mono" style={{ fontSize: "var(--fs-subtitle)", fontWeight: 600 }}>{g.title}</span><Chip tone={tone}>{label}</Chip>
+            {owner && (owner.country || owner.as_name) && <span className="chip" title={ownerTitle(owner)}><Flag cc={owner.country} size={10} />{[countryName(owner.country), ownerLabel(owner)].filter(Boolean).join(" · ")}{owner.asn ? ` · AS${owner.asn}` : ""}</span>}
+            <span title="Open connections to this address, last 2 minutes"><Spark values={history} w={96} h={20} /></span></div>
+          <div className="dim">{g.rows.length} {g.rows.length === 1 ? "connection" : "connections"} from {procCount} {procCount === 1 ? "process" : "processes"}. Select a row to open its process, where you can end or restart it.</div>
         </div>
         {ip && (
           <div className="row" style={{ gap: 8 }}>

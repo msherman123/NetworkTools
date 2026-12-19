@@ -25,7 +25,7 @@ export function FolderInput({ value, set, title, placeholder, required }: { valu
     } catch (e: any) { toast(e.message, "bad"); } finally { setBusy(false); }
   };
   return (
-    <span className="row" style={{ gap: 6 }}>
+    <span className="row" style={{ gap: 8 }}>
       <input className="input" style={{ flex: 1, minWidth: 0 }} value={value} required={required} placeholder={placeholder}
         spellCheck={false} onChange={(e) => set(e.target.value)} />
       <Btn icon="folder" onClick={browse} disabled={busy} title="Choose a folder with Windows' folder picker (it may open behind this window)">
@@ -47,14 +47,14 @@ export function LiveSelect({ from, value, set }: { from: string; value: string; 
   const known = !value || (opts || []).some((o) => o.value === value);
   return (
     <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <span className="row" style={{ gap: 6 }}>
+      <span className="row" style={{ gap: 8 }}>
         <select className="input" style={{ flex: 1, minWidth: 0 }} value={value} onChange={(e) => set(e.target.value)}>
           <option value="" disabled>{opts === null ? "Loading…" : opts.length ? "Choose…" : "Nothing found"}</option>
           {!known && <option value={value}>{value} (not connected now)</option>}
           {(opts || []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         <button type="button" className="iconbtn" title="Look again (after plugging in a card or drive)" aria-label="Refresh the list" disabled={busy} onClick={() => load(true)}>
-          <Icon name="refresh" size={15} /></button>
+          <Icon name="refresh" size={16} /></button>
       </span>
       {err && <small style={{ color: "var(--bad-text)" }}>{err}</small>}
     </span>
@@ -85,10 +85,10 @@ export function DrivesView({ d }: { d: any }) {
   const vols: any[] = d.volumes || [];
   const bare: any[] = (d.disks || []).filter((x: any) => !x.letters.length && !x.system);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <AdminNote admin={d.admin} />
       <MissingPrograms programs={d.programs || {}} />
-      <div className="muted" style={{ fontSize: 12.5 }}>
+      <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>
         Stop using a drive or card as soon as you notice files are missing: anything saved to it can overwrite them.
         Recovered files always go to a different drive.
       </div>
@@ -97,7 +97,7 @@ export function DrivesView({ d }: { d: any }) {
           const [tone, word] = CHANCE[v.chance] || ["neutral", v.chance];
           const used = v.size ? Math.round((v.used / v.size) * 100) : 0;
           return (
-            <section key={v.letter} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }} {...ctxMenu(() => ({ label: `${v.letter} options`, head: `${v.letter} ${v.label || v.disk_name || v.kind}`, width: 240, items: [
+            <section key={v.letter} className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }} {...ctxMenu(() => ({ label: `${v.letter} options`, head: `${v.letter} ${v.label || v.disk_name || v.kind}`, width: 240, items: [
               { icon: "download", label: "Recover deleted files", onClick: () => runTool("recover_deleted", { source: v.letter, method: v.method === "photorec" ? "photorec" : "auto" }, false) },
               v.fs === "NTFS" && { icon: "history", label: "Previous versions", onClick: () => runTool("previous_versions", { path: v.letter + "\\" }, false) },
               v.disk !== null && { icon: "subnet", label: "Find lost partitions", onClick: () => runTool("lost_partitions", { disk: `disk:${v.disk}` }, false) },
@@ -105,18 +105,18 @@ export function DrivesView({ d }: { d: any }) {
               { icon: "folder", label: "Show in File Explorer", onClick: () => { post("/api/reveal", { path: v.letter + "\\" }).catch(() => {}); } },
               { icon: "copy", label: "Copy drive letter", onClick: () => navigator.clipboard.writeText(v.letter) },
             ] }))}>
-              <div className="row" style={{ gap: 10, alignItems: "flex-start" }}>
+              <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
                 <Tile icon={driveIcon(v.kind)} size={36} tone={v.removable ? "accent" : "neutral"} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <b>{v.letter} {v.label || v.disk_name || v.kind}</b>
-                  <div className="muted" style={{ fontSize: 12.5 }}>{v.kind} · {v.fs} · {v.size_text} ({v.free_text} free){v.system ? " · Windows" : ""}</div>
+                  <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{v.kind} · {v.fs} · {v.size_text} ({v.free_text} free){v.system ? " · Windows" : ""}</div>
                 </div>
                 <Chip sm tone={tone}>{word}</Chip>
               </div>
               <div className="meter" aria-label={`${used}% used`} style={{ height: 6, borderRadius: 4, background: "var(--surface2)", overflow: "hidden" }}>
                 <span style={{ display: "block", height: "100%", width: `${used}%`, background: "var(--accent)" }} /></div>
-              <div className="dim" style={{ fontSize: 12.5 }}>{v.note}</div>
-              <div className="row wrap" style={{ gap: 6, marginTop: "auto" }}>
+              <div className="dim" style={{ fontSize: "var(--fs-caption)" }}>{v.note}</div>
+              <div className="row wrap" style={{ gap: 8, marginTop: "auto" }}>
                 <Btn sm kind="primary" icon="download" onClick={() => runTool("recover_deleted", { source: v.letter, method: v.method === "photorec" ? "photorec" : "auto" }, false)}>Recover deleted files</Btn>
                 {v.fs === "NTFS" && <Btn sm icon="history" onClick={() => runTool("previous_versions", { path: v.letter + "\\" }, false)}>Previous versions</Btn>}
                 {v.fs === "RAW" && v.disk !== null && <Btn sm icon="subnet" onClick={() => runTool("lost_partitions", { disk: `disk:${v.disk}` }, false)}>Find lost partitions</Btn>}
@@ -127,20 +127,20 @@ export function DrivesView({ d }: { d: any }) {
       </div>
       {bare.length > 0 && (
         <>
-          <h3 style={{ margin: "6px 0 0", fontSize: 14 }}>Disks and cards with no drive letter</h3>
+          <h3 style={{ margin: "8px 0 0", fontSize: "var(--fs-body)" }}>Disks and cards with no drive letter</h3>
           <div className="cards">
             {bare.map((x) => (
-              <section key={x.number} className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }} {...ctxMenu(() => ({ label: `Disk ${x.number} options`, head: `Disk ${x.number}: ${x.name || x.kind}`, width: 260, items: [
+              <section key={x.number} className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }} {...ctxMenu(() => ({ label: `Disk ${x.number} options`, head: `Disk ${x.number}: ${x.name || x.kind}`, width: 260, items: [
                 { icon: "download", label: "Scan whole disk with PhotoRec", onClick: () => runTool("recover_deleted", { source: `disk:${x.number}`, method: "photorec" }, false) },
                 { icon: "subnet", label: "Find lost partitions", onClick: () => runTool("lost_partitions", { disk: `disk:${x.number}` }, false) },
               ] }))}>
-                <div className="row" style={{ gap: 10 }}>
+                <div className="row" style={{ gap: 12 }}>
                   <Tile icon={driveIcon(x.kind)} size={36} tone="warn" />
                   <div style={{ flex: 1, minWidth: 0 }}><b>Disk {x.number}: {x.name || x.kind}</b>
-                    <div className="muted" style={{ fontSize: 12.5 }}>{x.kind} · {x.size_text}{x.style ? ` · ${x.style}` : ""}</div></div>
+                    <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{x.kind} · {x.size_text}{x.style ? ` · ${x.style}` : ""}</div></div>
                 </div>
-                <div className="dim" style={{ fontSize: 12.5 }}>{x.note}</div>
-                <div className="row wrap" style={{ gap: 6 }}>
+                <div className="dim" style={{ fontSize: "var(--fs-caption)" }}>{x.note}</div>
+                <div className="row wrap" style={{ gap: 8 }}>
                   <Btn sm kind="primary" icon="download" onClick={() => runTool("recover_deleted", { source: `disk:${x.number}`, method: "photorec" }, false)}>Scan whole disk with PhotoRec</Btn>
                   <Btn sm icon="subnet" onClick={() => runTool("lost_partitions", { disk: `disk:${x.number}` }, false)}>Find lost partitions</Btn>
                 </div>
@@ -148,7 +148,7 @@ export function DrivesView({ d }: { d: any }) {
           </div>
         </>
       )}
-      {d.trim && <div className="muted" style={{ fontSize: 12 }}>TRIM is on for this PC's SSDs, so files deleted from an internal SSD are usually gone within minutes. Memory cards, USB sticks and hard disks aren't affected.</div>}
+      {d.trim && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>TRIM is on for this PC's SSDs, so files deleted from an internal SSD are usually gone within minutes. Memory cards, USB sticks and hard disks aren't affected.</div>}
     </div>
   );
 }
@@ -170,7 +170,7 @@ function RestoreDialog({ count, canPutBack, putBackNote, onClose, onRun }: {
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="modal card" role="dialog" aria-modal="true" aria-labelledby="rs-title" ref={ref} tabIndex={-1} style={{ width: "min(520px, 100%)" }}>
-        <h2 id="rs-title" style={{ margin: 0, fontSize: 18 }}>Restore {count} item{count === 1 ? "" : "s"}</h2>
+        <h2 id="rs-title" style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>Restore {count} item{count === 1 ? "" : "s"}</h2>
         <label className="check"><input type="radio" name="rs-to" checked={to === "original"} disabled={!canPutBack} onChange={() => setTo("original")} />
           <span>Put back where it was{canPutBack < count && canPutBack > 0 ? ` (${canPutBack} of ${count})` : ""}<br /><small className="muted">{putBackNote}</small></span></label>
         <label className="check"><input type="radio" name="rs-to" checked={to === "folder"} onChange={() => setTo("folder")} />
@@ -191,10 +191,10 @@ function Outcome({ r, onClose }: { r: any; onClose: () => void }) {
   return (
     <div className={`banner ${r.skipped?.length ? "warn" : "accent"}`}>
       <span className="grow"><b>{r.message}.</b>
-        {r.skipped?.length > 0 && <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>{r.skipped.slice(0, 8).map((s: any, i: number) => <li key={i}>{s.item}: {s.why}</li>)}</ul>}
+        {r.skipped?.length > 0 && <ul style={{ margin: "8px 0 0", paddingLeft: 20 }}>{r.skipped.slice(0, 8).map((s: any, i: number) => <li key={i}>{s.item}: {s.why}</li>)}</ul>}
       </span>
       {r.done?.[0]?.to && <Btn sm icon="folder" onClick={() => post("/api/reveal", { path: r.done[0].to }).catch(() => {})}>Show</Btn>}
-      <button type="button" className="iconbtn sm" aria-label="Dismiss" onClick={onClose}><Icon name="x" size={14} /></button>
+      <button type="button" className="iconbtn sm" aria-label="Dismiss" onClick={onClose}><Icon name="x" size={16} /></button>
     </div>
   );
 }
@@ -225,7 +225,7 @@ export function RecycleBinView({ d }: { d: any }) {
         <Search value={q} onChange={setQ} placeholder="Find by name or folder" />
         {types.map((t) => <FilterChip key={t} label={t} on={type === t} onClick={() => setType(type === t ? "" : t)} count={items.filter((i) => i.type === t).length} />)}
         <span style={{ marginLeft: "auto" }} className="row">
-          <span className="muted" style={{ fontSize: 12.5 }}>{s.chosen.length ? `${s.chosen.length} selected` : `${items.length} items`}</span>
+          <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{s.chosen.length ? `${s.chosen.length} selected` : `${items.length} items`}</span>
           <Btn sm kind="primary" icon="download" disabled={!s.chosen.length} onClick={() => setOpen(true)}>Restore…</Btn>
         </span>
       </div>
@@ -244,12 +244,12 @@ export function RecycleBinView({ d }: { d: any }) {
                 { icon: "copy", label: "Copy original path", onClick: () => navigator.clipboard.writeText(i.original || i.folder) },
               ] }))}>
                 <td><input type="checkbox" aria-label={`Select ${i.name}`} checked={s.sel.has(i.id)} onChange={() => s.toggle(i.id)} onClick={(e) => e.stopPropagation()} /></td>
-                <td><span className="row" style={{ gap: 6 }}><Icon name={i.is_dir ? "folder" : "file"} size={14} /><b>{i.name}</b>
+                <td><span className="row" style={{ gap: 8 }}><Icon name={i.is_dir ? "folder" : "file"} size={16} /><b>{i.name}</b>
                   {i.exists_now && <span title="A file with this name is in that folder now"><Chip sm tone="warn">Exists now</Chip></span>}</span></td>
                 <td className="dim ellipsis" style={{ maxWidth: 360 }} title={i.folder}>{i.folder}</td>
                 <td className="dim" style={{ whiteSpace: "nowrap" }}>{when(i.deleted)}</td>
                 <td className="dim" style={{ whiteSpace: "nowrap" }}>{i.is_dir ? "" : i.size_text}</td>
-                {d.everyone && <td className="dim mono" style={{ fontSize: 11.5 }}>{i.user}</td>}
+                {d.everyone && <td className="dim mono" style={{ fontSize: "var(--fs-caption)" }}>{i.user}</td>}
               </tr>))}
           </tbody>
         </table>
@@ -293,7 +293,7 @@ export function VersionsView({ d }: { d: any }) {
         <div className="row wrap" style={{ gap: 8 }}>
           <Search value={q} onChange={setQ} placeholder="Find by name" />
           <span style={{ marginLeft: "auto" }} className="row">
-            <span className="muted" style={{ fontSize: 12.5 }}>{s.chosen.length ? `${s.chosen.length} selected` : `${rows.length} versions`}</span>
+            <span className="muted" style={{ fontSize: "var(--fs-caption)" }}>{s.chosen.length ? `${s.chosen.length} selected` : `${rows.length} versions`}</span>
             <Btn sm kind="primary" icon="download" disabled={!s.chosen.length} onClick={() => setOpen(true)}>Restore…</Btn>
           </span>
         </div>
@@ -312,7 +312,7 @@ export function VersionsView({ d }: { d: any }) {
                 ] }))}>
                   <td><input type="checkbox" aria-label={`Select ${r.name}`} checked={s.sel.has(r.id)} onChange={() => s.toggle(r.id)} onClick={(e) => e.stopPropagation()} /></td>
                   <td><Chip sm tone={VSTATUS[r.status]}>{r.status}</Chip></td>
-                  <td title={r.path}><span className="row" style={{ gap: 6 }}><Icon name={r.is_dir ? "folder" : "file"} size={14} /><b>{r.name}</b></span></td>
+                  <td title={r.path}><span className="row" style={{ gap: 8 }}><Icon name={r.is_dir ? "folder" : "file"} size={16} /><b>{r.name}</b></span></td>
                   <td className="dim" style={{ whiteSpace: "nowrap" }}>{when(r.snapshot)}</td>
                   <td className="dim" style={{ whiteSpace: "nowrap" }}>{when(r.modified)}</td>
                   <td className="dim" style={{ whiteSpace: "nowrap" }}>{r.size_text}</td>
@@ -342,20 +342,20 @@ export function RecoveredView({ d }: { d: any }) {
         <div><b>{d.files.toLocaleString()}</b><small>files recovered</small></div>
         <div><b>{d.size_text}</b><small>in total</small></div>
         <div><b>{d.source}</b><small>recovered from</small></div>
-        <div><b style={{ fontSize: 14 }}>{d.method}</b><small>method</small></div>
+        <div><b style={{ fontSize: "var(--fs-body)" }}>{d.method}</b><small>method</small></div>
       </div>
-      {d.by_type?.length > 0 && <div className="row wrap" style={{ gap: 6 }}>{d.by_type.map((t: any) => <Chip key={t.type} sm>{t.type}: {t.files.toLocaleString()}</Chip>)}</div>}
+      {d.by_type?.length > 0 && <div className="row wrap" style={{ gap: 8 }}>{d.by_type.map((t: any) => <Chip key={t.type} sm>{t.type}: {t.files.toLocaleString()}</Chip>)}</div>}
       <div className="row wrap" style={{ gap: 8 }}>
-        <span className="mono dim ellipsis" style={{ fontSize: 12, flex: 1, minWidth: 0 }} title={d.folder}>{d.folder}</span>
+        <span className="mono dim ellipsis" style={{ fontSize: "var(--fs-caption)", flex: 1, minWidth: 0 }} title={d.folder}>{d.folder}</span>
         <Btn sm icon="folder" onClick={() => reveal(d.folder)}>Show folder</Btn>
         {d.report && <Btn sm icon="file" onClick={() => reveal(d.report)}>Show report</Btn>}
       </div>
       {!d.files && (
-        <div className="muted" style={{ fontSize: 12.5 }}>
+        <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>
           Nothing was found. {d.trim ? "This is an SSD with TRIM, which usually erases deleted files for good. " : ""}
           Try again with Windows File Recovery's Extensive mode, with PhotoRec, or with Search the whole drive (under Advanced options).
         </div>)}
-      {d.files > 0 && <div className="muted" style={{ fontSize: 12 }}>Check the files before deleting anything else: some may be damaged or only partly recovered, especially large videos. Recovered files often have new names; dates may be the recovery date.</div>}
+      {d.files > 0 && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Check the files before deleting anything else: some may be damaged or only partly recovered, especially large videos. Recovered files often have new names; dates may be the recovery date.</div>}
     </div>
   );
 }
@@ -369,10 +369,10 @@ export function PartitionsView({ d }: { d: any }) {
       {d.found?.length ? (
         <div className="cards">
           {d.found.map((p: any, i: number) => (
-            <section key={i} className="card" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <section key={i} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               <div className="row" style={{ gap: 8 }}><Tile icon="subnet" size={30} tone={p.status === "Deleted" ? "warn" : "accent"} />
                 <b style={{ flex: 1 }}>{p.fs}{p.label ? ` · ${p.label}` : ""}</b>{p.status && <Chip sm>{p.status}</Chip>}</div>
-              <div className="dim mono" style={{ fontSize: 11.5 }}>{p.detail}</div>
+              <div className="dim mono" style={{ fontSize: "var(--fs-caption)" }}>{p.detail}</div>
             </section>))}
         </div>
       ) : <div className="muted">TestDisk found no partitions on disk {d.disk}. PhotoRec can still find files by their contents.</div>}
@@ -387,7 +387,7 @@ export function PartitionsView({ d }: { d: any }) {
           onConfirm={async () => { await post("/api/recover/open", { program: "testdisk", disk: d.disk }); toast("TestDisk opened in its own window"); }}>
           <p style={{ marginTop: 0 }}>TestDisk opens in a console window on disk {d.disk}. Choose Analyse, then Quick Search. Its Write step changes the
             disk's partition table and can't be undone from here, so copy important files off first.</p>
-          <p className="muted" style={{ fontSize: 12.5, marginBottom: 0 }}>Its log is saved in NetworkTools' data folder under recovery.</p>
+          <p className="muted" style={{ fontSize: "var(--fs-caption)", marginBottom: 0 }}>Its log is saved in NetworkTools' data folder under recovery.</p>
         </ConfirmDialog>)}
     </div>
   );

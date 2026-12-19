@@ -20,8 +20,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, recovery, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
-from . import addons, programs, progpaths
+from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, progicons, quickconnect, recovery, savedsessions, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
+from . import addons, programs, progpaths, pulse
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -162,6 +162,18 @@ class SftpPathIn(BaseModel):
 class SftpDownloadIn(BaseModel):
     paths: list[str] = Field(min_length=1, max_length=500)
     folder: str = Field(default="", max_length=1024)
+
+
+class FwFixIn(BaseModel):
+    id: str = Field(min_length=1, max_length=600)
+    action: str = Field(pattern="^(disable|restrict|delete)$")
+
+
+class CertFixIn(BaseModel):
+    store: str = Field(min_length=1, max_length=64)
+    thumbprint: str = Field(pattern="^[0-9A-Fa-f]{40}$")
+    action: str = Field(pattern="^(move|remove)$")
+    recent_days: int = Field(90, ge=1, le=3650)
 
 
 class HardeningIn(BaseModel):
@@ -571,6 +583,11 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
 
     @app.post("/api/connect")
     async def connect(body: ConnectIn) -> dict[str, str]:
+        out = await _connect(body)
+        quickconnect.record(state.db, body.host, "ssh" if body.kind == "ssh_window" else body.kind, body.port, body.user or "")
+        return out
+
+    async def _connect(body: ConnectIn) -> dict[str, str]:
         if body.kind == "web":
             url = await _blocking(winactions.open_web, body.host, body.port or (443 if body.scheme == "https" else 80), body.scheme)
             return {"opened": url}
@@ -645,6 +662,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         finally:
             p["password"] = p["passphrase"] = ""  # don't keep the secrets around once the sign-in is done
         out = sess.info()
+        quickconnect.record(state.db, body.host, "ssh", body.port, body.username)
         if body.save_password and body.auth == "password" and password:
             out["saved_note"] = _save_password("ssh", body.host, body.port, body.username, password)
         return out
@@ -756,7 +774,81 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             sess = await loop.run_in_executor(None, state.ssh.open_telnet, body.model_dump(), loop)
         except telnetterm.TelnetError as e:
             raise HTTPException(400, str(e)) from None
+        quickconnect.record(state.db, body.host, "telnet", body.port)
         return sess.info()
+
+    # ---- Quick connect on the Overview: pins and recent connections ---------------------------------
+    @app.get("/api/quick")
+    def quick_get() -> dict[str, Any]:
+        st = quickconnect.state(state.db)
+        return st | {"slots": quickconnect.slots(st["pins"], st["recent"])}
+
+    @app.put("/api/quick/pins/{host}")
+    def quick_pin(host: str) -> dict[str, Any]:
+        try:
+            return {"pins": quickconnect.pin(state.db, host)}
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.delete("/api/quick/pins/{host}")
+    def quick_unpin(host: str) -> dict[str, Any]:
+        return {"pins": quickconnect.unpin(state.db, host)}
+
+    @app.delete("/api/quick/recent/{host}")
+    def quick_forget(host: str) -> dict[str, bool]:
+        quickconnect.forget(state.db, host)
+        return {"removed": True}
+
+    # ---- Connect: saved sessions in folders (never holds passwords) ---------------------------------
+    def _saved(fn, *args):
+        try:
+            return fn(state.db, *args)
+        except KeyError:
+            raise HTTPException(404, "No such saved session") from None
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.get("/api/saved-sessions")
+    def saved_list() -> dict[str, Any]:
+        return savedsessions.state(state.db)
+
+    @app.post("/api/saved-sessions")
+    def saved_create(body: dict[str, Any]) -> dict[str, Any]:
+        return _saved(savedsessions.save, {k: v for k, v in body.items() if k != "id"})
+
+    @app.put("/api/saved-sessions/{sid}")
+    def saved_update(sid: str, body: dict[str, Any]) -> dict[str, Any]:
+        return _saved(savedsessions.save, body | {"id": sid})
+
+    @app.delete("/api/saved-sessions/{sid}")
+    def saved_delete(sid: str) -> dict[str, bool]:
+        savedsessions.delete(state.db, sid)
+        return {"removed": True}
+
+    @app.post("/api/saved-sessions/{sid}/used")
+    def saved_used(sid: str) -> dict[str, bool]:
+        savedsessions.touch(state.db, sid)
+        return {"ok": True}
+
+    @app.post("/api/saved-sessions/import")
+    def saved_import(body: dict[str, Any]) -> dict[str, int]:
+        items = body.get("sessions")
+        if not isinstance(items, list):
+            raise HTTPException(400, "sessions must be a list")
+        return {"imported": savedsessions.import_many(state.db, [x for x in items if isinstance(x, dict)][:200])}
+
+    @app.post("/api/session-folders")
+    def folder_add(body: dict[str, Any]) -> dict[str, Any]:
+        return {"folders": _saved(savedsessions.add_folder, body.get("name", ""))}
+
+    @app.put("/api/session-folders")
+    def folder_rename(body: dict[str, Any]) -> dict[str, bool]:
+        _saved(savedsessions.rename_folder, body.get("old", ""), body.get("new", ""))
+        return {"ok": True}
+
+    @app.delete("/api/session-folders")
+    def folder_delete(name: str) -> dict[str, int]:
+        return {"moved": savedsessions.delete_folder(state.db, name)}
 
     # ---- SFTP / SCP (Utilities > SFTP / SCP) --------------------------------------------------------
     async def _xfer(fn, *args):
@@ -985,6 +1077,15 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
         state.db.delete_network(network_id)
         return {"deleted": True}
 
+    # ---- Overview: live internet health and the programs talking to the internet ----------------
+    @app.get("/api/pulse/health")
+    async def pulse_health() -> dict[str, Any]:
+        return await pulse.health()
+
+    @app.get("/api/pulse/talkers")
+    async def pulse_talkers() -> dict[str, Any]:
+        return await pulse.talkers()
+
     # ---- live connections -------------------------------------------------------
     @app.get("/api/connections")
     async def live_connections() -> dict[str, Any]:
@@ -996,6 +1097,11 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
         except processes.ProcessError as e:
             raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/processes/icons")
+    async def program_icons(body: dict[str, list[str]]) -> dict[str, Any]:
+        """The Windows icon of each program file, for Processes and Connections (one PowerShell call per new batch)."""
+        return await asyncio.get_running_loop().run_in_executor(None, progicons.icons, body.get("paths") or [])
 
     @app.get("/api/processes")
     async def process_list() -> dict[str, Any]:
@@ -1101,6 +1207,27 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             return await asyncio.get_running_loop().run_in_executor(None, hardening.fix, body.id)
         except hardening.HardeningError as e:
             raise HTTPException(400, str(e)) from None
+
+    # ---- fixes from the Firewall rules review and Certificate store audit ----------------
+    from . import auditfix
+
+    async def _fix(fn, *args):
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
+        except auditfix.FixError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/audit/firewall/fix")
+    async def audit_firewall_fix(body: FwFixIn) -> dict[str, Any]:
+        return await _fix(auditfix.fw_fix, body.id, body.action)
+
+    @app.post("/api/audit/cert/fix")
+    async def audit_cert_fix(body: CertFixIn) -> dict[str, Any]:
+        return await _fix(lambda: auditfix.cert_fix(body.store, body.thumbprint, body.action, recent_days=body.recent_days))
+
+    @app.get("/api/audit/changes")
+    def audit_changes(tool: str = "") -> list[dict[str, Any]]:
+        return [c for c in auditfix.recent_changes(200) if not tool or c.get("tool") == tool][:50]
 
     # ---- recover files ---------------------------------------------------------------
     from .plugins import recover as recover_tools

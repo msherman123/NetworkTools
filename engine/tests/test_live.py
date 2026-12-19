@@ -65,12 +65,12 @@ def test_sections_place_every_tool(tmp_path):
     # Utilities took over Infrastructure: big enough for a side menu, grouped by subgroup
     assert "infrastructure" not in by and by["utilities"]["layout"] == "menu"
     assert by["utilities"]["tools"] == ["subnet", "mac_vendor", "dhcp_tester", "snmp_walk", "sftp_transfer", "file_server",
-                                        "tftp_server", "serial_ports", "install_component"]
+                                        "tftp_server", "serial_ports"]
+    assert "install_component" not in placed  # Settings > Add-ons is its home
     assert "switch_port" not in tools
     assert by["discover"]["tools"][:3] == ["lan_discovery", "service_discovery", "port_scan"]
-    assert by["troubleshoot"]["tools"] == ["network_check", "ping", "traceroute", "web_request"]
+    assert by["troubleshoot"]["tools"] == ["network_check", "ping", "traceroute", "web_request", "port_listener"]
     assert set(by["thispc"]["tools"]) >= {"windows_artifacts", "persistence_check"}
-    assert by["utilities"]["tools"][-1] == "install_component"
     assert tools["traceroute"]["tab"] == "Traceroute" and tools["traceroute"]["basic"] == ["host", "method", "port"]
 
 

@@ -9,7 +9,7 @@ from typing import Any
 # Default order of the sidebar groups (This PC first); a person can drag them into their own order.
 SECTIONS: list[dict[str, Any]] = [
     {"id": "thispc", "name": "This PC", "icon": "monitor",
-     "description": "This computer's network settings and hardening, its event logs and sign-ins, and everything that starts automatically.",
+     "description": "This computer's network settings, hardening, firewall rules and trusted certificates, its event logs and sign-ins, and everything that starts automatically.",
      "shared": []},
     {"id": "discover", "name": "Discover", "icon": "discover",
      "description": "Find the devices and services on a network, the ports they have open, and anyone spoofing names or the gateway.", "shared": []},

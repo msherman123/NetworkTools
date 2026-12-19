@@ -48,8 +48,8 @@ export function NetworkWatch() {
             </div>
           )}
           {s.enabled && st.last_error && <div className="banner bad" style={{ marginBottom: 12 }}><span className="grow">{st.last_error}</span></div>}
-          {st.command && <div className="muted mono" style={{ fontSize: 12, marginBottom: 12 }}>&gt; {st.command}</div>}
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {st.command && <div className="muted mono" style={{ fontSize: "var(--fs-caption)", marginBottom: 12 }}>&gt; {st.command}</div>}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <label className="field" style={{ maxWidth: 420 }}><span>Listen on</span>
               <select className="input" value={s.interface} onChange={(e) => save({ interface: e.target.value })} disabled={!w.passive_available}
                 title={w.passive_available ? "Network card to listen on" : "Needs Wireshark"}>
@@ -67,12 +67,12 @@ export function NetworkWatch() {
         <section className="card">
           <div className="card-head"><h2>DHCP servers</h2></div>
           <div className="label">Expected (no alert)</div>
-          <div className="row wrap" style={{ gap: 8, marginBottom: 14 }}>
+          <div className="row wrap" style={{ gap: 8, marginBottom: 16 }}>
             {known.length === 0 && <span className="muted">None yet. When you turn the watch on, this PC's own DHCP server is added.</span>}
             {known.map((ip) => (
               <span key={ip} className="chip ok mono">{ip}<button className="chipx" aria-label={`Remove ${ip}`} onClick={() => save({ known_dhcp: known.filter((x) => x !== ip) })}>×</button></span>
             ))}
-            <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); if (newDhcp.trim()) { save({ known_dhcp: [...known, newDhcp.trim()] }); setNewDhcp(""); } }}>
+            <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (newDhcp.trim()) { save({ known_dhcp: [...known, newDhcp.trim()] }); setNewDhcp(""); } }}>
               <input className="input sm" style={{ width: 180 }} placeholder="Add an IP address" value={newDhcp} onChange={(e) => setNewDhcp(e.target.value)} />
               <Btn sm type="submit" icon="plus">Add</Btn>
             </form>

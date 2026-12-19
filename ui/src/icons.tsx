@@ -55,6 +55,7 @@ const PATHS: Record<string, JSX.Element> = {
   route: <>{C(6, 19, 2)}{C(18, 5, 2)}<path d="M8 19h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8" /></>,
   broadcast: <>{C(12, 12, 2)}<path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2" /></>,
   subnet: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
+  pin: <><path d="M9 3h6l-1 6 4 4H6l4-4z" /><path d="M12 13v8" /></>,
   tag: <><path d="M3 12V3h9l9 9-9 9z" />{C(7.5, 7.5, 1.5)}</>,
   key: <>{C(8, 15, 4)}<path d="M11 12l9-9M17 6l3 3M15 8l2 2" /></>,
   folder: <path d="M3 6h6l2 2h10v11H3z" />,

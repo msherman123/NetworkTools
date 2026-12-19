@@ -34,13 +34,13 @@ export function useDone() {
 export function ManageButtons({ m, done, onDone, hideBlocked }: { m?: Manage; done?: string; onDone: (it: any, msg: string) => void; hideBlocked?: boolean }) {
   const [act, setAct] = useState<string | null>(null);
   if (!m) return null;
-  if (m.note) return <div className="muted" style={{ fontSize: 12.5 }}><Icon name="lock" size={13} /> {m.note}</div>;
+  if (m.note) return <div className="muted" style={{ fontSize: "var(--fs-caption)" }}><Icon name="lock" size={13} /> {m.note}</div>;
   if (!m.item) return null;
   if (done) return <Chip sm tone="ok" icon="check">{done}</Chip>;
   const shown = m.actions.filter((a) => !hideBlocked || !a.blocked);
   return (
     <>
-      <span className="row wrap" style={{ gap: 6 }}>
+      <span className="row wrap" style={{ gap: 8 }}>
         {shown.map((a) => (
           <Btn key={a.id} sm kind={a.danger && !a.blocked ? "danger" : "secondary"} icon={ICON[a.id]} disabled={!!a.blocked}
             title={a.blocked || undefined} onClick={() => setAct(a.id)}>{a.label}</Btn>))}
@@ -106,7 +106,7 @@ export function ManageDialog({ entries, onClose, onDone, title }: {
           <span className={`tile ${destructive ? "bad" : "warn"}`} style={{ width: 40, height: 40, borderRadius: 12 }}>
             <Icon name={one ? ICON[one.action] : "trash"} size={20} /></span>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 id="md-title" style={{ margin: 0, fontSize: 18 }}>{verb}</h2>
+            <h2 id="md-title" style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>{verb}</h2>
             <div className="muted" style={{ overflowWrap: "anywhere" }}>{one ? itemLabel(one.item) : `${entries.length} items`}</div>
           </div>
           <button className="iconbtn" aria-label="Close" onClick={onClose} disabled={busy}><Icon name="x" size={16} /></button>
@@ -134,8 +134,8 @@ export function ManageDialog({ entries, onClose, onDone, title }: {
                   <span className="grow" style={{ minWidth: 0 }}>
                     <b>{itemLabel(p.item)}</b> <span className="muted">· {"error" in p ? p.action : `${(p as Plan).label} ${(p as Plan).noun}`}</span>
                     {!("error" in p) && (p as Plan).backup && !err && <small className="muted"> · backup: {(p as Plan).backup.toLowerCase()}</small>}
-                    {err && <div className="muted" style={{ fontSize: 12 }}>{err}</div>}
-                    {r && <div style={{ fontSize: 12, color: r.ok ? "var(--ok)" : "var(--bad)" }}>{r.message}</div>}
+                    {err && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{err}</div>}
+                    {r && <div style={{ fontSize: "var(--fs-caption)", color: r.ok ? "var(--ok)" : "var(--bad)" }}>{r.message}</div>}
                   </span>
                   {!("error" in p) && (p as Plan).needs_admin && <Chip sm icon="lock">Admin</Chip>}
                 </label>);
@@ -144,12 +144,12 @@ export function ManageDialog({ entries, onClose, onDone, title }: {
         {plans && !ran && (
           <>
             {(one ? one.warnings : [...new Set(chosen.flatMap((p) => p.warnings))]).length > 0 && (
-              <div className="banner warn" style={{ flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+              <div className="banner warn" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
                 {(one ? one.warnings : [...new Set(chosen.flatMap((p) => p.warnings))]).map((w, i) =>
-                  <div key={i} className="row" style={{ gap: 8, alignItems: "flex-start" }}><Icon name="alert" size={14} />{w}</div>)}
+                  <div key={i} className="row" style={{ gap: 8, alignItems: "flex-start" }}><Icon name="alert" size={16} />{w}</div>)}
               </div>)}
-            {many && anyAdmin && <div className="muted" style={{ fontSize: 12 }}>Items marked Admin will probably be refused unless NetworkTools runs as administrator.</div>}
-            <div className="muted" style={{ fontSize: 12 }}>
+            {many && anyAdmin && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Items marked Admin will probably be refused unless NetworkTools runs as administrator.</div>}
+            <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>
               {destructive ? "Removed items are backed up first and can be put back from Backups and undo (uninstalling a program can't be undone)."
                 : "Nothing is removed."} Nothing happens until you confirm.</div>
             <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
@@ -203,7 +203,7 @@ export function BackupsDialog({ onClose }: { onClose: () => void }) {
         <div className="row" style={{ gap: 12 }}>
           <span className="tile accent" style={{ width: 40, height: 40, borderRadius: 12 }}><Icon name="history" size={20} /></span>
           <div style={{ flex: 1 }}>
-            <h2 id="bk-title" style={{ margin: 0, fontSize: 18 }}>Backups and undo</h2>
+            <h2 id="bk-title" style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>Backups and undo</h2>
             <div className="muted">Everything removed from NetworkTools is saved here first. Restore puts it back.</div>
           </div>
           <button className="iconbtn" aria-label="Close" onClick={onClose} disabled={!!busy}><Icon name="x" size={16} /></button>
@@ -217,18 +217,18 @@ export function BackupsDialog({ onClose }: { onClose: () => void }) {
               <div key={b.id} className="mrow">
                 <span className="grow" style={{ minWidth: 0 }}>
                   <b>{b.label}</b>{b.restored && <> <Chip sm tone="ok">Restored</Chip></>}
-                  <div className="muted" style={{ fontSize: 12, overflowWrap: "anywhere" }}>
+                  <div className="muted" style={{ fontSize: "var(--fs-caption)", overflowWrap: "anywhere" }}>
                     {new Date(b.created).toLocaleString()} · {b.item.key || b.item.folder || ""}</div>
-                  {msg[b.id] && <div style={{ fontSize: 12, color: msg[b.id].ok ? "var(--ok)" : "var(--bad)" }}>{msg[b.id].text}</div>}
+                  {msg[b.id] && <div style={{ fontSize: "var(--fs-caption)", color: msg[b.id].ok ? "var(--ok)" : "var(--bad)" }}>{msg[b.id].text}</div>}
                   {confirm && confirm.id === b.id && (
-                    <div className="row wrap" style={{ gap: 6, marginTop: 6 }}>
-                      <span style={{ fontSize: 12.5 }}>{confirm.what === "restore" ? "Put this back now?" : "Delete this backup? You won't be able to restore it."}</span>
+                    <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
+                      <span style={{ fontSize: "var(--fs-caption)" }}>{confirm.what === "restore" ? "Put this back now?" : "Delete this backup? You won't be able to restore it."}</span>
                       <Btn sm kind={confirm.what === "delete" ? "dangerfill" : "primary"} onClick={() => act(b.id, confirm.what)}>{confirm.what === "restore" ? "Restore" : "Delete backup"}</Btn>
                       <Btn sm onClick={() => setConfirm(null)}>Cancel</Btn>
                     </div>)}
                 </span>
                 {confirm?.id !== b.id && (
-                  <span className="row" style={{ gap: 6 }}>
+                  <span className="row" style={{ gap: 8 }}>
                     <Btn sm icon="refresh" disabled={!!busy || b.restored} onClick={() => setConfirm({ id: b.id, what: "restore" })}>{busy === b.id ? "Working…" : "Restore"}</Btn>
                     <Btn sm kind="ghost" icon="trash" disabled={!!busy} title="Delete this backup" onClick={() => setConfirm({ id: b.id, what: "delete" })} />
                   </span>)}
@@ -254,7 +254,7 @@ export function ConfirmDialog({ title, children, confirm, danger = true, disable
   return (
     <div className="modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="modal card" role="dialog" aria-modal="true" aria-labelledby="cf-title" ref={ref} tabIndex={-1} style={{ width: "min(480px, 100%)" }}>
-        <h2 id="cf-title" style={{ margin: 0, fontSize: 18 }}>{title}</h2>
+        <h2 id="cf-title" style={{ margin: 0, fontSize: "var(--fs-subtitle)" }}>{title}</h2>
         {children && <div>{children}</div>}
         {err && <div className="banner bad">{err}</div>}
         <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
@@ -275,7 +275,7 @@ export function ClearHistoryButton({ tool, label = "Clear", what, onDone, sm = t
   return (
     <>
       {iconOnly
-        ? <button type="button" className="iconbtn sm" title={`Delete ${scope}`} aria-label={`Delete ${scope}`} onClick={() => setOpen(true)}><Icon name="trash" size={15} /></button>
+        ? <button type="button" className="iconbtn sm" title={`Delete ${scope}`} aria-label={`Delete ${scope}`} onClick={() => setOpen(true)}><Icon name="trash" size={16} /></button>
         : <Btn sm={sm} icon="trash" onClick={() => setOpen(true)} title={`Delete ${scope}`}>{label}</Btn>}
       {open && (
         <ConfirmDialog title={`Delete ${scope}?`} confirm="Delete" onClose={() => setOpen(false)}

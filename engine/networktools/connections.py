@@ -126,6 +126,40 @@ def snapshot() -> dict[str, Any]:
     }
 
 
+def is_this_pc(ip: str) -> bool:
+    """True for a loopback address or one of this PC's own addresses."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if addr.is_loopback:
+        return True
+    own = {a.address.split("%")[0] for addrs in psutil.net_if_addrs().values() for a in addrs
+           if a.family in (socket.AF_INET, socket.AF_INET6)}
+    return str(addr) in own
+
+
+def tcp_listeners(ip: str) -> list[dict[str, Any]]:
+    """TCP ports this PC listens on that a scan of `ip` (one of its own addresses) can reach."""
+    addr = ipaddress.ip_address(ip)
+    out: dict[int, dict[str, Any]] = {}
+    for c in psutil.net_connections(kind="tcp"):
+        if c.status != psutil.CONN_LISTEN or not c.laddr:
+            continue
+        bound = c.laddr.ip.split("%")[0]
+        try:
+            b = ipaddress.ip_address(bound)
+        except ValueError:
+            continue
+        if b.version != addr.version and not (b.version == 6 and b.is_unspecified):
+            continue
+        if not (b.is_unspecified or b == addr or (b.is_loopback and addr.is_loopback)):
+            continue
+        if c.laddr.port not in out:
+            out[c.laddr.port] = {"port": c.laddr.port, "pid": c.pid, "process": _process(c.pid)["name"], "bound": bound}
+    return [out[k] for k in sorted(out)]
+
+
 def interfaces() -> list[dict[str, Any]]:
     """This PC's IPv4 interfaces with their subnet, for suggesting networks to save."""
     out = []
