@@ -37,5 +37,8 @@ def test_meter_window_and_rank():
     assert b["top"][0]["ip"] == "192.168.1.30" and b["lan_bps"] == 200_000
 
 
-def test_snapshot_off_windows_says_why():
+def test_snapshot_off_windows_says_why(monkeypatch):
+    from networktools import config
+
+    monkeypatch.setattr(config, "IS_WINDOWS", False)  # on Windows the real trace would start
     assert netusage.snapshot()["mode"] == "unavailable"

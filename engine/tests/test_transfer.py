@@ -235,7 +235,7 @@ def test_http_server_read_only_then_uploads(tmp_path):
 def test_ftp_server_anonymous_and_user(tmp_path):
     root = tmp_path / "share"
     root.mkdir()
-    (root / "config.txt").write_text("hostname sw1\n")
+    (root / "config.txt").write_bytes(b"hostname sw1\n")  # write_text would add \r on Windows
     log = fileserver.Log()
     srv = fileserver.FtpServer(root, "127.0.0.1", 0, log)
     srv.open()
