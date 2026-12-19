@@ -1074,6 +1074,18 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
     async def pulse_talkers() -> dict[str, Any]:
         return await pulse.talkers()
 
+    @app.get("/api/pulse/listening")
+    async def pulse_listening() -> dict[str, Any]:
+        return await pulse.listening()
+
+    @app.get("/api/pulse/traffic")
+    async def pulse_traffic() -> dict[str, Any]:
+        return await pulse.traffic()
+
+    @app.get("/api/pulse/wifi")
+    async def pulse_wifi() -> dict[str, Any]:
+        return await pulse.wifi_neighbors()
+
     # ---- live connections -------------------------------------------------------
     @app.get("/api/connections")
     async def live_connections() -> dict[str, Any]:

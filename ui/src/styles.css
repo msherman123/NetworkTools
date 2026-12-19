@@ -1506,3 +1506,45 @@ button.nm-group.link:hover, button.nm-group.link:focus-visible { color: var(--ac
   .run-btn.indet .run-fill, .sb-bar.indet > span, .run-bar.indet > span { animation: none; left: 0; width: 100% !important; opacity: .5; }
   .sb-flash { animation: none; }
 }
+
+/* ---- Overview panels: reorderable, movable between the left pane and the right rail (panels.tsx) ---- */
+.ovb-console > .ovp-sec { border-right: 1px solid var(--border); background: color-mix(in srgb, var(--surface2) 45%, var(--surface)); max-height: 720px; overflow: auto; }
+.ovb-rail.ovb-rail-panels { padding: 0; gap: 0; max-height: 720px; }
+.ovp-col { display: flex; flex-direction: column; min-width: 0; }
+.ovp-col.ovp-dragging { min-height: 120px; }
+.ovp + .ovp { border-top: 1px solid var(--border); }
+.ovp-head { position: relative; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-5) var(--sp-2); cursor: grab; user-select: none; outline-offset: -2px; }
+.ovp-head:active { cursor: grabbing; }
+.ovp-sec .ovp-head { padding-top: var(--sp-4); }
+.ovp-title { flex: 1; min-width: 0; font-size: var(--fs-caption); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text3); line-height: 1.3; }
+.ovp-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ovp-grip { position: absolute; left: var(--sp-1); top: 50%; transform: translateY(-50%) rotate(90deg); display: inline-flex; color: var(--text3); opacity: 0; transition: opacity .12s; }
+.ovp-head:hover .ovp-grip, .ovp-head:focus-visible .ovp-grip { opacity: 1; }
+.ovp-extra { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-caption); white-space: nowrap; }
+.ovp-extra a { font-weight: 500; }
+.ovp-fold { width: 20px; height: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 4px; background: none; color: var(--text3); cursor: pointer; transform: rotate(90deg); transition: transform .12s; }
+.ovp-fold.shut { transform: rotate(0deg); }
+.ovp-fold:hover { background: var(--surface2); color: var(--text); }
+.ovp-body.pad-list { padding: 0 var(--sp-2) var(--sp-2); }
+.ovp-body.pad-box { padding: 0 var(--sp-5) var(--sp-4); }
+.ovp-body.pad-flush { padding: 0; display: flex; flex-direction: column; }
+.ovp.dragging { opacity: .4; }
+.ovp.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.ovp.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.ovp-dropzone { margin: var(--sp-2) var(--sp-3) var(--sp-3); padding: var(--sp-3); border: 1px dashed var(--border2); border-radius: 8px; text-align: center; font-size: var(--fs-caption); color: var(--text3); }
+.ovp-col.drop-into .ovp-dropzone { border-color: var(--accent); color: var(--accent); }
+.ovp-note { padding: var(--sp-1) var(--sp-3) var(--sp-2); font-size: var(--fs-caption); color: var(--text3); }
+.pad-box .ovp-note { padding: 0; }
+.ovp .ovb-qc { border-top: 0; padding-top: 0; }
+.ovp-port { flex: none; min-width: 40px; height: 20px; line-height: 20px; padding: 0 var(--sp-1); border-radius: 5px; text-align: center; font-size: var(--fs-caption); background: var(--surface2); color: var(--text2); }
+.ovp-flag { flex: none; padding: 0 6px; line-height: 18px; border-radius: 999px; border: 1px solid var(--border); font-size: var(--fs-caption); font-weight: 500; color: var(--text2); }
+.ovp-flag.warn { color: var(--warn-text); background: var(--warn-soft); border-color: transparent; }
+.ovp-flag.ok { color: var(--ok-text); background: var(--ok-soft); border-color: transparent; }
+.ovp-flag.bad { color: var(--bad-text); background: var(--bad-soft, var(--warn-soft)); border-color: transparent; }
+.ovp-rate { display: inline-flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.ovp-wifi-mine { margin: 0 var(--sp-3) var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: 8px; background: var(--surface2); font-size: var(--fs-caption); color: var(--text2); }
+.ovb-talker-row .signal { flex: none; font-size: var(--fs-caption); }
+@media (max-width: 1000px) { .ovb-console > .ovp-sec { border-right: 0; border-bottom: 1px solid var(--border); max-height: none; } }
+.ovb-console:has(> .ovp-sec) { grid-template-columns: 264px minmax(0, 1fr) 300px; }
+@media (max-width: 1360px) { .ovb-console:has(> .ovp-sec) { grid-template-columns: 264px minmax(0, 1fr); } }
+@media (max-width: 1000px) { .ovb-console:has(> .ovp-sec) { grid-template-columns: minmax(0, 1fr); } }

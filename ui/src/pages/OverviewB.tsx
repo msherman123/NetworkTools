@@ -7,14 +7,17 @@ import { ctxMenu, MenuEntry, MenuSpec } from "../menu";
 import { forgetHost, pinHost, unpinHost, useQuick } from "../quick";
 import { findGateway, LayoutToggle, MapLegend, NetworkMap } from "../netmap";
 import { statusChip } from "../jobview";
-import { Btn, Chip, deviceName, realName, Tile } from "../ui";
+import { Btn, Chip, deviceName, realName, Signal, Tile } from "../ui";
+import { PanelColumn, PanelDef, useBoard } from "../panels";
+import { ProgIcon } from "../progicon";
 import { openPorts, webPort } from "./Devices";
 import { DevicePanel, SEV_TONE, useOverview, Watching } from "./Overview";
 import { Live, Progress, RunButton } from "../jobs";
 
 /* Overview, "Console" design: the network's identity and health up top, then one console card with internet
- * health and the programs talking to the internet on the left, the island map in the middle and what needs a look (or the selected device) on the
- * right. Below it, a timeline of what happened and the make-up of the network as a donut.
+ * health, the programs talking to the internet and the listening ports on the left, the island map in the middle and what needs a look,
+ * Quick connect, the busiest apps and Wi-Fi neighbors (or the selected device) on the right. The person can reorder the panels and
+ * move them between the two sides (panels.tsx). Below it, a timeline of what happened and the make-up of the network as a donut.
  * Native Windows app: same right-click menus as design A (devices, empty map, timeline runs); the health pill
  * and the KPI rail are left-click shortcuts. */
 
@@ -27,6 +30,7 @@ export default function OverviewB({ v }: { v: V }) {
   const net = (o.networks || []).find((n: any) => n.value === target);
   const gw = findGateway(here, target);
   const healthy = attention.length === 0;
+  const board = useBoard("overview", { left: ["health", "talkers", "listening"], right: ["needs", "quick", "apps", "wifi"] });
 
   // timeline: new devices and tool runs, newest first
   const events: { ts: number; key: string; tone: string; icon: string; title: string; sub: string; job?: Job; device?: Device }[] = [
@@ -36,6 +40,38 @@ export default function OverviewB({ v }: { v: V }) {
       title: `${toolName(j.tool)}${j.params?.network || j.params?.host || j.params?.target ? ` on ${j.params.network || j.params.host || j.params.target}` : ""}`,
       sub: j.summary || j.error || "Running…", job: j })),
   ].sort((a, b) => b.ts - a.ts).slice(0, 8);
+  const needsBody = (
+    <div id="ovb-needs">
+      {healthy && <div className="ov-clear"><Tile icon="check" tone="ok" size={36} /><div><b>All clear</b><div className="muted">No new devices, alerts or serious findings.</div></div></div>}
+      <div className="ovb-att">
+        {attention.map((a) => (
+          <button key={a.key} type="button" className={`ovb-att-row tone-${a.tone}`} onClick={() => (a.device ? setSelId(a.device.id) : a.act?.())}
+            {...(a.device ? ctxMenu(() => deviceMenu(a.device!)) : {})}>
+            <span className={`ovb-att-bar ${a.tone}`} />
+            <span className="grow" style={{ minWidth: 0 }}>
+              <span className={`ov-att-t ${a.device && !realName(a.device) ? "mono" : ""}`} style={{ display: "block" }}>{a.t}</span>
+              <span className="ov-att-s" style={{ display: "block" }}>{a.s}</span>
+            </span>
+            <Icon name="chev" size={13} />
+          </button>
+        ))}
+      </div>
+      {newHere.length > 0 && (
+        <div style={{ marginTop: "var(--sp-2)" }}><Btn sm icon="shield" onClick={() => Promise.all(newHere.map((d) => patch(`/api/devices/${d.id}`, { owned: true }))).then(() => v.load())}>
+          Mark all {newHere.length} new as known
+        </Btn></div>
+      )}
+    </div>
+  );
+  const live = useLivePanels(board.closed);
+  const panels: PanelDef[] = [
+    ...leftPanels(live, go, runTool, pcIp),
+    { id: "needs", title: "Needs a look", extra: attention.length > 0 ? <Chip sm tone="warn">{attention.length}</Chip> : null, body: needsBody, pad: "box" },
+    { id: "quick", title: "Quick connect", extra: <a href="#/connect">Connect</a>, menu: [{ icon: "connect", label: "Open Connect", onClick: () => go("connect") }],
+      body: <QuickConnect devices={here} menu={deviceMenu} go={go} act={act} />, pad: "box" },
+    appsPanel(live.apps, here, go, runTool, setSelId, deviceMenu),
+    wifiPanel(live.wifi, go),
+  ];
 
   return (
     <div className="page ovb">
@@ -65,7 +101,7 @@ export default function OverviewB({ v }: { v: V }) {
       </header>
 
       <section className="card ovb-console">
-        <PulseRail go={go} />
+        <PanelColumn board={board} side="left" panels={panels} variant="sec" title="Left pane" />
 
         <div className="ovb-stage">
           <div className="ovb-stage-head">
@@ -109,37 +145,13 @@ export default function OverviewB({ v }: { v: V }) {
           </div>
         </div>
 
-        <aside className="ovb-rail">
+        <aside className={`ovb-rail ${sel ? "" : "ovb-rail-panels"}`}>
           {sel ? (
             <DevicePanel inline d={sel} onClose={() => setSelId(null)} menu={deviceMenu}
               onConnect={() => connect(sel)} onConnectOpt={(op) => connectOpt(sel, op)} onDossier={() => sel.ip && go(`investigate/${encodeURIComponent(sel.ip)}`)}
               onScan={() => sel.ip && runTool("port_scan", { target: sel.ip })}
               onMine={() => act(() => patch(`/api/devices/${sel.id}`, { owned: !sel.owned }), sel.owned ? "No longer marked as known" : "Marked as known")} />
-          ) : (
-            <>
-              <div className="ovb-rail-head" id="ovb-needs"><h2>Needs a look</h2>{attention.length > 0 && <Chip sm tone="warn">{attention.length}</Chip>}</div>
-              {healthy && <div className="ov-clear"><Tile icon="check" tone="ok" size={36} /><div><b>All clear</b><div className="muted">No new devices, alerts or serious findings.</div></div></div>}
-              <div className="ovb-att">
-                {attention.map((a) => (
-                  <button key={a.key} type="button" className={`ovb-att-row tone-${a.tone}`} onClick={() => (a.device ? setSelId(a.device.id) : a.act?.())}
-                    {...(a.device ? ctxMenu(() => deviceMenu(a.device!)) : {})}>
-                    <span className={`ovb-att-bar ${a.tone}`} />
-                    <span className="grow" style={{ minWidth: 0 }}>
-                      <span className={`ov-att-t ${a.device && !realName(a.device) ? "mono" : ""}`} style={{ display: "block" }}>{a.t}</span>
-                      <span className="ov-att-s" style={{ display: "block" }}>{a.s}</span>
-                    </span>
-                    <Icon name="chev" size={13} />
-                  </button>
-                ))}
-              </div>
-              {newHere.length > 0 && (
-                <Btn sm icon="shield" onClick={() => Promise.all(newHere.map((d) => patch(`/api/devices/${d.id}`, { owned: true }))).then(() => v.load())}>
-                  Mark all {newHere.length} new as known
-                </Btn>
-              )}
-              <QuickConnect devices={here} menu={deviceMenu} go={go} act={act} />
-            </>
-          )}
+          ) : <PanelColumn board={board} side="right" panels={panels} variant="rail" title="Right rail" />}
         </aside>
       </section>
 
@@ -208,20 +220,46 @@ const health = { samples: [] as any[] };
 const tone = (ms: number | null | undefined, ok: number, warn: number) => (ms == null ? "bad" : ms <= ok ? "ok" : ms <= warn ? "warn" : "bad");
 const fmt = (ms: number | null | undefined) => (ms == null ? "No answer" : ms < 1 ? "<1 ms" : `${Math.round(ms)} ms`);
 
-/** Left pane: is the gateway, the internet and DNS answering and how fast (checked every 15 s), the public address,
- *  and the programs talking to the internet right now. Right-click a program for its menu. */
-function PulseRail({ go }: { go: (p: string) => void }) {
-  const [h, setH] = useState<any>(health.samples[health.samples.length - 1] || null);
-  const [t, setT] = useState<any>(null);
+/** Polls one endpoint while the page is open and the window visible. Off when `on` is false (a collapsed panel). */
+function usePoll(url: string, every: number, on = true, onData?: (r: any) => void): any {
+  const [d, setD] = useState<any>(null);
   useEffect(() => {
+    if (!on) return;
     let alive = true;
-    const tickH = () => api("/api/pulse/health").then((r) => { if (!alive) return; health.samples = [...health.samples, r].slice(-24); setH(r); }).catch(() => {});
-    const tickT = () => api("/api/pulse/talkers").then((r) => alive && setT(r)).catch(() => {});
-    tickH(); tickT();
-    const a = setInterval(() => { if (!document.hidden) tickH(); }, 15000);
-    const b = setInterval(() => { if (!document.hidden) tickT(); }, 10000);
-    return () => { alive = false; clearInterval(a); clearInterval(b); };
-  }, []);
+    const tick = () => api(url).then((r) => { if (!alive) return; onData?.(r); setD(r); }).catch(() => {});
+    tick();
+    const t = setInterval(() => { if (!document.hidden) tick(); }, every);
+    return () => { alive = false; clearInterval(t); };
+  }, [url, every, on]); // eslint-disable-line react-hooks/exhaustive-deps
+  return d;
+}
+
+/** Live data behind the Overview panels. Busiest apps (it runs a Windows network trace) and Wi-Fi neighbors (it asks
+ *  Windows to scan) stop asking while their panel is collapsed. */
+function useLivePanels(closed: string[]) {
+  const h = usePoll("/api/pulse/health", 15000, true, (r) => { health.samples = [...health.samples, r].slice(-24); });
+  return {
+    health: h || health.samples[health.samples.length - 1] || null,
+    talkers: usePoll("/api/pulse/talkers", 10000),
+    listening: usePoll("/api/pulse/listening", 15000, !closed.includes("listening")),
+    apps: usePoll("/api/pulse/traffic", 5000, !closed.includes("apps")),
+    wifi: usePoll("/api/pulse/wifi", 60000, !closed.includes("wifi")),
+  };
+}
+type LiveData = ReturnType<typeof useLivePanels>;
+type RunTool = (tool: string, params: Record<string, any>, autorun?: boolean) => void;
+
+/** Bytes per second as bits, the way Windows Task Manager shows network speed. */
+const rate = (bps: number) => {
+  const b = bps * 8;
+  return b >= 1e9 ? `${(b / 1e9).toFixed(1)} Gb/s` : b >= 1e6 ? `${(b / 1e6).toFixed(b >= 1e7 ? 0 : 1)} Mb/s` : b >= 1e3 ? `${Math.round(b / 1e3)} kb/s` : `${Math.round(b)} b/s`;
+};
+const progName = (p: string) => p.replace(/\.exe$/i, "");
+
+/** Internet health, the programs talking to the internet, and the ports this PC listens on (left pane by default).
+ *  Right-click a row for its menu. */
+function leftPanels(live: LiveData, go: (p: string) => void, runTool: RunTool, pcIp: string | null | undefined): PanelDef[] {
+  const h = live.health, t = live.talkers, l = live.listening;
   const series = (k: "gateway" | "internet" | "dns") => health.samples.map((x) => x[k]?.ms ?? null);
   const rows: { k: "gateway" | "internet" | "dns"; label: string; sub: string; ok: number; warn: number }[] = [
     { k: "gateway", label: "Gateway", sub: h?.gateway?.ip || "Not found", ok: 10, warn: 40 },
@@ -232,52 +270,184 @@ function PulseRail({ go }: { go: (p: string) => void }) {
   const max = Math.max(...(t?.talkers || []).map((x: any) => x.connections), 1);
   const talkerMenu = (x: any): MenuSpec => ({ label: `${x.process} options`, head: x.process, items: [
     { icon: "connections", label: "Show its connections", onClick: () => go(x.pids[0] ? `connections/${x.pids[0]}` : "connections") },
-    { icon: "cpu", label: "Show in Processes", onClick: () => go("processes") },
+    { icon: "cpu", label: "Show in Processes", onClick: () => go(x.pids[0] ? `processes/${x.pids[0]}` : "processes") },
+    { icon: "capture", label: "Capture its traffic", onClick: () => runTool("packet_capture", { process: x.process }, false) },
     "-",
     { icon: "copy", label: "Copy remote addresses", onClick: () => navigator.clipboard.writeText(x.top.join("\n")) },
   ] });
-  return (
-    <nav className="ovb-pulse" aria-label="Internet health and traffic">
-      <div className="ovb-pulse-head">
-        <span className={`ovb-pulse-state ${online === null ? "" : online ? "ok" : "bad"}`}><span className="ovb-health-dot" />{online === null ? "Checking…" : online ? "Online" : "Internet down"}</span>
-        <span className="muted">every 15 s</span>
-      </div>
-      {rows.map((r) => {
-        const ms = h?.[r.k]?.ms;
-        return (
-          <button key={r.k} type="button" className="ovb-probe" onClick={() => go(r.k === "dns" ? "tools/dns_lookup" : "tools/ping")} title={`${r.label}: ${fmt(ms)}`}>
-            <span className={`ovb-probe-dot ${h ? tone(ms, r.ok, r.warn) : ""}`} />
-            <span className="ovb-probe-text"><b>{r.label}</b><span className="mono">{r.sub}</span></span>
-            <span className="ovb-probe-val"><b className={h ? tone(ms, r.ok, r.warn) : ""}>{h ? fmt(ms) : "…"}</b><Spark values={series(r.k)} /></span>
-          </button>
-        );
-      })}
-      <div className="ovb-public">
-        <span className="muted">Public address</span>
-        {h?.public_ip ? (
-          <button type="button" className="ovb-public-ip mono" title="Copy" onClick={() => navigator.clipboard.writeText(h.public_ip)}>{h.public_ip}<Icon name="copy" size={12} /></button>
-        ) : <span className="muted">{h ? "Unknown" : "…"}</span>}
-        {h?.isp && <span className="ovb-isp">{h.isp}</span>}
-      </div>
-      <div className="ovb-pulse-sec">
-        <span>Talking to the internet</span>
-        <a href="#/connections">{t ? `${t.external} conn.` : ""}</a>
-      </div>
-      {t && t.talkers.length === 0 && <div className="muted" style={{ padding: "4px 20px 16px", fontSize: "var(--fs-caption)" }}>Nothing right now.</div>}
+  const portMenu = (x: any): MenuSpec => ({ label: `Port ${x.port} options`, head: `${x.protocol} ${x.port}${x.name ? ` · ${x.name}` : ""}`, items: [
+    { icon: "connections", label: "Show in Connections", onClick: () => go(x.pid ? `connections/listening/${x.pid}` : "connections/listening") },
+    !!x.pid && { icon: "cpu", label: `Show ${progName(x.process)} in Processes`, onClick: () => go(`processes/${x.pid}`) },
+    x.protocol === "TCP" && !!pcIp && { icon: "scan", label: "Test it with Port scanner", onClick: () => runTool("port_scan", { target: pcIp, profile: "custom", ports: String(x.port) }) },
+    { icon: "shield", label: "Review firewall rules", onClick: () => go("tools/firewall_rules") },
+    "-",
+    { icon: "copy", label: "Copy port", onClick: () => navigator.clipboard.writeText(String(x.port)) },
+  ] });
+  return [
+    { id: "health", title: "Internet health", pad: "flush",
+      extra: <span className={`ovb-pulse-state ${online === null ? "" : online ? "ok" : "bad"}`} title="Checked every 15 s"><span className="ovb-health-dot" />{online === null ? "Checking…" : online ? "Online" : "Internet down"}</span>,
+      menu: [{ icon: "pulse", label: "Ping the gateway", onClick: () => h?.gateway?.ip ? runTool("ping", { host: h.gateway.ip }) : go("tools/ping") },
+        { icon: "search", label: "DNS lookup", onClick: () => go("tools/dns_lookup") }],
+      body: <>
+        {rows.map((r) => {
+          const ms = h?.[r.k]?.ms;
+          return (
+            <button key={r.k} type="button" className="ovb-probe" onClick={() => go(r.k === "dns" ? "tools/dns_lookup" : "tools/ping")} title={`${r.label}: ${fmt(ms)}`}>
+              <span className={`ovb-probe-dot ${h ? tone(ms, r.ok, r.warn) : ""}`} />
+              <span className="ovb-probe-text"><b>{r.label}</b><span className="mono">{r.sub}</span></span>
+              <span className="ovb-probe-val"><b className={h ? tone(ms, r.ok, r.warn) : ""}>{h ? fmt(ms) : "…"}</b><Spark values={series(r.k)} /></span>
+            </button>
+          );
+        })}
+        <div className="ovb-public">
+          <span className="muted">Public address</span>
+          {h?.public_ip ? (
+            <button type="button" className="ovb-public-ip mono" title="Copy" onClick={() => navigator.clipboard.writeText(h.public_ip)}>{h.public_ip}<Icon name="copy" size={12} /></button>
+          ) : <span className="muted">{h ? "Unknown" : "…"}</span>}
+          {h?.isp && <span className="ovb-isp">{h.isp}</span>}
+        </div>
+      </> },
+    { id: "talkers", title: "Talking to the internet", extra: <a href="#/connections">{t ? `${t.external} conn.` : "Connections"}</a>,
+      menu: [{ icon: "connections", label: "Open Connections", onClick: () => go("connections") }],
+      body: <>
+        {t && t.talkers.length === 0 && <div className="ovp-note">Nothing right now.</div>}
+        <div className="ovb-talkers">
+          {(t?.talkers || []).map((x: any) => (
+            <button key={x.process} type="button" className="ovb-talker" onClick={() => go(x.pids[0] ? `connections/${x.pids[0]}` : "connections")} {...ctxMenu(() => talkerMenu(x))}
+              title={`${x.process}: ${x.connections} connection${x.connections === 1 ? "" : "s"} to ${x.hosts} host${x.hosts === 1 ? "" : "s"}`}>
+              <span className="ovb-talker-row"><ProgIcon exe={x.exe} size={16} box={20} />
+                <b className="ellipsis">{progName(x.process)}</b><span className="ovb-talker-n">{x.connections}</span></span>
+              <span className="ovb-talker-bar"><span style={{ width: `${(x.connections / max) * 100}%` }} /></span>
+              <span className="ovb-talker-to ellipsis">{x.owners.length ? x.owners.join(", ") : `${x.hosts} host${x.hosts === 1 ? "" : "s"}`}</span>
+            </button>
+          ))}
+        </div>
+        {t && !t.admin && <div className="ovp-note">Some programs show as Unknown without admin rights.</div>}
+      </> },
+    { id: "listening", title: "Listening on this PC",
+      extra: <a href="#/connections/listening" title="Ports open to other devices, of all listening ports">{l ? `${l.exposed} of ${l.total} open` : "Connections"}</a>,
+      menu: [{ icon: "connections", label: "Open Listening in Connections", onClick: () => go("connections/listening") },
+        { icon: "shield", label: "Review firewall rules", onClick: () => go("tools/firewall_rules") },
+        { icon: "broadcast", label: "Open Port listener", onClick: () => go("tools/port_listener") }],
+      body: <>
+        {l && l.top.length === 0 && <div className="ovp-note">Nothing is listening.</div>}
+        <div className="ovb-talkers">
+          {(l?.top || []).map((x: any) => (
+            <button key={`${x.protocol}${x.port}`} type="button" className="ovb-talker" onClick={() => go(x.pid ? `connections/listening/${x.pid}` : "connections/listening")}
+              {...ctxMenu(() => portMenu(x))}
+              title={`${x.protocol} ${x.port}${x.name ? ` (${x.name})` : ""}, ${x.process}, bound to ${x.bound.join(", ")}.${x.exposed ? " Other devices can try to connect; Windows Firewall may still block it." : " Only this PC can connect."}`}>
+              <span className="ovb-talker-row">
+                <span className="ovp-port mono">{x.port}</span>
+                <b className="ellipsis">{x.name || progName(x.process)}</b>
+                {x.exposed ? <span className="ovp-flag warn">Network</span> : <span className="ovp-flag">Local</span>}
+              </span>
+              <span className="ovb-talker-to ellipsis">{x.protocol} · {x.name ? progName(x.process) : x.bound.join(", ")}{x.inbound ? ` · ${x.inbound} connected` : ""}</span>
+            </button>
+          ))}
+        </div>
+      </> },
+  ];
+}
+
+/** Programs on this PC moving the most data right now, LAN and internet, from the Windows network trace (needs admin);
+ *  without admin, ranked by open connections and labeled that way. */
+function appsPanel(t: any, devices: Device[], go: (p: string) => void, runTool: RunTool, setSelId: (id: number | null) => void, deviceMenu: (d: Device) => MenuSpec): PanelDef {
+  const bytes = t?.mode === "bytes";
+  const val = (a: any) => (bytes ? a.tx_bps + a.rx_bps : a.connections);
+  const apps: any[] = t?.apps || [];
+  const max = Math.max(1, ...apps.map(val));
+  const byIp = new Map(devices.filter((d) => d.ip).map((d) => [d.ip!, d]));
+  const where = (x: any) => (x.scope === "lan" ? (byIp.get(x.ip) ? realName(byIp.get(x.ip)!) || x.ip : x.ip) : x.owner || x.ip);
+  const scopeWord = (a: any) => {
+    const lan = bytes ? a.lan_bps : a.lan, net = bytes ? a.internet_bps : a.internet;
+    return lan && net ? "LAN + internet" : lan ? "LAN" : "Internet";
+  };
+  const menu = (a: any): MenuSpec => {
+    const dev = a.top.map((x: any) => (x.scope === "lan" ? byIp.get(x.ip) : undefined)).find(Boolean) as Device | undefined;
+    return { label: `${a.process} options`, head: a.process, items: [
+      { icon: "connections", label: "Show its connections", onClick: () => go(a.pids[0] ? `connections/${a.pids[0]}` : "connections") },
+      { icon: "cpu", label: "Show in Processes", onClick: () => go(a.pids[0] ? `processes/${a.pids[0]}` : "processes") },
+      { icon: "capture", label: "Capture this app's traffic", onClick: () => runTool("packet_capture", { process: a.process }, false) },
+      dev && { icon: "devices", label: `Select ${deviceName(dev)} on the map`, onClick: () => setSelId(dev.id) },
+      "-",
+      { icon: "copy", label: "Copy remote addresses", onClick: () => navigator.clipboard.writeText(a.top.map((x: any) => x.ip).join("\n")) },
+    ] };
+  };
+  const hostMenu = (x: any): MenuSpec | null => {
+    const d = x.scope === "lan" ? byIp.get(x.ip) : undefined;
+    return d ? deviceMenu(d) : null;
+  };
+  return {
+    id: "apps", title: "Busiest apps",
+    extra: bytes
+      ? <a href="#/connections" className="ovp-rate" title={`Whole PC, last ${t.window} s. Opens Connections.`}><span aria-label="down">↓</span>{rate(t.rx_bps)} <span aria-label="up">↑</span>{rate(t.tx_bps)}</a>
+      : <a href="#/connections">Connections</a>,
+    menu: [{ icon: "connections", label: "Open Connections", onClick: () => go("connections") },
+      { icon: "capture", label: "Open Packet capture", onClick: () => go("tools/packet_capture") }],
+    body: <>
+      {!t && <div className="ovp-note">Measuring…</div>}
+      {t && apps.length === 0 && <div className="ovp-note">{bytes && t.warming ? "Measuring…" : "Quiet right now."}</div>}
       <div className="ovb-talkers">
-        {(t?.talkers || []).map((x: any) => (
-          <button key={x.process} type="button" className="ovb-talker" onClick={() => go(x.pids[0] ? `connections/${x.pids[0]}` : "connections")} {...ctxMenu(() => talkerMenu(x))}
-            title={`${x.process}: ${x.connections} connection${x.connections === 1 ? "" : "s"} to ${x.hosts} host${x.hosts === 1 ? "" : "s"}`}>
-            <span className="ovb-talker-row"><span className="ovb-talker-icon">{x.process.replace(/\.exe$/i, "").slice(0, 1).toUpperCase()}</span>
-              <b className="ellipsis">{x.process.replace(/\.exe$/i, "")}</b><span className="ovb-talker-n">{x.connections}</span></span>
-            <span className="ovb-talker-bar"><span style={{ width: `${(x.connections / max) * 100}%` }} /></span>
-            <span className="ovb-talker-to ellipsis">{x.owners.length ? x.owners.join(", ") : `${x.hosts} host${x.hosts === 1 ? "" : "s"}`}</span>
+        {apps.map((a) => {
+          const top = a.top[0];
+          return (
+            <button key={a.process} type="button" className="ovb-talker" onClick={() => go(a.pids[0] ? `connections/${a.pids[0]}` : "connections")} {...ctxMenu(() => menu(a))}
+              title={bytes ? `${a.process}: ${rate(a.rx_bps)} down, ${rate(a.tx_bps)} up (last ${t.window} s)` : `${a.process}: ${a.connections} open connection${a.connections === 1 ? "" : "s"}`}>
+              <span className="ovb-talker-row"><ProgIcon exe={a.exe} size={16} box={20} />
+                <b className="ellipsis">{progName(a.process)}</b><span className="ovb-talker-n">{bytes ? rate(val(a)) : `${a.connections} conn.`}</span></span>
+              <span className="ovb-talker-bar"><span style={{ width: `${(val(a) / max) * 100}%` }} /></span>
+              <span className="ovb-talker-to ellipsis">{scopeWord(a)}{top && <> · <span {...(hostMenu(top) ? ctxMenu(() => hostMenu(top)) : {})}>{where(top)}</span></>}{a.top.length > 1 ? ` +${a.top.length - 1}` : ""}</span>
+            </button>
+          );
+        })}
+      </div>
+      {t && !bytes && <div className="ovp-note">{t.reason === "admin"
+        ? "Ranked by open connections. Run NetworkTools as administrator to measure each app's bandwidth."
+        : `Ranked by open connections. ${t.reason || ""}`}</div>}
+      {bytes && <div className="ovp-note">This PC's own traffic, TCP and UDP. Other devices' traffic isn't visible from here.</div>}
+    </>,
+  } as PanelDef;
+}
+
+/** The strongest Wi-Fi networks nearby and how crowded their channels are, from the last Windows scan (every minute). */
+function wifiPanel(w: any, go: (p: string) => void): PanelDef {
+  const c = w?.connected;
+  const menu = (n: any): MenuSpec => ({ label: `${n.ssid || "Hidden network"} options`, head: n.ssid || "Hidden network", items: [
+    { icon: "wifi", label: "Open Wi-Fi analyzer", onClick: () => go("tools/wifi_analyzer") },
+    { icon: "wifi", label: "Open Wi-Fi scanner", onClick: () => go("tools/wifi_scan") },
+    "-",
+    !!n.ssid && { icon: "copy", label: "Copy network name", onClick: () => navigator.clipboard.writeText(n.ssid) },
+    { icon: "copy", label: "Copy BSSID", onClick: () => navigator.clipboard.writeText(n.bssid) },
+  ] });
+  const crowd = (same: number, near: number) => (same || near ? [same ? `${same} on channel` : "", near ? `${near} overlapping` : ""].filter(Boolean).join(", ") : "channel to itself");
+  return {
+    id: "wifi", title: "Wi-Fi neighbors", extra: <a href="#/tools/wifi_analyzer">{w?.available ? `${w.networks_total} nearby` : "Analyze"}</a>,
+    menu: [{ icon: "wifi", label: "Open Wi-Fi analyzer", onClick: () => go("tools/wifi_analyzer") }],
+    body: <>
+      {!w && <div className="ovp-note">Scanning…</div>}
+      {w && !w.available && <div className="ovp-note">{w.reason}</div>}
+      {c && (
+        <div className="ovp-wifi-mine">
+          Your channel <b>{c.channel}</b> <span className="muted">({c.band})</span>: {crowd(c.same_channel, c.overlapping)}.
+          {c.quietest && c.quietest !== c.channel ? <> Quietest: <b>{c.quietest}</b>.</> : null}
+        </div>
+      )}
+      <div className="ovb-talkers">
+        {(w?.top || []).map((n: any) => (
+          <button key={n.bssid} type="button" className="ovb-talker" onClick={() => go("tools/wifi_analyzer")} {...ctxMenu(() => menu(n))}
+            title={`${n.ssid || "Hidden network"}: ${n.signal ?? "?"}% on channel ${n.channel} (${n.band}), ${n.auth}. ${n.aps} access point${n.aps === 1 ? "" : "s"}; ${crowd(n.same_channel, n.overlapping)}.`}>
+            <span className="ovb-talker-row">
+              <b className={`ellipsis ${n.ssid ? "" : "muted"}`}>{n.ssid || "Hidden network"}</b>
+              {n.mine && <span className="ovp-flag ok">Yours</span>}
+              {n.flag && <span className={`ovp-flag ${n.flag_level === "bad" ? "bad" : "warn"}`}>{n.flag}</span>}
+              <Signal value={n.signal} unit="pct" />
+            </span>
+            <span className="ovb-talker-to ellipsis">Ch {n.channel} · {n.band}{n.same_channel + n.overlapping >= 2 ? ` · busy channel (${n.same_channel + n.overlapping} others)` : ""}</span>
           </button>
         ))}
       </div>
-      {t && !t.admin && <div className="ovb-pulse-note">Some programs show as Unknown without admin rights.</div>}
-    </nav>
-  );
+    </>,
+  } as PanelDef;
 }
 
 /** A tiny line of the last checks; gaps where there was no answer. */
@@ -313,7 +483,6 @@ function QuickConnect({ devices, menu, go, act }: { devices: Device[]; menu: (d:
   };
   return (
     <div className="ovb-qc">
-      <div className="ovb-rail-head" style={{ marginTop: 8 }}><h2>Quick connect</h2><a href="#/connect" style={{ fontSize: "var(--fs-body)" }}>Connect</a></div>
       {q.slots.length === 0 && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>Hosts you connect to show here. Right-click any device and choose Pin to Quick connect to keep it here.</div>}
       {q.slots.map(({ host, pinned, last }) => {
         const d = byIp.get(host);

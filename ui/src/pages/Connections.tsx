@@ -127,17 +127,25 @@ export default function Connections({ arg }: { arg?: string }) {
     }).sort((a, b) => (a.special === "closing" ? 1 : 0) - (b.special === "closing" ? 1 : 0) || (a.special ? 1 : 0) - (b.special ? 1 : 0) || b.rows.length - a.rows.length);
   }, [rows, view]);
 
-  // #/connections/<pid> (from Processes): open that process, in Listening if it only listens
+  // #/connections/<pid> (from Processes): open that process, in Listening if it only listens.
+  // #/connections/listening and #/connections/listening/<pid> (from Overview): the Listening view, with that process open.
   const wanted = useRef<number | null>(null);
-  useEffect(() => { const n = Number(arg); wanted.current = arg && Number.isInteger(n) && n > 0 ? n : null; }, [arg]);
+  const wantListen = useRef(false);
+  useEffect(() => {
+    const m = /^listening(?:\/(\d+))?$/.exec(arg || "");
+    wantListen.current = !!m;
+    if (m) { setExt(false); setProto(""); setQ(""); setView("listening"); setSel(null); }
+    const n = Number(m ? m[1] : arg);
+    wanted.current = (m ? m[1] : arg) && Number.isInteger(n) && n > 0 ? n : null;
+  }, [arg]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!snap || wanted.current === null) return;
     const pid = wanted.current;
     wanted.current = null;
     const mine = snap.rows.filter((r) => r.pid === pid);
-    const r = mine.find((x) => x.remote) || mine[0];
+    const r = (wantListen.current ? mine.find((x) => !x.remote) : null) || mine.find((x) => x.remote) || mine[0];
     if (!r) { toast(`Process ${pid} has no network connections right now.`, "bad"); return; }
-    const v: View = r.remote ? "process" : "listening";
+    const v: View = r.remote && !wantListen.current ? "process" : "listening";
     setExt(false); setProto(""); setQ(""); setView(v); setSel(keyOf(r, v));
   }, [snap]); // eslint-disable-line react-hooks/exhaustive-deps
 
