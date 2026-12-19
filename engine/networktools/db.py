@@ -318,6 +318,14 @@ class Database:
         self.execute("UPDATE jobs SET status = ?, finished = ?, summary = ?, error = ? WHERE id = ?",
                      (status, time.time(), summary, error, job_id))
 
+    def close_orphan_jobs(self) -> int:
+        """Runs still saved as running from an earlier engine (closed, restarted or crashed mid-run) can never finish.
+        Mark them failed so nothing shows them as running forever. Call once at startup. Returns how many."""
+        cur = self.execute("UPDATE jobs SET status = 'failed', finished = COALESCE(finished, ?), error = ? "
+                           "WHERE status = 'running'",
+                           (time.time(), "NetworkTools closed before this run finished."))
+        return cur.rowcount
+
     def set_job_command(self, job_id: str, command: str) -> None:
         self.execute("UPDATE jobs SET command = ? WHERE id = ?", (command, job_id))
 
