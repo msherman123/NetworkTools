@@ -10,10 +10,11 @@ from .base import Field, Tool, ToolError
 
 class MacVendor(Tool):
     id = "mac_vendor"
-    section = "infrastructure"
-    order = 60
+    tagline = "Find out who made a device from its MAC address."
+    section = "utilities"
+    order = 20
     basic = ['mac']
-    subgroup = "Utilities"
+    subgroup = "Lookups"
     name = "MAC vendor lookup"
     category = "Utilities"
     icon = "tag"

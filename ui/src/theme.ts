@@ -1,15 +1,19 @@
 import { useEffect, useState } from "react";
 
-/** The four themes. Swatches feed the previews on the Settings page; the real colours live in styles.css. */
+/** The themes: three dark, then three light. The System pair copies the standard Windows 11 dark and light colours. Swatches feed the previews on the Settings page; the real colours live in styles.css. */
 export const THEMES = [
   { id: "midnight", name: "Midnight", sub: "Dark · blue", dark: true,
     sw: { bg: "#0B0F14", panel: "#0F141A", surface: "#141A22", surface2: "#19212B", border: "#1F2832", text: "#E6EBF0", accent: "#5B9BFF", btn: "#2F6FE4" } },
-  { id: "graphite", name: "Graphite", sub: "Dark · neutral, teal", dark: true,
-    sw: { bg: "#111214", panel: "#16171A", surface: "#1B1C20", surface2: "#24252A", border: "#2C2E33", text: "#ECECEE", accent: "#2DD4BF", btn: "#0F766E" } },
+  { id: "slate", name: "Slate", sub: "Dark · slate, sky blue", dark: true,
+    sw: { bg: "#0F172A", panel: "#111B2E", surface: "#162036", surface2: "#1C2740", border: "#24314A", text: "#E2E8F0", accent: "#38BDF8", btn: "#0369A1" } },
+  { id: "sysdark", name: "System dark", sub: "Dark · standard Windows", dark: true,
+    sw: { bg: "#202020", panel: "#1C1C1C", surface: "#2B2B2B", surface2: "#323232", border: "#353535", text: "#FFFFFF", accent: "#60CDFF", btn: "#60CDFF" } },
   { id: "daylight", name: "Daylight", sub: "Light · cool, blue", dark: false,
     sw: { bg: "#F6F7F9", panel: "#FFFFFF", surface: "#FFFFFF", surface2: "#F2F4F7", border: "#E4E7EC", text: "#101828", accent: "#1F63D6", btn: "#1F63D6" } },
-  { id: "stone", name: "Stone", sub: "Light · warm, teal", dark: false,
-    sw: { bg: "#F7F6F3", panel: "#FFFFFF", surface: "#FFFFFF", surface2: "#F0EEE9", border: "#E5E2DB", text: "#1C1917", accent: "#0F766E", btn: "#0F766E" } },
+  { id: "frost", name: "Frost", sub: "Light · cool blue-grey, sky blue", dark: false,
+    sw: { bg: "#EBF0F6", panel: "#E3E9F1", surface: "#FFFFFF", surface2: "#EEF2F7", border: "#D6DEE8", text: "#0F172A", accent: "#0369A1", btn: "#0369A1" } },
+  { id: "syslight", name: "System light", sub: "Light · standard Windows", dark: false,
+    sw: { bg: "#F3F3F3", panel: "#EEEEEE", surface: "#FFFFFF", surface2: "#F9F9F9", border: "#E5E5E5", text: "#1A1A1A", accent: "#005FB8", btn: "#005FB8" } },
 ] as const;
 
 export interface ThemePrefs { theme: string; followSystem: boolean; darkTheme: string; lightTheme: string; density: "comfortable" | "compact" }
@@ -22,7 +26,9 @@ function loadPrefs(): ThemePrefs {
   // Carry over the old dark or light choice from earlier versions
   const old = localStorage.getItem("nt-theme");
   if (!p.theme && old) p.theme = old === "light" ? "daylight" : "midnight";
-  const ok = (id: any, fb: string) => (THEMES.some((t) => t.id === id) ? id : fb);
+  // Themes removed in 0.8 fall back to the nearest kept one of the same kind
+  const RETIRED: Record<string, string> = { graphite: "midnight", obsidian: "midnight", dusk: "midnight", harbor: "slate", stone: "daylight", iris: "daylight", mist: "daylight", glacier: "frost" };
+  const ok = (id: any, fb: string) => (THEMES.some((t) => t.id === id) ? id : RETIRED[id] || fb);
   return { ...DEFAULTS, ...p, theme: ok(p.theme, DEFAULTS.theme), darkTheme: ok(p.darkTheme, DEFAULTS.darkTheme), lightTheme: ok(p.lightTheme, DEFAULTS.lightTheme) };
 }
 

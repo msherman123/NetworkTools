@@ -64,7 +64,8 @@ async def ssdp_search(seconds: float) -> dict[str, dict[str, str]]:
 
 class ServiceDiscovery(Tool):
     id = "service_discovery"
-    section = "infrastructure"
+    tagline = "Find printers, TVs, NAS and smart devices that announce themselves."
+    section = "discover"
     order = 20
     basic = []
     subgroup = "Discovery"

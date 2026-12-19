@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from networktools import artifacts as A
 from networktools import config
 from networktools.main import create_app
-from networktools.plugins import base
+from networktools.plugins import base, windows_artifacts
 
 ENV = {"SystemRoot": "C:\\Windows", "ProgramFiles": "C:\\Program Files", "APPDATA": "C:\\Users\\m\\AppData\\Roaming"}
 FILES = {"c:\\windows\\system32\\ctfmon.exe", "c:\\program files\\foo bar\\app.exe", "c:\\windows\\system32\\rundll32.exe",
@@ -120,7 +120,7 @@ def fake_powershell(calls):
         if "Win32_Service | Select-Object" in script:
             return [{"Name": "Foo", "DisplayName": "Foo Service", "State": "Running", "StartMode": "Auto", "StartName": "LocalSystem",
                      "PathName": "C:\\Program Files\\Foo Bar\\app.exe -svc", "ProcessId": 1234}]
-        if "Get-ScheduledTaskInfo" in script:
+        if "Get-ScheduledTaskInfo" in script and "Add-Entry" not in script:
             return [{"Path": "\\", "Name": "Updater", "State": "Ready", "RunAs": "mike",
                      "Actions": "C:\\Users\\mike\\AppData\\Local\\u.exe /check", "Triggers": "Logon", "LastResult": 267011}]
         if "Win32_StartupCommand" in script:
@@ -156,6 +156,7 @@ def run(tmp_path, monkeypatch, tool, params):
     monkeypatch.setattr(config, "IS_WINDOWS", True)
     monkeypatch.setattr(config, "is_admin", lambda: True)
     monkeypatch.setattr(config, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(windows_artifacts, "_missing", lambda p: False)
     with TestClient(create_app(db_path=tmp_path / "a.db", token="t")) as c:
         c.headers["x-nt-token"] = "t"
         job = c.post("/api/jobs", json={"tool": tool, "params": params}).json()

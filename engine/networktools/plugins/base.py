@@ -19,13 +19,14 @@ if TYPE_CHECKING:
 class Field:
     name: str
     label: str
-    type: str = "text"  # text | int | select | bool | password
+    type: str = "text"  # text | multiline | int | select | bool | password | folder (with a Browse button)
     default: Any = None
     options: list[dict[str, str]] = field(default_factory=list)
     help: str = ""
     required: bool = False
     placeholder: str = ""
     show_if: dict[str, list[Any]] | None = None  # only show when another field has one of these values
+    options_from: str = ""  # select fields: an API path that returns the current [{value, label}] choices (for example drives)
 
     def to_dict(self) -> dict[str, Any]:
         return {k: v for k, v in self.__dict__.items()}
@@ -35,11 +36,16 @@ class ToolError(Exception):
     """A failure with a message meant for the person using the app."""
 
 
+# The database of the running app, for tools whose settings list saved items (set by main.create_app)
+CONTEXT_DB: "Database | None" = None
+
+
 class Tool:
     id: str = ""
     name: str = ""
     category: str = ""
     description: str = ""
+    tagline: str = ""  # one short line under the tool's title saying what it is for
     icon: str = "tools"
     fields: list[Field] = []
     admin_note: str = ""  # shown when some features need admin rights
@@ -55,6 +61,15 @@ class Tool:
     raw_open: bool = False  # show the raw output open by default (tools whose output is the result)
     stoppable: bool = False  # shows a Stop button that ends the run normally and keeps its results
     view: str = ""  # a custom results view in the UI (for example "capture"), shown above the tables
+    panel: str = ""  # a live panel the UI shows above the settings without a run (for example paired Bluetooth devices)
+    note: str = ""  # a short explanation shown at the top of the settings: what this is and what it is useful for
+    run_label: str = ""  # text of the Run button, when "Run" says too little (for example "Scan nearby")
+    panel_only: bool = False  # the panel is the whole tool (no settings form, Run button or results), e.g. SFTP browsing
+    # External programs (ids from programs.PROGRAMS). needs_programs: the tool can't run without one of them;
+    # extra_programs: the tool runs, but these unlock more. Missing ones get a "needs X" panel on the tool page.
+    needs_programs: list[str] = []
+    extra_programs: list[str] = []
+    needs_any_one: bool = False  # one of needs_programs is enough (Deleted files: PhotoRec or Windows File Recovery)
 
     def status(self) -> tuple[bool, str]:
         """(ready, message). Override to report missing requirements."""
@@ -99,11 +114,23 @@ class Tool:
         ready, message = self.status()
         return {
             "id": self.id, "name": self.name, "category": self.category, "description": self.description,
+            "tagline": self.tagline or self.description.split(". ")[0].rstrip(".") + ".",
             "icon": self.icon, "fields": [f.to_dict() for f in self.fields], "admin_note": self.admin_note,
-            "stoppable": self.stoppable, "view": self.view, "raw_open": self.raw_open, "ready": ready, "status": message,
+            "stoppable": self.stoppable, "view": self.view, "panel": self.panel, "note": self.note, "run_label": self.run_label, "panel_only": self.panel_only, "raw_open": self.raw_open, "ready": ready, "status": message,
             "section": section_for(self), "tab": self.tab or self.name, "order": self.order, "subgroup": self.subgroup,
             "basic": self.basic, "nav": self.nav, "addon": None if ready else self.setup_addon(),
+            "needs": self.missing_programs(ready), "needs_any_one": self.needs_any_one,
         }
+
+    def missing_programs(self, ready: bool) -> list[dict[str, Any]]:
+        """The tool's external programs that aren't found: required ones only count while the tool isn't ready."""
+        from .. import programs
+
+        out = []
+        for pid in list(dict.fromkeys(self.needs_programs + self.extra_programs)):
+            if not programs.find(pid, quick=True):
+                out.append({"id": pid, "required": (not ready) and pid in self.needs_programs})
+        return out
 
 
 PS_PREFIX = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
@@ -189,11 +216,18 @@ class JobContext:
         await self._emit("progress", {"done": done, "total": total, "text": text})
 
     async def table(self, title: str, columns: list[dict[str, str]], rows: list[dict[str, Any]], *,
-                    live: bool = False) -> None:
+                    live: bool = False, hidden: bool = False, group: str = "") -> None:
         """columns: [{"key": "ip", "label": "IP address"}]. A table with the same title replaces the earlier one
         in the UI, so a tool can send it again as rows arrive (live=True throttles those partial updates;
-        always finish with one call without live)."""
-        await self._send("t:" + title, "table", {"title": title, "columns": columns, "rows": rows, "live": live}, live)
+        always finish with one call without live). hidden=True keeps a table for exports only, for tools whose
+        custom view already shows the same rows. group="Routing" folds the table into a collapsible
+        section of that name, closed at first, for detail that sits under a summary. A column with kind "signal" ("72%" or "-60 dBm") gets a strength colour."""
+        payload = {"title": title, "columns": columns, "rows": rows, "live": live}
+        if hidden:
+            payload["hidden"] = True
+        if group:
+            payload["group"] = group
+        await self._send("t:" + title, "table", payload, live)
 
     async def data(self, key: str, value: Any, *, live: bool = False) -> None:
         """A structured result for a page that draws its own view (for example Investigate).

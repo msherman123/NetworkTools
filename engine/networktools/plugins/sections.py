@@ -6,27 +6,36 @@ from __future__ import annotations
 
 from typing import Any
 
+# Default order of the sidebar groups (This PC first); a person can drag them into their own order.
 SECTIONS: list[dict[str, Any]] = [
-    {"id": "capture", "name": "Capture and trace", "icon": "capture",
-     "description": "Capture packets, trace the path to a host, ping, and scan for open ports.", "shared": []},
+    {"id": "thispc", "name": "This PC", "icon": "monitor",
+     "description": "This computer's network settings, hardening, firewall rules and trusted certificates, its event logs and sign-ins, and everything that starts automatically.",
+     "shared": []},
+    {"id": "discover", "name": "Discover", "icon": "discover",
+     "description": "Find the devices and services on a network, the ports they have open, and anyone spoofing names or the gateway.", "shared": []},
+    {"id": "troubleshoot", "name": "Troubleshoot", "icon": "route",
+     "description": "Check that a host answers, map the path to it, and test web requests and the network you are on.",
+     "shared": []},
+    {"id": "capture", "name": "Capture", "icon": "capture",
+     "description": "Capture traffic, or open a capture file, and see protocols, conversations and the programs behind them.",
+     "shared": []},
     {"id": "dns", "name": "DNS", "icon": "globe",
      "description": "Look up records, check propagation worldwide, and test for DNS leaks.", "shared": ["name", "rtype"]},
     {"id": "wireless", "name": "Wireless", "icon": "wifi",
-     "description": "Nearby Wi-Fi networks, channel and signal analysis, and Bluetooth LE devices.", "shared": []},
-    {"id": "infrastructure", "name": "Infrastructure", "icon": "router",
-     "description": "Find devices and services, read switches and routers, and work out subnets.", "shared": []},
-    {"id": "forensics", "name": "Forensics", "icon": "shield",
-     "description": "Windows event logs, sign-ins, services, scheduled tasks and everything that starts automatically.",
-     "shared": []},
-    {"id": "utilities", "name": "Utilities", "icon": "tools", "hidden": True,
-     "description": "Add-ons the other tools use.", "shared": []},
+     "description": "Nearby Wi-Fi networks, channel and signal analysis, and Bluetooth devices.", "shared": []},
+    {"id": "recover", "name": "Recover files", "icon": "history",
+     "description": "Get deleted files back from drives, memory cards and USB sticks, from the Recycle Bin and previous versions, "
+                    "and find lost partitions. Recovered files always go to a different drive.", "shared": []},
+    {"id": "utilities", "name": "Utilities", "icon": "tools",
+     "description": "Move files with SFTP, SCP, HTTPS, FTPS and TFTP, test DHCP and SNMP, open serial consoles, and do "
+                    "subnet maths and MAC vendor lookups.", "shared": []},
 ]
 OTHER = {"id": "other", "name": "More tools", "icon": "tools", "description": "Tools without a section yet.", "shared": []}
 
 # For tools that do not name a section
-BY_CATEGORY = {"Troubleshooting": "capture", "Scan": "capture", "DNS": "dns", "Wireless": "wireless",
-               "Discovery": "infrastructure", "Infrastructure": "infrastructure", "Utilities": "infrastructure",
-               "Forensics": "forensics"}
+BY_CATEGORY = {"Troubleshooting": "troubleshoot", "Scan": "discover", "DNS": "dns", "Wireless": "wireless",
+               "Discovery": "discover", "Infrastructure": "utilities", "Utilities": "utilities",
+               "Forensics": "thispc", "This PC": "thispc", "Capture": "capture", "Recover": "recover"}
 
 
 def section_for(tool: Any) -> str:

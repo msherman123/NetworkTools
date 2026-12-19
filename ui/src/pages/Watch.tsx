@@ -3,7 +3,7 @@ import { ago, api } from "../api";
 import { useApp } from "../App";
 import { Btn, Chip } from "../ui";
 import { AlertStrip } from "./Monitor";
-import { SetupPanel } from "./Tools";
+import { ProgramPanel } from "../programs";
 import { AddrMenu, DataGrid } from "../grid";
 
 async function put(body: any) {
@@ -36,9 +36,9 @@ export function NetworkWatch() {
           </div>
           <p className="dim" style={{ marginTop: 0 }}>Alerts when a device appears on the network for the first time, and when a DHCP server other than the ones you expect hands out addresses.
             The first look learns what is already there without alerting.</p>
-          {!w.passive_available && <div style={{ marginBottom: 14 }}><SetupPanel compact title="DHCP servers need Wireshark"
-            text="Wireshark (with Npcap) listens for DHCP packets. Without it, only new devices are found, from this PC's ARP table every 30 seconds."
-            addon="wireshark" /></div>}
+          {/* hides itself once both are found; Npcap alone can be missing even when Wireshark is there */}
+          <ProgramPanel compact ids={["wireshark", "npcap"]} required
+            title="Rogue DHCP alerts need Wireshark and Npcap. Until then, new devices come from this PC's ARP table every 30 seconds." />
           {s.enabled && (
             <div className="statrow" style={{ marginBottom: 12 }}>
               <div><b>{st.listening ? "Listening" : st.running ? "ARP table only" : "Stopped"}</b><small>{st.running && st.started ? `since ${new Date(st.started * 1000).toLocaleTimeString()}` : "mode"}</small></div>
@@ -48,8 +48,8 @@ export function NetworkWatch() {
             </div>
           )}
           {s.enabled && st.last_error && <div className="banner bad" style={{ marginBottom: 12 }}><span className="grow">{st.last_error}</span></div>}
-          {st.command && <div className="muted mono" style={{ fontSize: 12, marginBottom: 12 }}>&gt; {st.command}</div>}
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {st.command && <div className="muted mono" style={{ fontSize: "var(--fs-caption)", marginBottom: 12 }}>&gt; {st.command}</div>}
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <label className="field" style={{ maxWidth: 420 }}><span>Listen on</span>
               <select className="input" value={s.interface} onChange={(e) => save({ interface: e.target.value })} disabled={!w.passive_available}
                 title={w.passive_available ? "Network card to listen on" : "Needs Wireshark"}>
@@ -67,12 +67,12 @@ export function NetworkWatch() {
         <section className="card">
           <div className="card-head"><h2>DHCP servers</h2></div>
           <div className="label">Expected (no alert)</div>
-          <div className="row wrap" style={{ gap: 8, marginBottom: 14 }}>
+          <div className="row wrap" style={{ gap: 8, marginBottom: 16 }}>
             {known.length === 0 && <span className="muted">None yet. When you turn the watch on, this PC's own DHCP server is added.</span>}
             {known.map((ip) => (
               <span key={ip} className="chip ok mono">{ip}<button className="chipx" aria-label={`Remove ${ip}`} onClick={() => save({ known_dhcp: known.filter((x) => x !== ip) })}>×</button></span>
             ))}
-            <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); if (newDhcp.trim()) { save({ known_dhcp: [...known, newDhcp.trim()] }); setNewDhcp(""); } }}>
+            <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (newDhcp.trim()) { save({ known_dhcp: [...known, newDhcp.trim()] }); setNewDhcp(""); } }}>
               <input className="input sm" style={{ width: 180 }} placeholder="Add an IP address" value={newDhcp} onChange={(e) => setNewDhcp(e.target.value)} />
               <Btn sm type="submit" icon="plus">Add</Btn>
             </form>

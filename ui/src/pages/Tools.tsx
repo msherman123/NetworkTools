@@ -1,10 +1,17 @@
+import { ClearHistoryButton } from "../manage";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ago, api, dedupeJobs, del, Job, onEvent, post, Tool, ToolField } from "../api";
+import { ago, api, dedupeJobs, Job, onEvent, Tool, ToolField } from "../api";
 import { Section, useApp } from "../App";
 import { Icon } from "../icons";
 import { JobView, ResultsToolbar, statusChip } from "../jobview";
+import { RunButton, startJob, useLive } from "../jobs";
 import { noteRecentTool, Skeleton } from "../shell";
-import { Btn, Chip, Empty, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
+import { FolderInput, LiveSelect } from "../recover";
+import { BluetoothPanel } from "../bluetooth";
+import { WifiPanel } from "../wifi";
+import { SftpPanel } from "../sftp";
+import { ProgramPanel } from "../programs";
+import { Btn, Chip, Collapsible, Empty, ErrorBoundary, InfoTip, PageHead, Search, Tabs, Tile } from "../ui";
 
 /** Settings shown up front come from the engine (Tool.basic); the rest fold under "Advanced options". */
 export function isBasic(tool: Tool, f: ToolField, i: number) {
@@ -12,8 +19,11 @@ export function isBasic(tool: Tool, f: ToolField, i: number) {
   return f.required || i === 0;
 }
 
+/** Live panels a tool shows above its settings without a run (Tool.panel in the engine). */
+const PANELS: Record<string, () => JSX.Element> = { bluetooth: BluetoothPanel, wifi: WifiPanel, sftp: SftpPanel };
+
 /** Friendly names of the add-ons the engine can install (Install add-ons tool items). */
-export const ADDON_LABEL: Record<string, string> = { wireshark: "Wireshark", npcap: "Npcap", nmap: "Nmap" };
+export const ADDON_LABEL: Record<string, string> = { wireshark: "Wireshark", npcap: "Npcap", nmap: "Nmap", testdisk: "TestDisk and PhotoRec", winfr: "Windows File Recovery" };
 
 /** One setup message everywhere: what is missing, and a button that installs it when the app can. */
 export function SetupPanel({ title, text, addon, compact }: { title: string; text: string; addon?: string | null; compact?: boolean }) {
@@ -71,12 +81,12 @@ function ToolCards({ list }: { list: Tool[] }) {
           <a key={t.id} className="toolcard" href={`#/tools/${t.id}`} aria-label={`Open ${t.name}`}>
             <div className="row" style={{ gap: 12, alignItems: "flex-start" }}>
               <Tile icon={t.icon} size={36} tone="accent" />
-              <span className="stack grow"><b>{t.name}</b><small className="clamp2" title={t.description}>{t.description}</small></span>
+              <span className="stack grow"><b>{t.name}</b><small className="clamp2" title={t.description}>{t.tagline || t.description}</small></span>
               <FavStar tool={t} />
             </div>
             <div className="row toolcard-foot">
               {!t.ready ? <Chip sm tone="warn" icon="alert">Needs setup</Chip>
-                : <span className="muted">{last ? <>Last run {ago(last.started)}</> : "Never run"}</span>}
+                : <span className="muted ellipsis" style={{ minWidth: 0, flex: 1 }} title={last?.summary || undefined}>{last ? <>Last run {ago(last.started)}{last.summary ? ` · ${last.summary}` : ""}</> : "Never run"}</span>}
               {t.ready && last && last.status !== "done" && statusChip(last.status)}
               <span className="toolcard-go" aria-hidden="true"><Icon name="arrow" size={16} /></span>
             </div>
@@ -95,8 +105,7 @@ export function SectionLanding({ arg }: { arg?: string }) {
   if (!s) return <div className="page"><Empty icon="tools" title="Section not found"><a href="#/tools">See all tools</a></Empty></div>;
   return (
     <div className="page">
-      <PageHead title={s.name} sub={s.description} icon={s.icon}
-        tabs={<SectionNavTabs section={s} current="" />}>
+      <PageHead title={s.name} sub={s.description} icon={s.icon}>
         <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>
       </PageHead>
       <ToolCards list={s.tools} />
@@ -107,16 +116,9 @@ export function SectionLanding({ arg }: { arg?: string }) {
 /** Tabs across the top for up to 6 tools; a side menu, grouped under headings, from 7 tools. */
 function SectionNavTabs({ section, current }: { section: Section; current: string }) {
   const { layout } = useApp();
-  const [drag, setDrag] = useState<string | null>(null);
   if (section.layout === "menu") return null;
-  const dragProps = (id: string, i: number) => ({
-    draggable: true, title: "Drag to reorder; Alt+Left or Alt+Right also moves it",
-    onDragStart: () => setDrag(id), onDragEnd: () => setDrag(null),
-    onDragOver: (e: any) => { if (drag) e.preventDefault(); },
-    onDrop: (e: any) => { e.preventDefault(); if (drag && drag !== id) layout.moveTool(section.id, drag, i); setDrag(null); },
-    onKeyDown: (e: any) => { if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); layout.moveTool(section.id, id, i + (e.key === "ArrowLeft" ? -1 : 1)); } },
-  });
-  return <Tabs label={`${section.name} tools`} value={current} dragProps={dragProps}
+  return <Tabs label={`${section.name} tools`} value={current}
+    onMove={(id, to) => layout.moveTool(section.id, id, to)} onReset={() => layout.resetTools(section.id)} customized={layout.toolsCustomized(section.id)}
     items={section.tools.map((t) => ({ id: t.id, label: t.name, icon: t.icon, href: `#/tools/${t.id}`, dot: t.ready ? undefined : "Needs setup" }))} />;
 }
 
@@ -133,7 +135,7 @@ function SectionMenu({ section, current }: { section: Section; current: string }
           <div className="secmenu-head">{g}</div>
           {list.map((t) => (
             <a key={t.id} href={`#/tools/${t.id}`} className={t.id === current ? "on" : ""} aria-current={t.id === current ? "page" : undefined}>
-              <Icon name={t.icon} size={15} /><span className="ellipsis">{t.name}</span>{!t.ready && <span className="tooldot" title="Needs setup" />}
+              <Icon name={t.icon} size={16} /><span className="ellipsis">{t.name}</span>{!t.ready && <span className="tooldot" title="Needs setup" />}
             </a>
           ))}
         </div>
@@ -158,8 +160,8 @@ function Catalog() {
         if (!list.length) return null;
         return (
           <section key={s.id} className="catsec">
-            <div className="row" style={{ gap: 10 }}>
-              <Icon name={s.icon} size={17} /><h2 className="catsec-title">{s.hidden ? s.name : <a href={`#/section/${s.id}`}>{s.name}</a>}</h2>
+            <div className="row" style={{ gap: 12 }}>
+              <Icon name={s.icon} size={16} /><h2 className="catsec-title">{s.hidden ? s.name : <a href={`#/section/${s.id}`}>{s.name}</a>}</h2>
               <span className="muted">{list.length} {list.length === 1 ? "tool" : "tools"}</span>
             </div>
             <ToolCards list={list} />
@@ -205,6 +207,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   }, [values]); // eslint-disable-line react-hooks/exhaustive-deps
   const [runs, setRuns] = useState<Job[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
+  const liveRun = useLive(jobId);
   const [busy, setBusy] = useState(false);
   const [adv, setAdv] = useState(false);
   const [autorun, setAutorun] = useState(0);
@@ -235,23 +238,32 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     return () => removeEventListener("nt-pending-run", take);
   }, [tool]);
 
+  // Runs started before "Clear results" was pressed are not shown again on their own (Run history keeps them).
+  const clearedKey = `nt-cleared-${tool.id}`;
+  const clearedAt = () => Number(localStorage.getItem(clearedKey) || 0);
   const loadRuns = useCallback(() => {
     api<Job[]>("/api/jobs").then((all) => {
       const mine = dedupeJobs(all.filter((j: Job) => j.tool === tool.id));
+      const latest = mine.find((j: Job) => j.started > clearedAt());
       setRuns(mine);
-      setJobId((cur) => (cur && mine.some((j: Job) => j.id === cur)) ? cur : mine[0]?.id ?? null);
+      setJobId((cur) => (cur && mine.some((j: Job) => j.id === cur)) ? cur : latest?.id ?? null);
       // Coming back to a tool: show its last result with the settings that made it, and fold the form away
       if (first.current) {
         first.current = false;
-        if (mine.length && !handedOver.current) { fillFrom(mine[0]); setCollapsed(true); }
+        if (latest && !handedOver.current) { fillFrom(latest); setCollapsed(true); }
       }
     }).catch(() => {});
-  }, [tool.id, fillFrom]);
+  }, [tool.id, fillFrom]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadRuns(); return onEvent((m) => {
     if ((m.type === "job" && m.job.tool === tool.id) || m.type === "jobs_cleared") loadRuns();
   }); }, [loadRuns, tool.id]);
 
-  const clearRuns = async () => { try { await del(`/api/jobs?tool=${encodeURIComponent(tool.id)}`); setJobId(null); setCollapsed(false); loadRuns(); } catch { /* ignore */ } };
+  const clearRuns = () => { setJobId(null); setCollapsed(false); loadRuns(); };
+  /** Back to the empty page with the settings open; the run stays in Run history and the run picker. */
+  const clearResults = () => {
+    localStorage.setItem(clearedKey, String(Math.max(Date.now() / 1000, ...runs.map((j) => j.started))));
+    setJobId(null); setCollapsed(false);
+  };
   const pick = (id: string) => { setJobId(id); fillFrom(runs.find((j) => j.id === id)); };
 
   const run = async (e?: FormEvent, override?: Record<string, any>) => {
@@ -265,7 +277,7 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
       localStorage.setItem(`nt-params-${tool.id}`, JSON.stringify(Object.fromEntries(Object.entries(params).filter(([k]) =>
         tool.fields.find((f) => f.name === k)?.type !== "password"))));
       if (override) fillFrom({ params: override } as Job);
-      const r = await post("/api/jobs", { tool: tool.id, params });
+      const r = await startJob(tool.id, params);
       setJobId(r.id);
       setCollapsed(true); // results get the room; Edit settings brings the form back
       if (tool.id === "mac_vendor" || tool.id === "install_component") setTimeout(refreshStatus, 1500);
@@ -282,47 +294,62 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   const changed = advanced.filter((f) => f.type !== "password" && values[f.name] !== (f.default ?? (f.type === "bool" ? false : ""))).length;
   const fieldEl = (f: ToolField) => <FieldInput key={f.name} f={f} value={values[f.name]} set={(v) => setValues((s) => ({ ...s, [f.name]: v }))} />;
   const job = runs.find((j) => j.id === jobId);
+  const sameSettings = !!liveRun && Object.entries(liveRun.job.params || {}).every(([k, v]) => String(values[k] ?? "") === String(v ?? ""));
   const summary = basic.filter((f) => f.type !== "password").map((f) => {
     const v = values[f.name];
     if (f.type === "bool") return v ? f.label : null;
-    if (f.type === "select") return f.options.find((o) => o.value === v)?.label;
+    if (f.type === "select") return f.options.find((o) => o.value === v)?.label ?? (f.options_from && v ? String(v) : null);
     return v === "" || v === undefined || v === null ? null : String(v);
   }).filter(Boolean).join(" · ") || "Usual settings";
   const note = tool.ready && tool.status && tool.status !== "Ready" ? tool.status : "";
   const info = <InfoTip label={`About ${tool.name}`}>{tool.description}{note && <><br /><br />{note}</>}</InfoTip>;
 
-  const head = section && !section.hidden ? (
-    <PageHead title={section.name} sub={section.description} icon={section.icon}
-      tabs={section.layout === "tabs" ? <SectionNavTabs section={section} current={tool.id} /> : undefined}>
-      <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>
+  const inSection = !!section && !section.hidden;
+  const tagline = tool.tagline || tool.description;
+  // One header for every tool page: the tool's own title and one-line purpose, the section's tool tabs
+  // underneath and the page actions on the right. The way back to the section is the breadcrumb in the top
+  // bar (Tools / Section / Tool), so the page no longer repeats it as a "< Section" link.
+  const head = (
+    <PageHead compact={inSection} title={tool.name} sub={tagline} icon={tool.icon} badges={info}
+      tabs={inSection && section!.layout === "tabs" ? <SectionNavTabs section={section!} current={tool.id} /> : undefined}>
+      <FavStar tool={tool} />
+      {inSection && <Btn kind="ghost" icon="tools" onClick={() => (location.hash = "#/tools")}>All tools</Btn>}
     </PageHead>
-  ) : <PageHead title={tool.name} sub={tool.description} icon={tool.icon}><FavStar tool={tool} /></PageHead>;
+  );
 
+  // Settings sit above the results and fold down / up in place, so results always keep the full width.
+  // The whole heading (icon, title, summary) is the toggle; Edit settings stays as a visible shortcut.
+  const canFold = !!jobId;
   const settingsCard = (
-    <section className="card">
+    <section className="card settings-card">
       <div className="card-head">
-        <h2 className="row" style={{ gap: 6 }}>{section && !section.hidden ? <>{tool.name}{info}</> : "Settings"}</h2>
-        <span className="row" style={{ gap: 4 }}>
-          {section && !section.hidden && <FavStar tool={tool} />}
-          {jobId && <button type="button" className="iconbtn sm" title="Fold the settings away" aria-label="Fold the settings away" onClick={() => setCollapsed(true)}>
-            <span className="chev up"><Icon name="chev" size={15} /></span></button>}
-        </span>
+        {canFold ? (
+          <button type="button" className="settings-toggle" aria-expanded="true" title="Fold the settings away" onClick={() => setCollapsed(true)}>
+            <Icon name="settings" size={16} /><h2>Settings</h2>
+            <span className="chev up" aria-hidden="true"><Icon name="chev" size={16} /></span>
+          </button>
+        ) : <span className="row" style={{ gap: 8 }}><Icon name="settings" size={16} /><h2>Settings</h2></span>}
       </div>
-      <form onSubmit={run} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <form onSubmit={run} className="settings-form">
+        {tool.note && <ToolNote toolId={tool.id} text={tool.note} />}
         {tool.fields.length === 0 && <div className="muted">This tool has no settings. Press Run.</div>}
         {basic.length === 0 && tool.fields.length > 0 && <div className="muted">Ready to run with the usual settings.</div>}
-        {basic.map(fieldEl)}
+        {basic.length > 0 && <div className="settings-grid">{basic.map(fieldEl)}</div>}
         {advanced.length > 0 && (
-          <div className="fold">
-            <button type="button" className="fold-btn" aria-expanded={adv} onClick={() => setAdv(!adv)}>
-              <span className={`chev ${adv ? "open" : ""}`}><Icon name="chev" size={14} /></span><b>Advanced options</b>
-              <span className="muted">{changed ? `${changed} changed` : `${advanced.length} more`}</span>
-            </button>
-            {adv && <div className="fold-body">{advanced.map(fieldEl)}</div>}
-          </div>
+          <Collapsible variant="inline" title="Advanced options" open={adv} onToggle={setAdv}
+            hint={changed ? `${changed} changed` : `${advanced.length} more`}>
+            <div className="settings-grid">{advanced.map(fieldEl)}</div>
+          </Collapsible>
         )}
-        {tool.admin_note && <div className="muted" style={{ fontSize: 12 }}>{tool.admin_note}</div>}
-        <Btn type="submit" kind="primary" icon="play" disabled={busy}>Run</Btn>
+        {tool.admin_note && <div className="muted" style={{ fontSize: "var(--fs-caption)" }}>{tool.admin_note}</div>}
+        <span className="row" style={{ gap: 8 }}>
+          {/* while the shown run is going and the settings still match it, Run shows that run's progress;
+              change a setting and it is a plain Run button again, for a second run alongside */}
+          {liveRun && sameSettings
+            ? <RunButton live={liveRun} run={() => {}} label={tool.run_label || "Run"} name={tool.name} stoppable={tool.stoppable} />
+            : <Btn type="submit" kind="primary" icon="play" disabled={busy}>{tool.run_label || "Run"}</Btn>}
+          {canFold && <Btn type="button" kind="ghost" onClick={() => setCollapsed(true)}>Hide settings</Btn>}
+        </span>
       </form>
     </section>
   );
@@ -330,18 +357,19 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
   const picker = runs.length > 0 && (
     <span className="row runpicker" style={{ gap: 4 }}>
       <select className="input sm" value={jobId || ""} onChange={(e) => pick(e.target.value)} aria-label="Show an earlier run" title="Earlier runs of this tool">
+        {!jobId && <option value="" disabled>Show an earlier run…</option>}
         {runs.slice(0, 20).map((j, i) => <option key={j.id} value={j.id}>{i === 0 ? "Latest · " : ""}{ago(j.started)} · {(j.summary || j.error || "Running…").slice(0, 60)}</option>)}
       </select>
-      <button type="button" className="iconbtn sm" title="Clear this tool's run history" aria-label="Clear this tool's run history" onClick={clearRuns}><Icon name="trash" size={15} /></button>
+      <ClearHistoryButton tool={tool.id} iconOnly onDone={clearRuns} />
     </span>
   );
 
   const results = (
-    <section className="card" style={{ minHeight: 360, minWidth: 0 }}>
+    <section className="card" style={{ minHeight: jobId ? undefined : 240, minWidth: 0 }}>
       <div className="card-head wrap"><h2>Results</h2>
         <span className="row wrap" style={{ gap: 8, marginLeft: "auto" }}>
-          {runs.length > 1 && picker}
-          {jobId && <ResultsToolbar jobId={jobId} tool={tool} onRunAgain={job && !busy && tool.ready ? () => run(undefined, job.params) : undefined} />}
+          {(runs.length > 1 || !jobId) && picker}
+          {jobId && <ResultsToolbar jobId={jobId} tool={tool} onRunAgain={job && !busy && tool.ready && !liveRun ? () => run(undefined, job.params) : undefined} onClear={clearResults} />}
         </span>
       </div>
       {jobId ? <JobView jobId={jobId} /> : tool.ready
@@ -350,31 +378,89 @@ function Workspace({ tool, section }: { tool: Tool; section?: Section }) {
     </section>
   );
 
-  const setup = <SetupPanel title={`${tool.name} needs setup`} text={tool.status} addon={tool.addon} />;
+  const Panel = tool.panel ? PANELS[tool.panel] : undefined;
+  const panel = Panel && tool.ready ? <ErrorBoundary label="This panel"><Panel /></ErrorBoundary> : null;
+  const required = (tool.needs || []).filter((n) => n.required).map((n) => n.id);
+  const optional = (tool.needs || []).filter((n) => !n.required).map((n) => n.id);
+  // A missing program gets the shared "needs X" panel (Install, Download, Browse, manual steps); other setup
+  // problems (Windows only, no winget) keep the plain message.
+  const setup = required.length
+    ? <ProgramPanel ids={required} required anyOf={tool.needs_any_one} status={tool.status} />
+    : <SetupPanel title={`${tool.name} needs setup`} text={tool.status} addon={tool.addon} />;
+  const extras = optional.length ? <ProgramPanel ids={optional} dismissKey={tool.id} /> : null;
 
   const body = !tool.ready ? (
     <>{setup}{jobId && results}</>
+  ) : tool.panel_only ? (
+    <>{extras}{panel}</>
   ) : collapsed && jobId ? (
     <>
+      {extras}
+      {panel}
       <div className="runbar card">
-        <Icon name={tool.icon} size={16} />
-        <span className="grow ellipsis"><b>{tool.name}</b> <span className="muted">{summary}</span></span>
-        {section && !section.hidden && <FavStar tool={tool} />}
+        <button type="button" className="settings-toggle grow" aria-expanded="false" title="Show the settings" onClick={() => setCollapsed(false)}>
+          <Icon name="settings" size={16} />
+          <span className="ellipsis"><b>Settings</b> <span className="muted">{summary}</span></span>
+          <span className="chev" aria-hidden="true"><Icon name="chev" size={16} /></span>
+        </button>
         <Btn sm icon="edit" onClick={() => setCollapsed(false)}>Edit settings</Btn>
       </div>
       {results}
     </>
   ) : (
-    <div className="ws">
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, minWidth: 0 }}>{settingsCard}</div>
+    <>
+      {extras}
+      {panel}
+      {settingsCard}
       {results}
-    </div>
+    </>
   );
 
   return (
     <div className="page">
       {head}
       {section?.layout === "menu" ? <div className="withmenu"><SectionMenu section={section} current={tool.id} /><div className="withmenu-body">{body}</div></div> : body}
+    </div>
+  );
+}
+
+/** A tool's explainer note ("What is GATT? …"). It can be closed with its × button or Esc, stays closed
+ *  (remembered per tool in localStorage nt-note-hidden-<tool>), and a small link in its place shows it again. */
+export function ToolNote({ toolId, text }: { toolId: string; text: string }) {
+  const key = `nt-note-hidden-${toolId}`;
+  const [hidden, setHidden] = useState(() => localStorage.getItem(key) === "1");
+  const showRef = useRef<HTMLButtonElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const moveFocus = useRef(false);
+  useEffect(() => { setHidden(localStorage.getItem(key) === "1"); }, [key]);
+  useEffect(() => {
+    // keyboard users land on whatever replaced the note, not on <body>
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (hidden ? showRef.current : boxRef.current)?.focus();
+  }, [hidden]);
+  // "What is GATT? It is …" -> the question doubles as the note's title and the show-again link
+  const q = text.match(/^(.{3,60}?\?)\s+(.+)$/s);
+  const title = q ? q[1] : "About this tool";
+  const body = q ? q[2] : text;
+  const set = (h: boolean) => {
+    if (h) localStorage.setItem(key, "1"); else localStorage.removeItem(key);
+    moveFocus.current = true;
+    setHidden(h);
+  };
+  if (hidden) return (
+    <button ref={showRef} type="button" className="linkbtn toolnote-show" onClick={() => set(false)} title="Show this note again">
+      <Icon name="info" size={16} /> {title}
+    </button>
+  );
+  return (
+    <div ref={boxRef} className="toolnote" role="note" aria-label={title} tabIndex={-1}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); set(true); } }}>
+      <Icon name="info" size={16} />
+      <span className="grow">{q ? <><b>{title}</b> {body}</> : body}</span>
+      <button type="button" className="iconbtn sm toolnote-x" title="Close this note (Esc)" aria-label={`Close note: ${title}`} onClick={() => set(true)}>
+        <Icon name="x" size={16} />
+      </button>
     </div>
   );
 }
@@ -388,15 +474,22 @@ export function FieldInput({ f, value, set }: { f: ToolField; value: any; set: (
   return (
     <label className="field">
       <span>{f.label}</span>
-      {f.type === "select" ? (
+      {f.type === "select" && f.options_from ? (
+        <LiveSelect from={f.options_from} value={value} set={set} />
+      ) : f.type === "folder" ? (
+        <FolderInput value={value} set={set} title={f.label} placeholder={f.placeholder} required={f.required} />
+      ) : f.type === "select" ? (
         <select className="input" value={value} onChange={(e) => set(e.target.value)}>
           {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       ) : f.type === "password" ? (
         <span className="pw">
           <input className="input" type={show ? "text" : "password"} value={value} autoComplete="off" onChange={(e) => set(e.target.value)} />
-          <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={15} /></button>
+          <button type="button" aria-label={show ? "Hide password" : "Show password"} onClick={() => setShow(!show)}><Icon name={show ? "eyeoff" : "eye"} size={16} /></button>
         </span>
+      ) : f.type === "multiline" ? (
+        <textarea className="input mono" rows={3} value={value} required={f.required} placeholder={f.placeholder}
+          spellCheck={false} onChange={(e) => set(e.target.value)} style={{ resize: "vertical", fontSize: "var(--fs-caption)" }} />
       ) : (
         <input className="input" type={f.type === "int" ? "number" : "text"} value={value} required={f.required}
           placeholder={f.placeholder} onChange={(e) => set(e.target.value)} />

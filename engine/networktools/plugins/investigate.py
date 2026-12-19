@@ -6,7 +6,7 @@ import re
 import time
 from typing import Any, Awaitable, Callable
 
-from .. import authcheck, config, cve, netinfo, netnames, oui, probes, winactions
+from .. import authcheck, certs, config, cve, domain, keys as apikeys, mail, netinfo, netnames, netpos, netsvc, oui, probes, reputation, risk, services, tlsfp, webdepth, winactions
 from ..parsers import parse_neighbors
 from ..recon import upnp_label
 from . import register
@@ -19,6 +19,7 @@ WEB = {80: False, 443: True, 5000: False, 5001: True, 8000: False, 8008: False, 
        8888: False, 9000: False, 3000: False, 32400: False}
 BANNERS = {21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 110: "POP3", 143: "IMAP", 587: "SMTP"}
 MAX_RANGE = 1024
+TLS_PORTS = {465, 636, 993, 995, 5986, 8883}
 # ports tried to find hosts that ignore ping
 ALIVE_PORTS = (445, 80, 443, 22, 139, 3389, 8080, 554, 53, 62078)
 PARALLEL_HOSTS = 8
@@ -32,11 +33,13 @@ async def _none() -> None:
 
 class Investigate(Tool):
     id = "investigate"
+    extra_programs = ["rpcclient", "browser"]
+    tagline = "Everything about one host in one place, or a whole range at a glance."
     section = ""
     order = 0
     nav = False  # has its own page
-    name = "Investigate a host"
-    category = "Investigate"
+    name = "Host dossier"
+    category = "Host dossier"
     icon = "investigate"
     description = ("Everything NetworkTools can learn about an IP or a range: names, MAC and maker, likely OS, open "
                    "ports, web pages and certificates, service banners, SNMP details and SMB shares you can mount.")
@@ -63,7 +66,18 @@ class Investigate(Tool):
         ip = await resolve(host)
         started = time.time()
         await ctx.data("target", {"host": host, "ip": ip})
+        dom_task = None
+        if domain.is_domain(host):
+            async def dom() -> None:
+                try:
+                    info = await domain.gather(host)
+                except Exception as e:  # never stop the dossier for this
+                    info = {"name": host, "error": str(e)[:200]}
+                await ctx.data("domain", info)
+            dom_task = asyncio.create_task(dom())
         r = await self._one(ctx, ip, params, ctx.data, progress=True)
+        if dom_task:
+            await dom_task
         await ctx.progress(5, 5, "Done")
         return f"{r['name'] or ip}: {self._summary(r)} ({time.time() - started:.0f} s)"
 
@@ -158,6 +172,13 @@ class Investigate(Tool):
             if progress:
                 await ctx.progress(n, 6, text)
 
+        seen: dict[str, Any] = {}  # everything emitted for this host, for the risk summary
+        send = emit
+
+        async def emit(key: str, value: Any) -> None:  # noqa: F811 - records each result as it is sent
+            seen[key] = value
+            await send(key, value)
+
         await step(0, "Names and address")
         rdns, local = await asyncio.gather(reverse_dns(ip), netnames.best_name(ip))
         ttl = await self._ttl(ctx, ip)
@@ -176,6 +197,17 @@ class Investigate(Tool):
                     "os_hint": probes.ttl_hint(ttl)}
         await emit("identity", identity)
 
+        # network position: TTL distance, MAC privacy, shared MAC / name now; path MTU and traceroute from this
+        # PC are slower, so they run in the background (single host only) and are added when they finish.
+        position: dict[str, Any] = {"ttl": netpos.ttl_guess(ttl), "mac_privacy": netpos.mac_privacy(mac),
+                                    "shared_mac": netpos.shared_mac(ip, mac, neighbors or {}),
+                                    "same_name": netpos.same_name(ctx.db, ip, [rdns, local.get("name"), nb.get("name")])}
+        position = {k: v for k, v in position.items() if v}
+        if position:
+            await emit("position", position)
+        slow = ([asyncio.create_task(netpos.path_mtu(ctx, ip)), asyncio.create_task(netpos.trace(ctx, ip))]
+                if progress else [])
+
         await step(1, "Checking common ports")
         ports = await self._ports(ip)
         await emit("ports", ports)
@@ -193,6 +225,12 @@ class Investigate(Tool):
                 w.update(x)
                 if t:
                     w["tls"] = t
+            # deeper web checks per endpoint; the screenshot is taken once, for the primary page of a single host
+            primary = max(web, key=lambda w: (w["scheme"] == "https", w["port"] in (443, 80)))
+            depth = await asyncio.gather(*(webdepth.probe(ip, w["port"], w["scheme"] == "https",
+                                                          want_screenshot=progress and w is primary) for w in web))
+            for w, d in zip(web, depth):
+                w.update(d)
         banners = []
         for port, label in BANNERS.items():
             if port in open_set:
@@ -201,6 +239,22 @@ class Investigate(Tool):
                     banners.append({"port": port, "service": label, "banner": text})
         await emit("web", web)
         await emit("banners", banners)
+
+        # TLS and identity: full certificate chain, expiry, name mismatch, JA3S, and PTR vs forward DNS
+        host_label = rdns or local.get("name")
+        tls_ports = sorted({w["port"] for w in web if w["scheme"] == "https"} | (open_set & TLS_PORTS))
+        if tls_ports:
+            sni = host_label if host_label and "." in host_label else None
+            certs_r, fps_r = await asyncio.gather(
+                asyncio.gather(*(certs.scan(ip, p, sni) for p in tls_ports)),
+                asyncio.gather(*(tlsfp.fingerprint(ip, p, sni) for p in tls_ports)))
+            tls_identity = [{"port": p, **({"cert": c} if c else {}), **({"fingerprint": f} if f else {})}
+                            for p, c, f in zip(tls_ports, certs_r, fps_r) if c or f]
+            if tls_identity:
+                await emit("tls_identity", tls_identity)
+        dnsc = await certs.dns_consistency(ip, rdns)
+        if dnsc:
+            await emit("dns_check", dnsc)
 
         await step(3, "Fingerprinting services")
         deep = await self._fingerprint(ip, open_set, web, rdns or local.get("name"))
@@ -216,6 +270,12 @@ class Investigate(Tool):
                 netctx["whois"] = who
             netctx["shodan"] = netinfo.shodan_url(ip)
             await emit("netinfo", netctx)
+            # reputation and exposure: blocklists, Shodan InternetDB, GreyNoise, CT logs, passive DNS,
+            # plus AbuseIPDB / VirusTotal / Censys when their key is set in Settings.
+            rep_keys = {name: apikeys.get(ctx.db, name) for name in apikeys.KEYS}
+            rep = await reputation.gather(ip, rdns or local.get("name"), rep_keys)
+            if rep:
+                await emit("reputation", rep)
 
         # known-CVE matching from the versions services announced (opt-in; queries the NVD online)
         products = cve.extract_products(web, banners, deep)
@@ -225,13 +285,19 @@ class Investigate(Tool):
                 await emit("cves", matches)
 
         # opt-in active checks: anonymous enumeration and default-login checks
-        if params.get("null_session") and open_set & {139, 445}:
-            if config.IS_WINDOWS:
+        if params.get("null_session"):
+            # always answer, so the dossier never shows an empty null-session card
+            if not open_set & {139, 445}:
+                await emit("null_session", {"skipped": "Skipped: SMB ports 139 and 445 are closed on this host, "
+                                                       "so there is nothing to enumerate anonymously."})
+            elif config.IS_WINDOWS:
                 try:
                     null = await asyncio.get_running_loop().run_in_executor(None, winactions.null_session_enum, ip)
                     await emit("null_session", null)
                 except winactions.ActionError as e:
                     await emit("null_session", {"error": str(e)})
+                except Exception as e:  # noqa: BLE001 - show the reason instead of losing the whole section
+                    await emit("null_session", {"error": f"Anonymous enumeration failed: {e}"})
             else:
                 await emit("null_session", {"error": "Null-session enumeration needs Windows"})
         if params.get("check_default_creds"):
@@ -240,7 +306,31 @@ class Investigate(Tool):
 
         await step(4, "Asking SNMP")
         snmp = await probes.snmp(ip, params["snmp_community"] or "public")
-        await emit("snmp", snmp)
+        await emit("snmp_info", snmp)  # not "snmp": that key is the SNMP walk results view
+
+        # database, message-queue and container services (MySQL, Postgres, Mongo, Redis, Elastic,
+        # MQTT, Docker, Kubernetes, ...). All TCP, so they appear in open_set in single and range scans.
+        svc = await services.gather(ip, open_set)
+        if svc:
+            await emit("services", svc)
+
+        # mail: SMTP banner + open-relay test on open SMTP ports, and SPF/DKIM/DMARC for the domain
+        domain = None
+        host_name = rdns or local.get("name")
+        if host_name and "." in host_name:
+            domain = host_name.rstrip(".").split(".", 1)[1] if host_name.count(".") > 1 else host_name.rstrip(".")
+        mailinfo = await mail.gather(ip, open_set, domain)
+        if mailinfo:
+            await emit("mail", mailinfo)
+
+        # SNMP community sweep, NTP, TFTP and anonymous LDAP. The UDP ones (SNMP/NTP/TFTP) run only for
+        # a single host so a wide range scan stays fast; LDAP is TCP and runs whenever its port is open.
+        infra_ports = set(open_set)
+        if progress:
+            infra_ports |= {69, 123, 161}  # probe the common UDP services on a single host
+        infra = await netsvc.gather(ip, infra_ports, params["snmp_community"] or "")
+        if infra:
+            await emit("infra", infra)
 
         await step(5, "Listing shares")
         shares: list[dict[str, str]] = []
@@ -259,10 +349,22 @@ class Investigate(Tool):
         else:
             await emit("shares_error", "No file sharing (SMB) ports are open on this host")
 
+        if slow:
+            await ctx.log(f"{ip}: measuring path MTU and route")
+            mtu, route = await asyncio.gather(*slow, return_exceptions=True)
+            mtu = None if isinstance(mtu, Exception) else mtu
+            route = None if isinstance(route, Exception) else route
+            if mtu:
+                position["mtu"] = {"bytes": mtu, "note": netpos.describe_mtu(mtu)}
+            if route:
+                position["path"] = route
+            if mtu or route:
+                await emit("position", position)
+
         name = ((local.get("name") or "").removesuffix(".local") or nb.get("name") or snmp.get("name")
                 or upnp_label((deep or {}).get("ssdp")) or None)
-        services = [{"port": p["port"], "protocol": "tcp", "service": p["service"], "product": ""} for p in ports]
-        extra: dict[str, Any] = {"services": services, "investigated": time.time()}
+        svc_rows = [{"port": p["port"], "protocol": "tcp", "service": p["service"], "product": ""} for p in ports]
+        extra: dict[str, Any] = {"services": svc_rows, "investigated": time.time()}
         if nb:
             extra["netbios"] = {k: nb.get(k) for k in ("name", "workgroup", "file_server")}
         if snmp:
@@ -277,8 +379,15 @@ class Investigate(Tool):
                                     "name": name, "extra": extra}, "LAN")
         await emit("device_id", dev["id"])
 
-        # save a compact snapshot so a later run can be compared with this one
-        snap = {"name": name, "os": identity.get("os_hint"),
+        findings = risk.assess(seen)
+        await emit("risk", {"findings": findings, **risk.summarize(findings)})
+
+        # save a compact snapshot so a later run can be compared with this one (and by scheduled re-checks)
+        snap = {"name": name, "os": identity.get("os_hint"), "mac": mac,
+                "risk_ids": sorted(f["id"] for f in findings),
+                "risk_titles": {f["id"]: f"{f['title']} [{f['severity']}]" for f in findings},
+                "cert_sha": {str(t["port"]): t["cert"]["sha256"] for t in seen.get("tls_identity") or [] if t.get("cert")},
+                "ja3s": {str(t["port"]): t["fingerprint"]["ja3s"] for t in seen.get("tls_identity") or [] if t.get("fingerprint")},
                 "ports": sorted(p["port"] for p in ports),
                 "services": {p["port"]: p["service"] for p in ports},
                 "shares": sorted(s["name"] for s in shares if s["type"] == "Disk"),
@@ -287,6 +396,16 @@ class Investigate(Tool):
                 "smbv1": (deep.get("smb") or {}).get("smbv1"),
                 "ssh_hostkey": (deep.get("ssh") or {}).get("fingerprint_sha256")}
         ctx.db.save_snapshot(ip, snap)
+        # keep every finding with its details, so the Overview can show what was found later without a new run
+        svc = {p["port"]: p["service"] for p in ports}
+        for f in findings:
+            ev = {k: v for k, v in {"seen": f.get("detail"), "port": f.get("port"), "service": svc.get(f.get("port")),
+                                    "mac": mac, "vendor": identity.get("vendor"), "os": identity.get("os_hint")}.items() if v}
+            f["evidence"] = ev
+        try:
+            ctx.db.record_findings(ip, dev.get("name") or name or "", findings, getattr(ctx, "job_id", None))
+        except Exception as e:  # never lose the dossier over the findings list
+            await ctx.log(f"Could not save the findings: {e}")
         return {"name": dev.get("name") or name, "ports": ports, "shares": shares, "web": web, "fingerprint": deep}
 
     @staticmethod

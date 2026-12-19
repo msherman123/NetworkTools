@@ -1,7 +1,6 @@
 import asyncio
 import socket
 import struct
-import sys
 import time
 
 import pytest
@@ -9,8 +8,6 @@ from fastapi.testclient import TestClient
 
 from networktools import capture, snmp
 from networktools.main import create_app
-
-from test_capture import write_pcapng
 
 
 def tlv(t, v):
@@ -143,27 +140,3 @@ def test_snmp_walk_job_against_real_agent(tmp_path):
         while time.time() < end and c.get(f"/api/jobs/{job['id']}").json()["status"] == "running":
             time.sleep(0.1)
         assert "No answer" in c.get(f"/api/jobs/{job['id']}").json()["error"]
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="uses a shell script as a stand-in for dumpcap")
-def test_switch_port_job(tmp_path, monkeypatch):
-    from networktools.plugins import packet_capture as pc
-
-    data = tmp_path / "n.pcapng"
-    write_pcapng(data, [lldp_frame(), cdp_frame()])
-    fake = tmp_path / "dumpcap"
-    fake.write_text(f'#!/bin/sh\nif [ "$1" = "-D" ]; then echo "1. eth0 (Ethernet)"; exit 0; fi\ncat "{data}"; sleep 1\n')
-    fake.chmod(0o755)
-    monkeypatch.setattr(capture, "find_dumpcap", lambda: str(fake))
-    monkeypatch.setattr(pc, "_iface_cache", (0.0, []))
-    with TestClient(create_app(db_path=tmp_path / "p.db", token="t")) as c:
-        c.headers["x-nt-token"] = "t"
-        job = c.post("/api/jobs", json={"tool": "switch_port", "params": {"interface": "eth0", "duration": 10, "stop_first": False}}).json()
-        end = time.time() + 15
-        while time.time() < end and c.get(f"/api/jobs/{job['id']}").json()["status"] == "running":
-            time.sleep(0.05)
-        j = c.get(f"/api/jobs/{job['id']}").json()
-        assert j["status"] == "done", j
-        d = [e["data"]["value"] for e in j["events"] if e["kind"] == "data"][-1]
-        assert {n["name"] for n in d["neighbors"]} == {"core-sw1", "access-sw2.example"} and not d["live"]
-        assert "core-sw1 port Desk 12, VLAN 10" in j["summary"]

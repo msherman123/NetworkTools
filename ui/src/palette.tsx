@@ -19,6 +19,7 @@ const VERBS: Record<string, string> = {
   tracert: "traceroute", route: "traceroute", scan: "port_scan", ports: "port_scan", nmap: "port_scan", connect: "connect", ssh: "connect",
   rdp: "connect", dns: "dns_lookup", lookup: "dns_lookup", dig: "dns_lookup", nslookup: "dns_lookup", capture: "packet_capture",
   sniff: "packet_capture", pcap: "packet_capture", snmp: "snmp_walk", discover: "lan_discovery", subnet: "subnet",
+  recon: "domain_recon", domain: "domain_recon", whois: "domain_recon", spf: "domain_recon", dmarc: "domain_recon",
 };
 
 export function Palette({ initial, onClose }: { initial: string; onClose: () => void }) {
@@ -50,12 +51,13 @@ export function Palette({ initial, onClose }: { initial: string; onClose: () => 
 
     if (target) {
       const acts: [string, string, string, string, () => void][] = [
-        ["investigate", "investigate", isRange ? `Investigate every host in ${target}` : `Investigate ${target}`, "Names, ports, web and TLS, shares and more", () => go(`investigate/${encodeURIComponent(target)}`)],
-        ["ping", "connections", isRange ? `Ping sweep ${target}` : `Ping ${target}`, isRange ? "Find the hosts that answer" : "Reachability and latency", () => runTool("ping", { host: target })],
+        ["investigate", "investigate", isRange ? `Host dossier for every host in ${target}` : `Host dossier for ${target}`, "Names, ports, web and TLS, shares and more", () => go(`investigate/${encodeURIComponent(target)}`)],
+        ["ping", "pulse", isRange ? `Ping sweep ${target}` : `Ping ${target}`, isRange ? "Find the hosts that answer" : "Reachability and latency", () => runTool("ping", { host: target })],
         ["traceroute", "route", `Traceroute to ${target}`, "Map hops, owners and latency", () => runTool("traceroute", { host: target })],
         ["port_scan", "scan", `Port scan ${target}`, "Open ports and services", () => runTool("port_scan", { target })],
         ...(isRange ? [["lan_discovery", "lan", `Discover devices on ${target}`, "ARP, names and vendors", () => runTool("lan_discovery", { network: target })] as [string, string, string, string, () => void]] : []),
         ...(!isRange ? [["connect", "connect", `Connect to ${target}`, "SSH, Remote Desktop, web or file share", () => go(`connect/${encodeURIComponent(target)}`)] as [string, string, string, string, () => void]] : []),
+        ...(!isIp && !isRange ? [["domain_recon", "globe", `Domain recon ${target}`, "DNS, mail security, subdomains and registration", () => runTool("domain_recon", { domain: target })] as [string, string, string, string, () => void]] : []),
         ...(!isIp && !isRange ? [["dns_lookup", "globe", `DNS lookup ${target}`, "Records from your resolver", () => runTool("dns_lookup", { name: target })] as [string, string, string, string, () => void]] : []),
         ...(!isRange ? [["packet_capture", "capture", `Packet capture filtered to ${target}`, "Opens the capture with this host filled in", () => runTool("packet_capture", { host: target }, false)] as [string, string, string, string, () => void]] : []),
         ...(!isRange ? [["snmp_walk", "router", `SNMP walk ${target}`, "Opens SNMP walk with this host filled in", () => runTool("snmp_walk", { host: target }, false)] as [string, string, string, string, () => void]] : []),
@@ -99,7 +101,10 @@ export function Palette({ initial, onClose }: { initial: string; onClose: () => 
     }));
 
     // Places
-    [...MAIN_NAV, ["tools", "All tools", "tools"] as [string, string, string], ...FOOT_NAV].filter(([, label]) => !needle || label.toLowerCase().includes(needle))
+    [...MAIN_NAV, ["tools", "All tools", "tools"] as [string, string, string], ...FOOT_NAV,
+      ["settings/networks", "Networks (saved networks, known devices)", "subnet"] as [string, string, string],
+      ["settings/appearance", "Theme and appearance", "palette"] as [string, string, string],
+      ["settings/addons", "Add-ons", "install"] as [string, string, string]].filter(([, label]) => !needle || label.toLowerCase().includes(needle))
       .forEach(([id, label, icon]) => out.push({ key: `go-${id}`, group: "Go to", icon, title: label, run: close(() => go(id)) }));
     if (!needle || "network watch".includes(needle) || "watch".includes(needle)) {
       if (needle) out.push({ key: "go-watch", group: "Go to", icon: "broadcast", title: "Network watch", sub: "Monitor tab", run: close(() => go("monitor/watch")) });
@@ -135,7 +140,7 @@ export function Palette({ initial, onClose }: { initial: string; onClose: () => 
     <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette" onKeyDown={onKey}>
         <div className="palette-in">
-          <Icon name="search" size={18} />
+          <Icon name="search" size={16} />
           <input ref={input} type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={items[sel] ? `pi-${sel}` : undefined}
             aria-label="Search devices, tools and pages, or type an address" placeholder="Search, or type an address like 8.8.8.8 or 'trace 1.1.1.1'"
             value={q} onChange={(e) => setQ(e.target.value)} />
@@ -154,9 +159,9 @@ export function Palette({ initial, onClose }: { initial: string; onClose: () => 
                   <span className={`tile ${i === sel ? "accent" : ""}`} style={{ width: 30, height: 30 }}><Icon name={it.icon} size={16} /></span>
                   <span style={{ minWidth: 0, flex: 1 }}>
                     <span className="ellipsis" style={{ display: "block", fontWeight: 600 }}>{it.title}</span>
-                    {it.sub && <span className="ellipsis muted" style={{ display: "block", fontSize: 12 }}>{it.sub}</span>}
+                    {it.sub && <span className="ellipsis muted" style={{ display: "block", fontSize: "var(--fs-caption)" }}>{it.sub}</span>}
                   </span>
-                  {(it.hint || i === sel) && <span className="muted" style={{ fontSize: 12, whiteSpace: "nowrap" }}>{i === sel ? "Enter" : it.hint}</span>}
+                  {(it.hint || i === sel) && <span className="muted" style={{ fontSize: "var(--fs-caption)", whiteSpace: "nowrap" }}>{i === sel ? "Enter" : it.hint}</span>}
                 </div>
               </div>
             );

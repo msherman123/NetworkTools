@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS devices (
@@ -63,11 +63,33 @@ CREATE TABLE IF NOT EXISTS host_snapshots (
     data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_host_snapshots_ip ON host_snapshots(ip, created);
+CREATE TABLE IF NOT EXISTS findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ip TEXT NOT NULL,
+    host TEXT NOT NULL DEFAULT '',
+    fid TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'investigate',
+    severity TEXT NOT NULL,
+    area TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    port INTEGER,
+    evidence TEXT NOT NULL DEFAULT '{}',
+    why TEXT NOT NULL DEFAULT '',
+    fix TEXT NOT NULL DEFAULT '',
+    job_id TEXT,
+    first_seen REAL NOT NULL,
+    last_seen REAL NOT NULL,
+    resolved REAL,
+    reviewed REAL,
+    UNIQUE (ip, source, fid)
+);
+CREATE INDEX IF NOT EXISTS idx_findings_open ON findings(resolved, severity, last_seen);
 CREATE TABLE IF NOT EXISTS monitor_targets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL DEFAULT '',
     host TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('ping', 'tcp')),
+    kind TEXT NOT NULL CHECK (kind IN ('ping', 'tcp', 'http', 'cert')),
     port INTEGER,
     interval_s INTEGER NOT NULL DEFAULT 30,
     fail_after INTEGER NOT NULL DEFAULT 3,
@@ -116,6 +138,24 @@ class Database:
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.executescript(SCHEMA)
         self._conn.commit()
+        self._migrate()
+
+    def _migrate(self) -> None:
+        """Bring databases made by older versions up to date."""
+        row = self._conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='monitor_targets'").fetchone()
+        if row and "'http'" not in (row["sql"] or ""):
+            # Monitor gained web-page and certificate checks: widen the kind CHECK (SQLite needs a table rebuild)
+            new_sql = row["sql"].replace("CHECK (kind IN ('ping', 'tcp'))", "CHECK (kind IN ('ping', 'tcp', 'http', 'cert'))")
+            new_sql = new_sql.replace("CREATE TABLE monitor_targets", "CREATE TABLE monitor_targets_new", 1)
+            self._conn.execute("PRAGMA foreign_keys = OFF")
+            try:
+                with self._conn:
+                    self._conn.execute(new_sql)
+                    self._conn.execute("INSERT INTO monitor_targets_new SELECT * FROM monitor_targets")
+                    self._conn.execute("DROP TABLE monitor_targets")
+                    self._conn.execute("ALTER TABLE monitor_targets_new RENAME TO monitor_targets")
+            finally:
+                self._conn.execute("PRAGMA foreign_keys = ON")
 
     def close(self) -> None:
         with self._lock:
@@ -390,6 +430,112 @@ class Database:
                 self._conn.execute("DELETE FROM host_snapshots WHERE id = ?", (r["id"],))
             self._conn.commit()
 
+    def latest_snapshots(self, since: float) -> list[dict[str, Any]]:
+        """The newest snapshot of every host investigated since a time, newest first."""
+        rows = self.query("SELECT s.ip, s.created, s.data FROM host_snapshots s JOIN (SELECT ip, MAX(created) AS m FROM host_snapshots "
+                          "WHERE created >= ? GROUP BY ip) l ON s.ip = l.ip AND s.created = l.m ORDER BY s.created DESC", (since,))
+        out = []
+        for r in rows:
+            try:
+                data = json.loads(r["data"])
+            except (TypeError, ValueError):
+                continue
+            out.append({"ip": r["ip"], "created": r["created"], "data": data})
+        return out
+
+    # ---- findings (what a Host dossier found, kept so the Overview can show the details later) ----
+    def record_findings(self, ip: str, host: str, findings: list[dict[str, Any]], job_id: str | None = None,
+                        source: str = "investigate", now: float | None = None) -> dict[str, int]:
+        """Save one run's findings for a host. New ones are added, ones seen again are refreshed (and reopened if they
+        had gone away), and open ones this run didn't find are marked resolved. A finding the person marked as
+        reviewed stays reviewed while it keeps showing up."""
+        now = now or time.time()
+        added = 0
+        with self._lock:
+            seen = []
+            for f in findings:
+                fid = f.get("id") or f"{f.get('area')}:{f.get('title')}:{f.get('port') or ''}"
+                seen.append(fid)
+                ev = json.dumps(f.get("evidence") or {})
+                cur = self._conn.execute(
+                    "UPDATE findings SET host=?, severity=?, area=?, title=?, detail=?, port=?, evidence=?, why=?, fix=?, job_id=?, "
+                    "last_seen=?, resolved=NULL WHERE ip=? AND source=? AND fid=?",
+                    (host or "", f.get("severity", "info"), f.get("area", ""), f.get("title", ""), f.get("detail") or "", f.get("port"),
+                     ev, f.get("why") or "", f.get("fix") or "", job_id, now, ip, source, fid))
+                if cur.rowcount == 0:
+                    self._conn.execute(
+                        "INSERT INTO findings (ip, host, fid, source, severity, area, title, detail, port, evidence, why, fix, job_id, "
+                        "first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (ip, host or "", fid, source, f.get("severity", "info"), f.get("area", ""), f.get("title", ""), f.get("detail") or "",
+                         f.get("port"), ev, f.get("why") or "", f.get("fix") or "", job_id, now, now))
+                    added += 1
+            marks = ",".join("?" * len(seen))
+            gone = self._conn.execute(
+                f"UPDATE findings SET resolved=? WHERE ip=? AND source=? AND resolved IS NULL" + (f" AND fid NOT IN ({marks})" if seen else ""),
+                (now, ip, source, *seen)).rowcount
+            self._conn.commit()
+        return {"added": added, "resolved": gone}
+
+    @staticmethod
+    def _finding_row(r: dict[str, Any]) -> dict[str, Any]:
+        try:
+            r["evidence"] = json.loads(r.get("evidence") or "{}")
+        except (TypeError, ValueError):
+            r["evidence"] = {}
+        return r
+
+    def list_findings(self, severities: Iterable[str] | None = None, since: float = 0, include_resolved: bool = False,
+                      include_reviewed: bool = False, ip: str | None = None) -> list[dict[str, Any]]:
+        """Saved findings, worst first, then newest. By default only open, not-yet-reviewed ones."""
+        where, args = ["last_seen >= ?"], [since]
+        sev = list(severities or [])
+        if sev:
+            where.append(f"severity IN ({','.join('?' * len(sev))})"); args += sev
+        if not include_resolved:
+            where.append("resolved IS NULL")
+        if not include_reviewed:
+            where.append("reviewed IS NULL")
+        if ip:
+            where.append("ip = ?"); args.append(ip)
+        order = "CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END"
+        rows = self.query(f"SELECT * FROM findings WHERE {' AND '.join(where)} ORDER BY {order}, last_seen DESC, id", args)
+        return [self._finding_row(r) for r in rows]
+
+    def get_finding(self, finding_id: int) -> dict[str, Any] | None:
+        rows = self.query("SELECT * FROM findings WHERE id = ?", (finding_id,))
+        return self._finding_row(rows[0]) if rows else None
+
+    def set_finding_reviewed(self, finding_id: int, reviewed: bool) -> bool:
+        cur = self.execute("UPDATE findings SET reviewed = ? WHERE id = ?", (time.time() if reviewed else None, finding_id))
+        return cur.rowcount > 0
+
+    def backfill_findings(self, advice: Callable[[str, str], tuple[str, str]] | None = None) -> int:
+        """One time: turn the findings kept in older dossier snapshots (title and severity only) into saved findings,
+        linked to the dossier run that made them when it is still in Run history."""
+        if self.query("SELECT 1 FROM settings WHERE key = 'findings_backfilled'"):
+            return 0
+        n = 0
+        for s in self.latest_snapshots(0):
+            d = s["data"]
+            items = []
+            for fid, text in (d.get("risk_titles") or {}).items():
+                title, sev = text, "info"
+                if text.endswith("]") and " [" in text:
+                    title, sev = text[:-1].rsplit(" [", 1)
+                area = fid.split(":", 1)[0] if ":" in fid else ""
+                port = fid.rsplit(":", 1)[-1] if fid.count(":") >= 2 else ""
+                why, fix = advice(area, title) if advice else ("", "")
+                items.append({"id": fid, "severity": sev if sev in ("critical", "high", "medium", "low", "info") else "info", "area": area,
+                              "title": title, "port": int(port) if port.isdigit() else None, "why": why, "fix": fix,
+                              "evidence": {"note": "Saved by an earlier version, which kept only the title. Open the dossier run for the details."}})
+            job = self.query("SELECT id FROM jobs WHERE tool = 'investigate' AND params LIKE ? AND status = 'done' AND started <= ? "
+                             "ORDER BY started DESC LIMIT 1", (f'%"{s["ip"]}"%', s["created"] + 1))
+            if items:
+                self.record_findings(s["ip"], d.get("name") or "", items, job[0]["id"] if job else None, now=s["created"])
+                n += len(items)
+        self.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('findings_backfilled', '1')")
+        return n
+
     def list_snapshots(self, ip: str, limit: int = 10) -> list[dict[str, Any]]:
         rows = self.query("SELECT id, ip, created, data FROM host_snapshots WHERE ip = ? ORDER BY created DESC LIMIT ?",
                           (ip, limit))
@@ -421,6 +567,22 @@ class Database:
         for r in rows:
             r["params"] = json.loads(r["params"])
         return rows
+
+    def previous_data(self, tool: str, key: str, exclude: str, where: dict[str, Any] | None = None,
+                      limit: int = 50) -> tuple[dict[str, Any], Any] | None:
+        """The newest finished run of a tool (other than `exclude`) whose params include `where`, and the last value it
+        sent under data key `key`. None when there is no such run."""
+        for job in self.query("SELECT * FROM jobs WHERE tool = ? AND id != ? AND status = 'done' ORDER BY started DESC LIMIT ?",
+                              (tool, exclude, limit)):
+            params = json.loads(job["params"])
+            if where and any(str(params.get(k, "")).strip().lower() != str(v).strip().lower() for k, v in where.items()):
+                continue
+            for e in self.query("SELECT data FROM job_events WHERE job_id = ? AND kind = 'data' ORDER BY id DESC", (job["id"],)):
+                d = json.loads(e["data"])
+                if d.get("key") == key:
+                    job["params"] = params
+                    return job, d.get("value")
+        return None
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         rows = self.query("SELECT * FROM jobs WHERE id = ?", (job_id,))

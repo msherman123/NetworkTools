@@ -29,7 +29,7 @@ def band_of(ap: dict[str, Any]) -> str:
 
 SHORT = {"Open network": "Open", "Enhanced Open": "OWE", "WEP": "WEP", "TKIP": "TKIP", "WPA (version 1)": "WPA1",
          "WPA2-Personal": "WPA2", "WPA3": "WPA3", "Hidden network": "Hidden", "The same network name": "Evil twin?",
-         "Channel": "Busy channel"}
+         "Channel": "Busy channel", "Uses your network's name": "Evil twin?", "New access point for your network": "New AP"}
 
 
 def short_label(text: str) -> str:
@@ -65,8 +65,37 @@ def overlap_24(a: int, b: int) -> bool:
     return abs(a - b) < 5
 
 
-def analyze(samples: list[dict[str, Any]], connected: list[dict[str, Any]]) -> dict[str, Any]:
-    """samples: [{t, aps: [parsed netsh entries]}]. Builds per-AP stats, channel use and flags."""
+def randomized_mac(mac: str) -> bool:
+    """Locally administered (randomized or made-up) MAC: second hex digit is 2, 6, A or E."""
+    try:
+        return bool(int(mac.replace("-", ":").split(":")[0], 16) & 0x02)
+    except (ValueError, IndexError):
+        return False
+
+
+def twin_flags(ap: dict[str, Any], mine: list[dict[str, Any]], known: set[str]) -> list[dict[str, str]]:
+    """Signs that an access point imitates the network this PC is connected to. `mine` are the APs this PC uses
+    (with vendor), `known` the BSSIDs seen for that network on earlier runs."""
+    if not mine or ap["mine"] or ap["ssid"] not in {m["ssid"] for m in mine}:
+        return []
+    out = []
+    own_vendors = {m.get("vendor") for m in mine if m.get("vendor")}
+    if randomized_mac(ap["bssid"]) and not any(randomized_mac(m["bssid"]) for m in mine):
+        out.append({"level": "bad", "text": "Uses your network's name from a randomized MAC address: possible evil twin "
+                                            "(a phone hotspot or an attack tool)"})
+    elif ap.get("vendor") and own_vendors and ap["vendor"] not in own_vendors:
+        out.append({"level": "warn", "text": f"Uses your network's name but is made by {ap['vendor']}, not "
+                                             f"{', '.join(sorted(own_vendors))} like your access point: possible evil twin, "
+                                             "or an extender from another maker"})
+    if known and ap["bssid"] not in known:
+        out.append({"level": "warn", "text": "New access point for your network since the last scan"})
+    return out
+
+
+def analyze(samples: list[dict[str, Any]], connected: list[dict[str, Any]],
+            known: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    """samples: [{t, aps: [parsed netsh entries]}]. Builds per-AP stats, channel use and flags.
+    known: BSSIDs seen earlier for each network name this PC connects to (evil twin checks)."""
     aps: dict[str, dict[str, Any]] = {}
     for s in samples:
         for ap in s["aps"]:
@@ -101,10 +130,13 @@ def analyze(samples: list[dict[str, Any]], connected: list[dict[str, Any]]) -> d
                                                   f"({', '.join(sorted(by_ssid_auth[e['ssid']]))}): possible evil twin"})
         if e.get("utilization_pct") is not None and e["utilization_pct"] >= 70:
             flags.append({"level": "warn", "text": f"Channel {e['utilization_pct']}% busy (reported by the access point)"})
-        for f in flags:
-            f["short"] = short_label(f["text"])
         e["flags"] = flags
         out.append(e)
+    mine = [e for e in out if e["mine"]]
+    for e in out:
+        e["flags"] += twin_flags(e, mine, set((known or {}).get(e["ssid"], [])))
+        for f in e["flags"]:
+            f["short"] = short_label(f["text"])
     out.sort(key=lambda e: -(e["signal"] or 0))
 
     channels: dict[str, list[dict[str, Any]]] = {}
@@ -172,6 +204,7 @@ def trigger_scan() -> bool:
 
 class WifiAnalyzer(Tool):
     id = "wifi_analyzer"
+    tagline = "Find the clearest Wi-Fi channel and watch signal strength over time."
     section = "wireless"
     order = 20
     basic = ['duration']
@@ -220,13 +253,21 @@ class WifiAnalyzer(Tool):
             elapsed = time.time() - start
             await ctx.progress(int(elapsed), duration or 0, f"{len(samples)} scans · {len(aps)} access points in view")
             if len(samples) % 3 == 1:
-                await ctx.data("wifi", analyze(samples, connected) | {"live": True})
+                await ctx.data("wifi", analyze(samples, connected, ctx.db.get_setting("wifi_known_bssids", {}) or {}) | {"live": True})
             if duration and elapsed >= duration:
                 break
             if await ctx.sleep_or_stop(interval):
                 break
-        result = analyze(samples, connected)
+        known = ctx.db.get_setting("wifi_known_bssids", {}) or {}
+        result = analyze(samples, connected, known)
         await ctx.data("wifi", result)
+        my_ssids = {a["ssid"] for a in result["aps"] if a["mine"] and a["ssid"]}
+        if my_ssids:  # remember the access points of the networks this PC uses, so a newcomer stands out next time
+            for ssid in my_ssids:
+                seen = [a["bssid"] for a in result["aps"] if a["ssid"] == ssid and not any(
+                    "randomized" in f["text"] for f in a["flags"])]
+                known[ssid] = sorted(set(known.get(ssid, [])) | set(seen))[:64]
+            ctx.db.set_setting("wifi_known_bssids", known)
         flagged = sum(1 for a in result["aps"] if any(f["level"] in ("bad", "warn") for f in a["flags"]))
         rec = ", ".join(f"{b} channel {c}" for b, c in result["recommend"].items())
         return f"{len(result['aps'])} access points, {flagged} flagged" + (f" · quietest: {rec}" if rec else "")

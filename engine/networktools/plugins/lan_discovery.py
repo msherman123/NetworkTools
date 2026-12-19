@@ -4,7 +4,7 @@ import asyncio
 import ipaddress
 from typing import Any
 
-from .. import config, netnames, oui
+from .. import config, identify, netnames, oui
 from ..parsers import parse_neighbors
 from . import register
 from ._util import reverse_dns
@@ -15,18 +15,21 @@ MAX_HOSTS = 1024
 
 class LanDiscovery(Tool):
     id = "lan_discovery"
-    section = "infrastructure"
+    tagline = "Find every device on a subnet, with its MAC address, maker and name."
+    section = "discover"
     order = 10
     basic = ['network']
     subgroup = "Discovery"
-    name = "LAN host discovery"
+    name = "Host discovery"
     category = "Discovery"
     icon = "lan"
-    description = "Ping sweep of a subnet, then reads this PC's ARP table for MAC addresses and vendors."
+    description = "Sweeps a subnet with ping, then adds MAC addresses and makers from this PC's ARP table and names from DNS, mDNS and NetBIOS."
     fields = [
         Field("network", "Subnet", required=True, placeholder="192.168.1.0/24",
               help="Any IPv4 subnet, up to 1,024 addresses."),
         Field("resolve_names", "Look up device names (DNS, mDNS and NetBIOS)", "bool", True),
+        Field("identify", "Identify device types (quick check of a few telling ports)", "bool", True,
+              help="Checks 27 ports such as printer, Remote Desktop and cast on each device, so the map can sort it by type."),
     ]
 
     async def run(self, ctx, params: dict[str, Any]) -> str:
@@ -45,7 +48,7 @@ class LanDiscovery(Tool):
         title = f"Devices on {net}"
         cols = [
             {"key": "ip", "label": "IP address"}, {"key": "hostname", "label": "Host name"}, {"key": "mac", "label": "MAC"},
-            {"key": "vendor", "label": "Vendor"}, {"key": "ping", "label": "Answered ping"}, {"key": "owned", "label": "Ownership"},
+            {"key": "vendor", "label": "Vendor"}, {"key": "ping", "label": "Answered ping"}, {"key": "owned", "label": "Known"},
         ]
         alive: list[str] = []
         done = 0
@@ -99,8 +102,20 @@ class LanDiscovery(Tool):
                                         "name": friendly, "extra": extra}, "LAN")
             rows.append({"ip": ip, "mac": mac or "—", "vendor": vendor or ("Randomized address" if mac and oui.is_locally_administered(mac) else "—"),
                          "hostname": names.get(ip) or "—", "ping": "Yes" if ip in alive else "No (ARP only)",
-                         "owned": "Owned" if dev["owned"] else ""})
+                         "owned": "Yes" if dev["owned"] else ""})
         await ctx.table(title, cols, rows)
+        if params.get("identify", True) and found:
+            await ctx.log(f"Identifying device types on {len(found)} devices…")
+            sem = asyncio.Semaphore(128)
+            checked = 0
+
+            async def ident(ip: str) -> None:
+                nonlocal checked
+                await identify.identify(ctx.db, ip, sem, names=False)
+                checked += 1
+                await ctx.progress(checked, len(found), "Identifying device types")
+
+            await asyncio.gather(*(ident(ip) for ip in found))
         if not oui.available():
             await ctx.log("Tip: run MAC vendor lookup once to download the vendor list, then vendors appear here.")
         return f"{len(found)} devices found on {net}"

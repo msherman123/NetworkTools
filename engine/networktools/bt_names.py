@@ -136,8 +136,46 @@ def _apple(data: bytes) -> tuple[str | None, str | None]:
     return "Apple device", ip
 
 
-def describe(manufacturer_data: dict[int, bytes], service_uuids: list[str], service_data: dict[str, bytes]) -> dict[str, Any]:
-    """Returns {"vendor", "product", "ip"}; any may be None. "ip" is a LAN address the device announced."""
+# What a maker's devices usually are, when the advertisement says nothing more specific
+COMPANY_PRODUCTS = {0x0087: "Garmin watch, bike computer or sensor", 0x006B: "Polar heart-rate sensor or watch",
+                    0x009E: "Bose headphones or speaker", 0x012D: "Sony headphones, speaker or camera",
+                    0x0057: "JBL or Harman headphones or speaker", 0x01DA: "Logitech mouse, keyboard or presenter",
+                    0x0553: "Nintendo controller", 0x01AB: "Meta device (Quest headset or smart glasses)"}
+# 16-bit service UUIDs the SIG assigned to one maker's product family
+SERVICE_PRODUCTS = {0xFE95: ("Xiaomi", "Xiaomi smart-home sensor or band (Mi Beacon)"),
+                    0xFE03: ("Amazon", "Amazon Echo or Alexa device"), 0xFE0F: ("Signify", "Philips Hue light"),
+                    0xFE07: ("Sonos", "Sonos speaker"), 0xFEF3: ("Google", "Google device (Nest, Chromecast or Pixel)")}
+# Names devices broadcast, for makers whose advertisements carry no model
+NAME_PRODUCTS = [
+    (r"galaxy buds", "Samsung Galaxy Buds"), (r"galaxy watch", "Samsung Galaxy Watch"), (r"^\[tv\]|samsung .*tv", "Samsung TV"),
+    (r"^pixel buds", "Google Pixel Buds"), (r"^pixel watch", "Google Pixel Watch"), (r"^(le_)?w[hf]-\w+", "Sony headphones"),
+    (r"\bjbl\b", "JBL speaker or headphones"), (r"^bose\b", "Bose headphones or speaker"), (r"^beats|powerbeats", "Beats headphones"),
+    (r"fitbit|^charge \d|^versa|^inspire", "Fitbit tracker"), (r"mi (smart )?band|^amazfit", "Fitness band"),
+    (r"xbox wireless controller", "Xbox controller"), (r"pro controller|joy-con", "Nintendo controller"),
+    (r"dualsense|wireless controller", "PlayStation controller"), (r"\bmx (master|keys|anywhere)|^logi", "Logitech mouse or keyboard"),
+    (r"^echo|^alexa", "Amazon Echo"), (r"chromecast|^nest", "Google Nest or Chromecast"), (r"^tile\b", "Tile tracker"),
+    (r"chipolo", "Chipolo tracker"), (r"^oura", "Oura ring"), (r"^whoop", "WHOOP band"), (r"^govee|^ihoment", "Govee light or sensor"),
+    (r"^tesla", "Tesla car key or vehicle"), (r"^hue\b", "Philips Hue light"), (r"^kindle", "Amazon Kindle"),
+    (r"^(oneplus|nothing) (buds|ear)", "Earbuds"), (r"airpods", "AirPods"), (r"^soundcore|^anker", "Anker Soundcore audio"),
+]
+
+
+def name_product(name: str | None) -> str | None:
+    import re
+
+    text = (name or "").strip().lower()
+    if not text:
+        return None
+    for pattern, product in NAME_PRODUCTS:
+        if re.search(pattern, text):
+            return product
+    return None
+
+
+def describe(manufacturer_data: dict[int, bytes], service_uuids: list[str], service_data: dict[str, bytes],
+             name: str | None = None) -> dict[str, Any]:
+    """Returns {"vendor", "product", "ip"}; any may be None. "ip" is a LAN address the device announced.
+    name is the name the device broadcasts, used when nothing else says what it is."""
     vendor = product = ip = None
     for cid, data in (manufacturer_data or {}).items():
         vendor = vendor or company(cid)
@@ -165,8 +203,15 @@ def describe(manufacturer_data: dict[int, bytes], service_uuids: list[str], serv
     if 0xFEAA in shorts:
         product = product or "Eddystone beacon"
     for s in sorted(shorts):
+        if s in SERVICE_PRODUCTS:
+            vendor = vendor or SERVICE_PRODUCTS[s][0]
+            product = product or SERVICE_PRODUCTS[s][1]
+    product = product or name_product(name)
+    for s in sorted(shorts):
         if s in SERVICES:
             product = product or SERVICES[s]
+    for cid in (manufacturer_data or {}):
+        product = product or COMPANY_PRODUCTS.get(cid)
     members = _table("member_uuids.yaml")
     for s in sorted(shorts):
         if s in members:
