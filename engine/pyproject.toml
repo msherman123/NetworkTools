@@ -28,6 +28,7 @@ dev = ["pytest>=8", "httpx>=0.27"]
 
 [project.scripts]
 networktools = "networktools.main:run"
+networktools-desktop = "networktools.desktop:main"
 
 [tool.setuptools.packages.find]
 include = ["networktools*"]

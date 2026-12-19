@@ -1,0 +1,11 @@
+{
+  "bundle": { "createUpdaterArtifacts": true },
+  "plugins": {
+    "updater": {
+      "pubkey": "PUT-THE-PUBLIC-KEY-HERE",
+      "endpoints": ["https://github.com/msherman123/networktools/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

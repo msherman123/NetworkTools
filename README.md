@@ -2,6 +2,11 @@
 
 A local network toolkit for Windows: discover devices on your LAN, Wi-Fi and Bluetooth, see every connection on this PC and the process behind it, investigate any address, and connect to devices over SSH (built-in terminal), Remote Desktop, web and file shares.
 
+## Desktop app
+
+NetworkTools can also be installed as a Windows app with its own window, tray icon, Start menu entry and installer.
+See [desktop/README.md](desktop/README.md) for what it does and how to build it.
+
 ## Run it
 
 ```powershell

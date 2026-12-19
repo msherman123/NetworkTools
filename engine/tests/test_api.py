@@ -96,10 +96,14 @@ def test_connect_any_device_web(client, monkeypatch):
 
 def test_password_not_stored_in_job(client):
     r = client.post("/api/jobs", json={"tool": "investigate", "params": {"target": "192.0.2.1", "password": "s3cret"}})
-    job = wait_job(client, r.json()["id"])
-    assert job["params"]["password"] == "••••"
+    job_id = r.json()["id"]
+    # masked from the start: the run itself can take long (on Windows every probe of 192.0.2.1 waits for a timeout)
+    assert client.get(f"/api/jobs/{job_id}").json()["params"]["password"] == "••••"
+    client.post(f"/api/jobs/{job_id}/cancel")
+    job = wait_job(client, job_id)
     # Investigate no longer refuses unowned hosts; the password is still masked in history.
-    assert job["status"] in ("done", "failed")
+    assert job["params"]["password"] == "••••"
+    assert job["status"] in ("done", "failed", "cancelled")
 
 
 def test_ip_only_record_merges_into_mac_record(client):

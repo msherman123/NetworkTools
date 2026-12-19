@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__, bt_names, risk, capture, changes, config, connections, credstore, fileinfo, firewall, hardening, manage, netinfo, snmp_profiles, vault, keys as apikeys, recheck, monitor, oui, watch, processes, progicons, quickconnect, recovery, savedsessions, scope, serialterm, sftpxfer, telnetterm, wifictl, btctl, sshterm, winactions
-from . import addons, programs, progpaths, pulse
+from . import addons, desktop, programs, progpaths, pulse
 from .db import Database
 from .plugins import base as plugin_base
 from .jobs import JobManager
@@ -341,6 +341,7 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             "wsl": bool(programs.wsl_exe()),
             "interfaces": connections.interfaces(),
             "data_dir": str(config.data_dir()),
+            "desktop": desktop.in_shell(),  # running inside the desktop app (window, tray), not a browser tab
         }
 
     # ---- optional API keys for online reputation sources ----------------
@@ -382,6 +383,14 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             "networks": state.db.list_networks(),
             "alerts": state.db.unseen_alerts(),
         }
+
+    @app.get("/api/shell/state")
+    def shell_state() -> dict[str, Any]:
+        """What the desktop app's tray needs: keep running in the tray? unread alerts? runs in progress?"""
+        monitoring = any(t["enabled"] for t in state.db.list_targets())
+        watching = bool(state.watch.settings()["enabled"])
+        return {"background": monitoring or watching, "monitoring": monitoring, "watching": watching,
+                "alerts": state.db.unseen_alerts(), "running": len(state.jobs.tasks), "admin": config.is_admin()}
 
     # ---- tools and jobs ---------------------------------------------------
     @app.get("/api/tools")
@@ -1078,6 +1087,13 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             return {"restarting": False, "message": "NetworkTools already runs as administrator."}
         if not config.IS_WINDOWS:
             raise HTTPException(400, "Restarting as administrator is only available on Windows.")
+        if desktop.in_shell():
+            # the desktop app restarts as a whole: the new, elevated app starts its own engine
+            ok = await _blocking(winactions.relaunch_app_elevated, desktop.shell_exe())
+            if not ok:
+                raise HTTPException(409, "Windows did not start the administrator copy (the prompt was declined or failed).")
+            asyncio.get_running_loop().call_later(0.5, desktop.request_quit)
+            return {"restarting": True, "message": "NetworkTools is restarting as administrator."}
         ok = await _blocking(winactions.relaunch_elevated)
         if not ok:
             raise HTTPException(409, "Windows did not start the administrator copy (the prompt was declined or failed).")
@@ -1517,7 +1533,8 @@ def create_app(db_path: Path | str | None = None, token: str | None = None) -> F
             return HTMLResponse("<h1>NetworkTools engine is running</h1><p>The UI has not been built yet. "
                                 "Run <code>npm run build</code> in the ui folder.</p>")
         html = index.read_text(encoding="utf-8").replace(
-            "<head>", f'<head><meta name="nt-token" content="{state.token}">', 1)
+            "<head>", f'<head><meta name="nt-token" content="{state.token}">'
+                       + ('<meta name="nt-desktop" content="1">' if desktop.in_shell() else ""), 1)
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     return app

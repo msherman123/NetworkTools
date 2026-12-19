@@ -8,3 +8,10 @@ ui/dist/
 data/
 _to_delete/
 _review/
+desktop/node_modules/
+desktop/engine-dist/
+desktop/.build-venv/
+desktop/.build-work/
+desktop/.updater.conf.json
+desktop/src-tauri/target/
+desktop/src-tauri/gen/

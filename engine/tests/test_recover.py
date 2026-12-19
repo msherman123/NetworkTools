@@ -221,7 +221,7 @@ def test_versions_of_compares_with_now(tmp_path):
     orig_entry = recovery._entry
 
     def fake_entry(p):
-        if p.startswith("C:\\"):
+        if p.startswith("C:\\docs"):  # only the "live" drive path; tmp_path itself may be on C: (Windows)
             p = str(tmp_path / "live") + os.sep + p[3:].replace("\\", os.sep)
         return orig_entry(p.replace("\\", os.sep))
 
